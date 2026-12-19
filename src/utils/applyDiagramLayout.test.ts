@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { applyDiagramLayout } from './applyDiagramLayout'
 
@@ -138,4 +139,26 @@ describe('applyDiagramLayout', () => {
       '  direction LR in label',
     ].join('\n'))
   })
+})
+
+it('只改写真实方向，保留嵌套子图中的多行标签、前置配置、注释和原换行', () => {
+  fc.assert(fc.property(
+    fc.constantFrom('\n', '\r', '\r\n'),
+    fc.constantFrom('LR', 'RL', 'TB', 'BT', 'TD'),
+    fc.constantFrom('horizontal', 'vertical'),
+    fc.integer({ min: 1, max: 12 }),
+    fc.array(fc.constantFrom('方向', '😀', ';', '%%', 'end', 'direction RL', 'subgraph S', '[]'), { maxLength: 80 }),
+    (eol, dir, layout, depth, parts) => {
+      const graph = (direction: string) => [
+        '---', 'title: direction ' + dir, '---', '%%{init: {"theme":"forest"}}%%',
+        'flowchart ' + direction,
+        ...Array.from({ length: depth }, (_, i) => 'subgraph S' + i + '; direction ' + direction),
+        'A["`' + parts.join(''), 'direction ' + dir, '`"] --> B', '%% direction ' + dir,
+        ...Array(depth).fill('end'),
+      ].join(eol)
+      const result = applyDiagramLayout(graph(dir), layout)
+      expect(result).toBe(graph(layout === 'horizontal' ? 'LR' : 'TD'))
+      expect(applyDiagramLayout(result, layout)).toBe(result)
+    },
+  ), { seed: 5801 })
 })

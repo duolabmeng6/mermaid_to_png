@@ -1,9 +1,9 @@
-import { chromium } from 'playwright-core'
+import { launch } from './launch.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   page.setDefaultTimeout(6000)

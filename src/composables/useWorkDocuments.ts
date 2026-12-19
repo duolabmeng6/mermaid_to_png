@@ -1,3 +1,4 @@
+import { createDocumentLock } from '../utils/documentLock'
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, MAX_DOCUMENTS, createWorkDocument,
   importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle,
@@ -49,16 +50,14 @@ export function useWorkDocuments(
   // Queue this tab's work only. A waiting tab may still see the old value
   // while Chrome propagates a large localStorage write across processes.
   let tail = Promise.resolve()
-  function write<T>(action: () => T) {
-    if (!window.navigator?.locks) return action()
-    const result = tail.then(() => window.navigator.locks.request(LIBRARY_KEY, { ifAvailable: true }, lock => {
-      if (disposed) return false
-      if (!lock) {
+  const lock = createDocumentLock(() => expectedStored)
+  function write<T>(action: () => T, finalSave = false) {
+    if (!lock) return action()
+    const result = tail.then(() => lock(() => disposed && !finalSave ? false : action())).catch(error => {
+      if (error instanceof LibraryConflict) {
         markConflict()
         return false
       }
-      return action()
-    })).catch(() => {
       savedSuccessfully = false
       emit('saved', false)
       status.value = '无法保存文档，请先导出当前内容备份。'
@@ -70,7 +69,7 @@ export function useWorkDocuments(
   function edit<Args extends unknown[]>(action: (...args: Args) => boolean | undefined) {
     return (...args: Args) => {
       if (importing.value || props.disabled) return false
-      if (!window.navigator?.locks) return action(...args)
+      if (!lock) return action(...args)
       pending.value++
       return Promise.resolve(write(() => action(...args))).finally(() => { pending.value-- })
     }
@@ -213,7 +212,14 @@ export function useWorkDocuments(
     status.value = conflictMessage
   }
   function flush() {
-    if (ready && (capture() || !savedSuccessfully)) persist()
+    if (!ready || storageConflict || (!capture() && savedSuccessfully)) return
+    window.clearTimeout(timer)
+    savedSuccessfully = false
+    // Never bypass a pending write with an unlocked unload-time snapshot.
+    void write(() => savedSuccessfully || persist(), true)
+  }
+  function onVisibilityChange() {
+    if (window.document.visibilityState === 'hidden') flush()
   }
   function beforeLeave(event: BeforeUnloadEvent) {
     flush()
@@ -226,7 +232,7 @@ export function useWorkDocuments(
     if (storageConflict) { status.value = storageConflict; return }
     status.value = '正在保存…'
     window.clearTimeout(timer)
-    timer = window.setTimeout(() => write(() => persist()), 600)
+    timer = window.setTimeout(flush, 600)
   }, { deep: true })
 
   onMounted(() => {
@@ -260,13 +266,15 @@ export function useWorkDocuments(
       else void write(() => persist())
     }
     ready = true
+    window.document?.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('pagehide', flush)
     window.addEventListener('beforeunload', beforeLeave)
     window.addEventListener('storage', handleStorage)
   })
   onBeforeUnmount(() => {
-    disposed = true
     flush()
+    disposed = true
+    window.document?.removeEventListener('visibilitychange', onVisibilityChange)
     window.clearTimeout(timer)
     window.removeEventListener('pagehide', flush)
     window.removeEventListener('beforeunload', beforeLeave)

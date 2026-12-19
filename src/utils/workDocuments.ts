@@ -164,6 +164,7 @@ export function saveLibrary(
     if (copy) storage.setItem(BACKUP_KEY, copy)
     if (storage.getItem(LIBRARY_KEY) !== previous) throw new LibraryConflict()
     storage.setItem(LIBRARY_KEY, serialized)
+    if (storage.getItem(LIBRARY_KEY) !== serialized) throw new LibraryConflict()
   }
   try {
     publish(backup)

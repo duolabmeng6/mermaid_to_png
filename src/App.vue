@@ -16,6 +16,7 @@ import {
   useMermaidRenderer,
 } from './composables/useMermaidRenderer'
 import {
+  calculateCanvasSize,
   createBatchEntryName,
   createPngBlob,
   createZipArchive,
@@ -228,19 +229,37 @@ async function exportAllAsZip() {
   exportingType.value = 'zip'
   batchProgress.value = { current: 0, total: batch.length }
 
+  // Prepare at most one entry ahead. Small canvases may encode together
+  // (up to 32 MB of RGBA pixels). Large canvases keep the sequential path.
+  let activePixels = 0
+  async function encode(diagram: MermaidBlock, previous?: Promise<unknown>) {
+    try {
+      const { exportSvg, dimensions } = await renderMermaidDiagram(
+        diagram.code, selectedTheme, selectedLayout, selectedNodeSizing, { priority: 'export' },
+      )
+      const { width, height } = calculateCanvasSize(dimensions, selectedScale, selectedPadding)
+      const pixels = width * height
+      if (activePixels && activePixels + pixels > 8_000_000) await previous
+      activePixels += pixels
+      try {
+        return await createPngBlob(exportSvg, selectedScale, selectedBackground, selectedPadding)
+      } finally { activePixels -= pixels }
+    } catch (error) {
+      // A prefetched entry can fail before it reaches the front of the queue.
+      return { error }
+    }
+  }
   try {
+    let pending = encode(batch[0])
     for (let index = 0; index < batch.length; index += 1) {
       const diagram = batch[index]
       batchProgress.value.current = index + 1
-
+      const current = pending
+      if (index + 1 < batch.length) pending = encode(batch[index + 1], current)
       try {
-        const rendered = await renderMermaidDiagram(diagram.code, selectedTheme, selectedLayout, selectedNodeSizing, { priority: 'export' })
-        const { blob } = await createPngBlob(
-          rendered.svg,
-          selectedScale,
-          selectedBackground,
-          selectedPadding,
-        )
+        const result = await current
+        if ('error' in result) throw result.error
+        const { blob } = result
         if (totalPngBytes + blob.size > MAX_BATCH_PNG_BYTES) {
           batchLimitError = '批量 PNG 总大小超过 200 MB，请降低清晰度或分批导出。'
           for (let skippedIndex = index; skippedIndex < batch.length; skippedIndex += 1) {

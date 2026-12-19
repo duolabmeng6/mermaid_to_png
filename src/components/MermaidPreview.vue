@@ -52,12 +52,7 @@ import {
   readMindmapNodeAnnotation,
   isMindmapSource,
 } from '../utils/editMindmapNode'
-import {
-  getNextPreviewZoom,
-  getScrollAdjustment,
-  getZoomAnchor,
-} from '../utils/previewNavigation'
-
+import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
 import type { NodeSizing } from '../utils/diagramAppearance'
 import DiagramAppearancePanel from './DiagramAppearancePanel.vue'
 import PngExportPreview from './PngExportPreview.vue'
@@ -70,8 +65,6 @@ import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeA
 import { isComposingKey, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeAppearance } from '../utils/nodeAppearance'
 import { calculateCanvasSize } from '../utils/exportDiagram'
-
-type PreviewZoom = 'fit' | number
 
 interface PreviewDragState {
   pointerId: number
@@ -128,7 +121,6 @@ interface InlineNodeEditorState {
   height: number
 }
 
-const PRESET_PREVIEW_ZOOMS = [0.5, 0.75, 1, 1.25]
 const nodeShapeOptions: Array<{ value: FlowchartNodeShape; label: string }> = [
   { value: 'rectangle', label: '矩形节点' },
   { value: 'rounded', label: '圆角节点' },
@@ -177,9 +169,12 @@ const emit = defineEmits<{
 }>()
 
 const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
+const {
+  previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
+  diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
+  restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
+} = usePreviewViewport(props, syncInlineNodeEditorPosition)
 const previewPanel = ref<HTMLElement | null>(null)
-const previewStage = ref<HTMLElement | null>(null)
-const diagramElement = ref<HTMLElement | null>(null)
 const fullscreenButton = ref<HTMLButtonElement | null>(null)
 const nodeAnnotationDialog = ref<InstanceType<typeof NodeAnnotationDialog> | null>(null)
 const nodeAppearanceDialog = ref<InstanceType<typeof NodeAppearanceDialog> | null>(null)
@@ -219,7 +214,6 @@ const nodeDrag = ref<NodeDragState | null>(null)
 const dragMode = ref<DragMode | null>(null)
 const connectionMode = computed(() => dragMode.value === 'edge')
 const sortMode = computed(() => dragMode.value === 'sort')
-const previewZoom = ref<PreviewZoom>('fit')
 const isDraggingPreview = ref(false)
 const nativeFullscreenActive = ref(false)
 const fallbackFullscreenActive = ref(false)
@@ -235,14 +229,12 @@ const canDeleteSelectedNodes = computed(() => {
 })
 let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
-let zoomAnchorRevision = 0
-let previewScrollPosition = { left: 0, top: 0 }
 let suppressNextSortClick = false
 let preparedDiagramCode = ''
 let historyNodeAnchor: HistoryNodeAnchor | null | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
-let pendingNode: { id: string; insertion?: { parent: string | null; edit?: boolean } } | undefined
+let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean } } | undefined
 const themeGroups = (Object.keys(themeGroupLabels) as Array<keyof typeof themeGroupLabels>).map(
   (group) => ({
     id: group,
@@ -354,42 +346,6 @@ const outputSizeLabel = computed(() => {
   return `${width} × ${height} px`
 })
 
-const isCustomPreviewZoom = computed(
-  () =>
-    typeof previewZoom.value === 'number' &&
-    !PRESET_PREVIEW_ZOOMS.includes(previewZoom.value),
-)
-
-const previewZoomPercent = computed(() =>
-  typeof previewZoom.value === 'number' ? Math.round(previewZoom.value * 100) : 0,
-)
-
-// With a percentage SVG height, every Mermaid text measurement can
-// relayout the entire previous diagram in Chrome. Resolve it once per resize.
-watch(diagramElement, (element, _, cleanup) => {
-  if (!element) return
-  const observer = new ResizeObserver(([entry]) => {
-    element.style.setProperty('--fit-height', entry.contentRect.height + 'px')
-    // Tab can open the editor before the new SVG receives its fitted height.
-    syncInlineNodeEditorPosition()
-  })
-  observer.observe(element)
-  cleanup(() => observer.disconnect())
-})
-
-const diagramStyle = computed(() => {
-  if (!props.preview) return
-  if (previewZoom.value === 'fit') return {
-    maxWidth: `${props.preview.dimensions.width}px`,
-    maxHeight: `${props.preview.dimensions.height}px`,
-  }
-
-  return {
-    width: `${Math.max(1, props.preview.dimensions.width * previewZoom.value)}px`,
-    height: `${Math.max(1, props.preview.dimensions.height * previewZoom.value)}px`,
-  }
-})
-
 const edgeDragLine = computed(() => {
   const drag = nodeDrag.value
   if (!drag?.active || drag.mode !== 'edge') return null
@@ -414,43 +370,6 @@ const inlineNodeEditorStyle = computed(() => {
     height: `${editor.height}px`,
   }
 })
-
-function updatePreviewZoom(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  if (value === 'fit') {
-    cancelPendingZoomAnchor()
-    previewZoom.value = 'fit'
-    void nextTick().then(resetPreviewPosition)
-    return
-  }
-
-  const stage = previewStage.value
-  if (!stage) {
-    previewZoom.value = Number(value)
-    return
-  }
-
-  const rect = stage.getBoundingClientRect()
-  void setPreviewZoomAt(Number(value), rect.left + rect.width / 2, rect.top + rect.height / 2)
-}
-
-function resetPreviewPosition() {
-  previewScrollPosition = { left: 0, top: 0 }
-  previewStage.value?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
-}
-
-function rememberPreviewPosition() {
-  const stage = previewStage.value
-  if (!stage) return
-  previewScrollPosition = { left: stage.scrollLeft, top: stage.scrollTop }
-}
-
-function restorePreviewPosition() {
-  const stage = previewStage.value
-  if (!stage) return
-  stage.scrollLeft = previewScrollPosition.left
-  stage.scrollTop = previewScrollPosition.top
-}
 
 function findEditableNodeById(id: string) {
   return editableNodes.value.get(id)?.element
@@ -510,70 +429,6 @@ function handlePreviewScroll() {
   rememberPreviewPosition()
   syncInlineNodeEditorPosition()
   closeContextMenu()
-}
-
-function getPaintedDiagramRect() {
-  const element = diagramElement.value
-  const dimensions = props.preview?.dimensions
-  if (!element || !dimensions || dimensions.width <= 0 || dimensions.height <= 0) return null
-
-  const box = element.getBoundingClientRect()
-  const scale = Math.min(box.width / dimensions.width, box.height / dimensions.height)
-  const width = dimensions.width * scale
-  const height = dimensions.height * scale
-
-  return {
-    left: box.left + (box.width - width) / 2,
-    top: box.top + (box.height - height) / 2,
-    width,
-    height,
-  }
-}
-
-async function setPreviewZoomAt(nextZoom: number, clientX: number, clientY: number) {
-  const stage = previewStage.value
-  const oldRect = getPaintedDiagramRect()
-  if (!stage || !oldRect) {
-    previewZoom.value = nextZoom
-    return
-  }
-
-  const anchor = getZoomAnchor(oldRect, clientX, clientY)
-  const currentRevision = ++zoomAnchorRevision
-  previewZoom.value = nextZoom
-  await nextTick()
-  if (currentRevision !== zoomAnchorRevision) return
-
-  const newRect = getPaintedDiagramRect()
-  if (!newRect) return
-
-  const adjustment = getScrollAdjustment(newRect, anchor, clientX, clientY)
-  stage.scrollLeft += adjustment.left
-  stage.scrollTop += adjustment.top
-  syncInlineNodeEditorPosition()
-}
-
-function handlePreviewWheel(event: WheelEvent) {
-  if (!event.ctrlKey || !props.preview) return
-
-  const paintedRect = getPaintedDiagramRect()
-  const stage = previewStage.value
-  if (!paintedRect || !stage) return
-
-  event.preventDefault()
-  const currentZoom =
-    typeof previewZoom.value === 'number'
-      ? previewZoom.value
-      : paintedRect.width / props.preview.dimensions.width
-  const nextZoom = getNextPreviewZoom(
-    currentZoom,
-    event.deltaY,
-    event.deltaMode,
-    stage.clientHeight,
-  )
-  if (nextZoom === currentZoom) return
-
-  void setPreviewZoomAt(nextZoom, event.clientX, event.clientY)
 }
 
 function handlePreviewPointerDown(event: PointerEvent) {
@@ -980,9 +835,7 @@ function switchNodeInspectorToEdit() {
 function saveNodeLabel() {
   const edit = editingNode.value
   if (edit?.mode !== 'insert' || !edit.label.trim() || !isDiagramInteractionCurrent()) return
-  const id = props.insertNode(edit.shape, edit.label, edit.afterNodeId, edit.relation)
-  if (!id) return nodeEditorInput.value?.focus()
-  pendingNode = { id, insertion: { parent: edit.afterNodeId } }
+  if (!insertAndFocus(edit.shape, edit.label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
   closeNodeEditor()
 }
 
@@ -1089,8 +942,14 @@ function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'si
 }
 
 function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling', edit = false) {
-  const inserted = props.insertNode('rectangle', '新节点', nodeId, relation)
-  if (inserted) pendingNode = { id: inserted, insertion: { parent: nodeId, edit } }
+  insertAndFocus('rectangle', '新节点', nodeId, relation, edit)
+}
+
+function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false) {
+  const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
+  const id = props.insertNode(shape, label, parent, relation)
+  if (id) pendingNode = { id, insertion: { parent, before, edit } }
+  return id
 }
 
 function openMoveNodeDialog() {
@@ -1299,10 +1158,6 @@ function stopPreviewDrag(event?: PointerEvent) {
   previewDragState = null
   isDraggingPreview.value = false
   if (stage?.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId)
-}
-
-function cancelPendingZoomAnchor() {
-  zoomAnchorRevision += 1
 }
 
 async function toggleFullscreen() {
@@ -1545,6 +1400,7 @@ watch(
     closeMoveNodeDialog()
     cancelPendingZoomAnchor()
     await nextTick()
+    clearOffset()
     prepareEditableNodes()
     if (nextSvg && previousSvg) restorePreviewPosition()
     if (historyNodeAnchor !== undefined) {
@@ -1554,6 +1410,9 @@ watch(
       if (targetId) { setNodeSelection(targetId); setPendingNodeFocus(targetId) }
       else previewStage.value?.focus({ preventScroll: true })
     }
+    const insertion = pendingNode?.insertion
+    const parent = insertion?.parent && findEditableNodeById(insertion.parent)
+    if (parent && insertion.before) alignAfterInsert(insertion.before, parent)
     if (pendingNode?.insertion?.edit) openNodeLabelEditor(pendingNode.id)
     schedulePendingNodeFocusRestore()
   },

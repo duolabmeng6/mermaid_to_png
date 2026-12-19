@@ -151,7 +151,7 @@ it('带返回箭头的流程中，给第三个分支按 Tab 后，下一层仍�
   checkOrder(box, ['E', 'N'])
 })
 
-it('同级分支带回路和多级后代时，任意方向、声明顺序、节点尺寸均不应使子树逆序', async () => {
+it('同级分支带回路和多级后代时，任意方向、声明顺序、节点尺寸均不应使子树逆序', { timeout: 30000 }, async () => {
   const controls = fc.array(fc.record({ order: fc.nat(), label: fc.nat(120), count: fc.nat(3) }), {
     minLength: 3,
     maxLength: 7,

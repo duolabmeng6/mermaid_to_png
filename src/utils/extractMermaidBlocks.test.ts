@@ -253,3 +253,21 @@ it('以图类型单词开头的普通说明不应吞掉后面的 Markdown 图块
     ),
   )
 })
+
+it('长围栏内的短围栏与大段文字不能截断图块或改变源码偏移', () => {
+  fc.assert(fc.property(
+    eol, fc.constantFrom('`', '~'), fc.integer({ min: 4, max: 256 }),
+    fc.integer({ min: 0, max: 50000 }),
+    (line, marker, width, count) => {
+      const fence = marker.repeat(width)
+      const short = fence.slice(1)
+      const prefix = ['# 脑图', '文本'.repeat(count), fence + 'mermaid', ''].join(line)
+      const source = ['flowchart TD', 'A["`内容', short, '`"]'].join(line)
+      const full = prefix + source + line + fence
+      const blocks = extractMermaidBlocks(full)
+      expect(blocks).toHaveLength(1)
+      expect(full.slice(blocks[0].startOffset, blocks[0].endOffset)).toBe(source)
+      expect(blocks[0].startLine).toBe(4)
+    },
+  ), { seed: 4102, numRuns: 40 })
+})

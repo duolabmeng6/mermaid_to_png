@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
-const browser = await chromium.launch({ channel: 'chrome' })
+import { launch } from './launch.mjs'
+const browser = await launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   page.setDefaultTimeout(15000)

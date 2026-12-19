@@ -1,7 +1,7 @@
-import { chromium } from 'playwright-core'
+import { launch } from './launch.mjs'
 import assert from 'node:assert/strict'
 
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await launch()
 const url = process.env.STUDIO_URL || 'http://localhost:5173'
 const median = (samples) => {
   const sorted = samples.toSorted((a, b) => a - b)

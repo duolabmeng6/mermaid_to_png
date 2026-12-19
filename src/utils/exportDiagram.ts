@@ -153,7 +153,8 @@ export async function createPngBlob(
     canvas.width = canvasSize.width
     canvas.height = canvasSize.height
 
-    const context = canvas.getContext('2d')
+    const opaque = /^#[0-9a-f]{6}$/i.test(backgroundColor)
+    const context = canvas.getContext('2d', { alpha: !opaque })
     if (!context) throw new Error('浏览器无法创建图片画布。')
 
     if (backgroundColor !== 'transparent') {
@@ -186,12 +187,14 @@ export async function createPngBlob(
 }
 
 export function createZipArchive() {
-  const chunks: ArrayBuffer[] = []
+  const chunks: Uint8Array<ArrayBuffer>[] = []
   const archive = new Zip()
   const result = new Promise<Blob>((resolve, reject) => {
     archive.ondata = (error, chunk, final) => {
       if (error) return reject(error)
-      chunks.push(chunk.slice().buffer)
+      // ZipPassThrough forwards our private byte arrays. Retain their views
+      // until the final Blob snapshots them instead of copying every entry.
+      chunks.push(chunk as Uint8Array<ArrayBuffer>)
       if (final) resolve(new Blob(chunks, { type: 'application/zip' }))
     }
   })

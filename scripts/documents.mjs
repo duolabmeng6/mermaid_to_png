@@ -1,10 +1,10 @@
-import { chromium } from 'playwright-core'
+import { launch } from './launch.mjs'
 import * as fc from 'fast-check'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 const url = process.env.STUDIO_URL || 'http://localhost:5173'
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await launch()
 const errors = []
 const viewport = { width: 1280, height: 720 }
 const docsKey = 'mermaid-image-studio:documents:v1'

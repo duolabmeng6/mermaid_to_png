@@ -65,7 +65,7 @@ function find(root: Host, predicate: (node: Host) => boolean): Host | undefined 
     if (match) return match
   }
 }
-async function setup(existing?: string, backup?: string) {
+async function setup(existing?: string, backup?: string, locks?: unknown) {
   vi.useFakeTimers()
   const data = new Map<string, string>()
   if (existing !== undefined) data.set(LIBRARY_KEY, existing)
@@ -78,6 +78,7 @@ async function setup(existing?: string, backup?: string) {
     },
   })
   vi.stubGlobal('window', {
+    navigator: { locks },
     setTimeout,
     clearTimeout,
     addEventListener: (name: string, fn: any) => {
@@ -402,4 +403,22 @@ it('主库和备份均无效时保存和卸载都不能改写原文', async () =
     ),
     { numRuns: 20 },
   )
+})
+
+it('关闭页面与页面隐藏不能绕过另一个标签持有的锁', async () => {
+  const doc = createWorkDocument(initial)
+  const original = JSON.stringify({ version: 1, activeId: doc.id, documents: [doc] })
+  const request = vi.fn(async (_: string, _options: unknown, run: (lock: null) => unknown) => run(null))
+  const { content, data, events, controls } = await setup(original, undefined, { request })
+  content.value.code = 'flowchart LR\nlocal --> dirty'
+  await nextTick()
+  const preventDefault = vi.fn()
+  events.beforeunload({ preventDefault })
+  events.pagehide({})
+  expect(preventDefault).toHaveBeenCalled()
+  await vi.runAllTimersAsync()
+  expect(request).toHaveBeenCalled()
+  expect(controls.status.value).toContain('其他标签页')
+  expect(data.get(LIBRARY_KEY)).toBe(original)
+  expect(data.has(BACKUP_KEY)).toBe(false)
 })

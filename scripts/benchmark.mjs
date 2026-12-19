@@ -1,6 +1,6 @@
-import { chromium } from 'playwright-core'
+import { launch } from './launch.mjs'
 
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   await page.goto(process.env.STUDIO_URL || 'http://localhost:5173')

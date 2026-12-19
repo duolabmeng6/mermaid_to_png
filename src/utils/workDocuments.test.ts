@@ -242,3 +242,18 @@ it('压缩加上编码反而更大时，不反复尝试写入，不动上次备�
     { numRuns: 12 },
   )
 })
+
+it('发布后读回其他标签的数据时不报告保存成功', () => {
+  fc.assert(fc.property(fc.string(), code => {
+    const { storage, library, data } = fixture()
+    const remote = JSON.stringify({ ...library, documents: [{ ...library.documents[0], code: 'remote:' + code }] })
+    expect(() => saveLibrary({
+      ...storage,
+      setItem(key, value) {
+        storage.setItem(key, value)
+        if (key === LIBRARY_KEY) data.set(key, remote)
+      },
+    }, library)).toThrow(LibraryConflict)
+    expect(data.get(LIBRARY_KEY)).toBe(remote)
+  }))
+})

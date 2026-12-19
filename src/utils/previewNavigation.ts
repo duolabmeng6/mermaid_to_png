@@ -47,3 +47,10 @@ export function getScrollAdjustment(
     top: rect.top + rect.height * anchor.y - clientY,
   }
 }
+
+// Keep the drawing inside its padded viewport. On a scrollable axis the
+// browser already clamps scrollLeft/Top, so there is no extra translation.
+export function insertionOffset(delta: number, available: number, size: number) {
+  const limit = Math.max(0, (available - size) / 2)
+  return Math.min(limit, Math.max(-limit, delta))
+}

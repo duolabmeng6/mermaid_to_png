@@ -317,3 +317,27 @@ new_rev = If(release, rev+1, rev)
 prove('dialog reopen preserves payload', [late_close, rev >= 0], And(
       If(opened, remaining_payload == payload, Not(remaining_payload)),
       If(opened, new_rev == rev, new_rev > rev)))
+
+# previewNavigation.insertionOffset: among offsets that fit in the spare
+# margin, the chosen translation minimizes the absolute anchor displacement.
+delta, available, size, alternative = Reals('delta available size alternative')
+limit = If(available > size, (available-size)/2, 0)
+offset = If(delta < -limit, -limit, If(delta > limit, limit, delta))
+def distance(value):
+    return If(value < 0, -value, value)
+prove('insertion stays in viewport', [], And(-limit <= offset, offset <= limit))
+prove('insertion minimizes displacement', [-limit <= alternative, alternative <= limit],
+      distance(delta-offset) <= distance(delta-alternative))
+prove('insertion preserves reachable anchor', [-limit <= delta, delta <= limit], offset == delta)
+
+# documentLock.ts: serialized readwrite transactions, both tabs start on
+# the same generation. Only a changed snapshot increments the generation.
+seen, current = Ints('seen current')
+changed, second_changed = Bools('changed second_changed')
+first_publish = And(seen == current, changed)
+following = If(first_publish, current + 1, current)
+second_publish = And(seen == following, second_changed)
+prove('one publisher per shared generation', [seen >= 0, current >= 0],
+      Not(And(first_publish, second_publish)))
+prove('unchanged snapshot keeps next writer eligible', [seen == current, Not(changed), second_changed],
+      second_publish)

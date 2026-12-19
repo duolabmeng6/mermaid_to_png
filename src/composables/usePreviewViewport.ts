@@ -1,0 +1,203 @@
+import { computed, nextTick, ref, watch } from 'vue'
+import type { DiagramDimensions } from '../types/diagram'
+import {
+  insertionOffset,
+  getNextPreviewZoom,
+  getScrollAdjustment,
+  getZoomAnchor,
+} from '../utils/previewNavigation'
+
+type PreviewZoom = 'fit' | number
+
+export const PRESET_PREVIEW_ZOOMS = [0.5, 0.75, 1, 1.25]
+export function usePreviewViewport(
+  props: { preview: { dimensions: DiagramDimensions } | null },
+  syncInlineNodeEditorPosition: () => void,
+) {
+  const previewStage = ref<HTMLElement | null>(null)
+  const diagramElement = ref<HTMLElement | null>(null)
+  const previewZoom = ref<PreviewZoom>('fit')
+  let zoomAnchorRevision = 0
+  let previewScrollPosition = { left: 0, top: 0 }
+  const isCustomPreviewZoom = computed(
+    () =>
+      typeof previewZoom.value === 'number' &&
+      !PRESET_PREVIEW_ZOOMS.includes(previewZoom.value),
+  )
+
+  const previewZoomPercent = computed(() =>
+    typeof previewZoom.value === 'number' ? Math.round(previewZoom.value * 100) : 0,
+  )
+
+  // With a percentage SVG height, every Mermaid text measurement can
+  // relayout the entire previous diagram in Chrome. Resolve it once per resize.
+  watch(diagramElement, (element, _, cleanup) => {
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      element.style.setProperty('--fit-height', entry.contentRect.height + 'px')
+      // Tab can open the editor before the new SVG receives its fitted height.
+      syncInlineNodeEditorPosition()
+    })
+    observer.observe(element)
+    cleanup(() => observer.disconnect())
+  })
+
+  const diagramStyle = computed(() => {
+    if (!props.preview) return
+    if (previewZoom.value === 'fit') return {
+      maxWidth: `${props.preview.dimensions.width}px`,
+      maxHeight: `${props.preview.dimensions.height}px`,
+    }
+
+    return {
+      width: `${Math.max(1, props.preview.dimensions.width * previewZoom.value)}px`,
+      height: `${Math.max(1, props.preview.dimensions.height * previewZoom.value)}px`,
+    }
+  })
+
+  function updatePreviewZoom(event: Event) {
+    const value = (event.target as HTMLSelectElement).value
+    if (value === 'fit') {
+      cancelPendingZoomAnchor()
+      previewZoom.value = 'fit'
+      void nextTick().then(resetPreviewPosition)
+      return
+    }
+
+    const stage = previewStage.value
+    if (!stage) {
+      previewZoom.value = Number(value)
+      return
+    }
+
+    const rect = stage.getBoundingClientRect()
+    void setPreviewZoomAt(Number(value), rect.left + rect.width / 2, rect.top + rect.height / 2)
+  }
+
+  function resetPreviewPosition() {
+    clearOffset()
+    previewScrollPosition = { left: 0, top: 0 }
+    previewStage.value?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
+  }
+
+  function rememberPreviewPosition() {
+    const stage = previewStage.value
+    if (!stage) return
+    previewScrollPosition = { left: stage.scrollLeft, top: stage.scrollTop }
+  }
+
+  function restorePreviewPosition() {
+    const stage = previewStage.value
+    if (!stage) return
+    stage.scrollLeft = previewScrollPosition.left
+    stage.scrollTop = previewScrollPosition.top
+  }
+
+  function getPaintedDiagramRect() {
+    const element = diagramElement.value
+    const dimensions = props.preview?.dimensions
+    if (!element || !dimensions || dimensions.width <= 0 || dimensions.height <= 0) return null
+
+    const box = element.getBoundingClientRect()
+    const scale = Math.min(box.width / dimensions.width, box.height / dimensions.height)
+    const width = dimensions.width * scale
+    const height = dimensions.height * scale
+
+    return {
+      left: box.left + (box.width - width) / 2,
+      top: box.top + (box.height - height) / 2,
+      width,
+      height,
+    }
+  }
+
+  async function setPreviewZoomAt(nextZoom: number, clientX: number, clientY: number) {
+    const stage = previewStage.value
+    const oldRect = getPaintedDiagramRect()
+    if (!stage || !oldRect) {
+      previewZoom.value = nextZoom
+      return
+    }
+
+    const anchor = getZoomAnchor(oldRect, clientX, clientY)
+    const currentRevision = ++zoomAnchorRevision
+    clearOffset()
+    previewZoom.value = nextZoom
+    await nextTick()
+    if (currentRevision !== zoomAnchorRevision) return
+
+    const newRect = getPaintedDiagramRect()
+    if (!newRect) return
+
+    const adjustment = getScrollAdjustment(newRect, anchor, clientX, clientY)
+    stage.scrollLeft += adjustment.left
+    stage.scrollTop += adjustment.top
+    syncInlineNodeEditorPosition()
+  }
+
+  function handlePreviewWheel(event: WheelEvent) {
+    if (!event.ctrlKey || !props.preview) return
+
+    const paintedRect = getPaintedDiagramRect()
+    const stage = previewStage.value
+    if (!paintedRect || !stage) return
+
+    event.preventDefault()
+    const currentZoom =
+      typeof previewZoom.value === 'number'
+        ? previewZoom.value
+        : paintedRect.width / props.preview.dimensions.width
+    const nextZoom = getNextPreviewZoom(
+      currentZoom,
+      event.deltaY,
+      event.deltaMode,
+      stage.clientHeight,
+    )
+    if (nextZoom === currentZoom) return
+
+    void setPreviewZoomAt(nextZoom, event.clientX, event.clientY)
+  }
+
+  function cancelPendingZoomAnchor() {
+    zoomAnchorRevision += 1
+  }
+
+  function clearOffset() {
+    diagramElement.value?.style.removeProperty('translate')
+  }
+
+  watch(previewStage, (stage, _, cleanup) => {
+    if (!stage) return
+    const observer = new ResizeObserver(() => {
+      clearOffset()
+      syncInlineNodeEditorPosition()
+    })
+    observer.observe(stage)
+    cleanup(() => observer.disconnect())
+  })
+
+  function alignAfterInsert(before: DOMRect, node: Element) {
+    const stage = previewStage.value
+    const diagram = diagramElement.value
+    if (!stage || !diagram) return
+    const box = diagram.getBoundingClientRect()
+    // ResizeObserver hasn't seen the newly mounted SVG yet.
+    if (previewZoom.value === 'fit') diagram.style.setProperty('--fit-height', box.height + 'px')
+    const after = node.getBoundingClientRect()
+    const dx = before.left - after.left + (before.width - after.width) / 2
+    const dy = before.top - after.top + (before.height - after.height) / 2
+    const viewport = diagram.parentElement!
+    const style = getComputedStyle(viewport)
+    const x = insertionOffset(dx, stage.clientWidth - 2 * parseFloat(style.paddingLeft), box.width)
+    const y = insertionOffset(dy, stage.clientHeight - 2 * parseFloat(style.paddingTop), box.height)
+    diagram.style.translate = `${x}px ${y}px`
+    if (stage.scrollWidth > stage.clientWidth) stage.scrollLeft -= dx
+    if (stage.scrollHeight > stage.clientHeight) stage.scrollTop -= dy
+    rememberPreviewPosition()
+  }
+  return {
+    previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
+    diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
+    restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
+  }
+}

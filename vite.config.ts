@@ -1,7 +1,30 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+// Mermaid ships the Langium parser as one prebundled module. Keep it lazy
+// and budget it separately without relaxing the limit for other JS chunks.
+function diagramAssets(): Plugin {
+  return {
+    name: 'diagram-assets',
+    apply: 'build',
+    transformIndexHtml(html, { bundle }) {
+      const tags = []
+      for (const chunk of Object.values(bundle ?? {})) {
+        if (chunk.type !== 'chunk') continue
+        const parser = chunk.moduleIds.some(id => id.includes('/@mermaid-js/parser/dist/'))
+        const limit = parser && chunk.moduleIds.length === 1 ? 670 : 500
+        if (chunk.code.length > limit * 1000) throw new Error(`${chunk.fileName} exceeds ${limit} kB`)
+        if (parser && html.includes(chunk.fileName)) throw new Error('Mermaid parser must remain lazy')
+        // Start loading the default chart and its layout during HTML parsing.
+        if (!chunk.isDynamicEntry || !/^(flowDiagram|dagre)-/.test(chunk.name)) continue
+        tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: '', href: './' + chunk.fileName } })
+      }
+      return tags
+    },
+  }
+}
 export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
-  plugins: [vue()],
+  plugins: [vue(), diagramAssets()],
+  build: { chunkSizeWarningLimit: 670 },
 }))

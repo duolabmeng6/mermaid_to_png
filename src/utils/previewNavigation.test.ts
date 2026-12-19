@@ -1,8 +1,10 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   MAX_PREVIEW_ZOOM,
   MIN_PREVIEW_ZOOM,
   getNextPreviewZoom,
+  insertionOffset,
   getScrollAdjustment,
   getZoomAnchor,
 } from './previewNavigation'
@@ -42,4 +44,14 @@ describe('previewNavigation', () => {
 
     expect(adjustment).toEqual({ left: 30, top: 55 })
   })
+})
+
+it('新增节点时在留白内保持原位置，空间不足时选择最近的可达位置', () => {
+  const size = fc.integer({ min: 1, max: 16384 })
+  fc.assert(fc.property(size, size, fc.integer(), (width, available, delta) => {
+    const offset = insertionOffset(delta, available, width)
+    const limit = Math.max(0, (available - width) / 2)
+    expect(Math.abs(offset)).toBeLessThanOrEqual(limit)
+    expect(Math.abs(delta - offset)).toBe(Math.max(0, Math.abs(delta) - limit))
+  }))
 })
