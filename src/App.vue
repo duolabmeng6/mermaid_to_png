@@ -4,6 +4,8 @@ import { BookOpen, FolderGit2, Redo2, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
+import AiAssistant from './components/AiAssistant.vue'
+import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/aiDiagram'
 import { historyShortcut } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeAppearance } from './utils/nodeAppearance'
@@ -76,6 +78,7 @@ const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error' } | null>(null)
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
+const documentBar = ref<InstanceType<typeof WorkDocumentBar>>()
 
 const diagrams = computed(() => extractMermaidBlocks(code.value))
 const activeDiagram = computed(() => diagrams.value[activeDiagramIndex.value] ?? null)
@@ -137,6 +140,37 @@ const documentContent = computed<DocumentContent>(() => ({
   settings: { theme: theme.value, layout: layout.value, nodeSizing: nodeSizing.value,
     background: background.value, pngScale: pngScale.value, pngPadding: pngPadding.value },
 }))
+
+// Tie each proposal to the exact editor revision, even for two identical Markdown blocks.
+const editVersion = ref(0)
+watch([documentId, code, activeDiagramIndex], () => { editVersion.value++ }, { flush: 'sync' })
+const assistantTarget = computed<AssistantTarget>(() => ({
+  documentId: documentId.value, version: editVersion.value, index: activeDiagramIndex.value,
+  count: diagrams.value.length, source: activeDiagramCode.value, markdown: isMarkdownInput.value,
+  settings: documentContent.value.settings,
+}))
+const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
+  if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return false
+  if (newDocument) {
+    if (!await documentBar.value?.createFromDiagram(source)) return false
+    showToast('已存为新文档，原文档已保留', 'success')
+    return true
+  }
+  if (version !== editVersion.value) {
+    showToast('原图已修改，请重新生成或另存为新文档。', 'error')
+    return false
+  }
+  const next = assistantEdit(code.value, activeDiagramIndex.value, source)
+  if (next === null) {
+    showToast('无法安全写入当前文档，请另存为新文档。', 'error')
+    return false
+  }
+  if (next === code.value) { showToast('当前图已是此版本', 'success'); return true }
+  updateSource(next)
+  showToast('图表已更新，可撤销', 'success')
+  return true
+}
+
 function loadDocument(document: WorkDocument) {
   documentId.value = document.id
   code.value = document.code
@@ -542,7 +576,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar :content="documentContent" :disabled="isExporting" @load="loadDocument"
+      <WorkDocumentBar ref="documentBar" :content="documentContent" :disabled="isExporting" @load="loadDocument"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">
@@ -570,6 +604,8 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <ShortcutHelp />
+        <AiAssistant :target="assistantTarget" :apply="applySuggestion" :busy="isExporting"
+          :fullscreen="!!mermaidPreview?.isFullscreen" @notice="showToast($event, 'success')" />
         <a
           class="header-link"
           href="https://github.com/duolabmeng6/mermaid_to_png"

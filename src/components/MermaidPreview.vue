@@ -272,7 +272,7 @@ function cancelPendingFocus() {
   historyNodeAnchor = undefined
   pendingNode = undefined
 }
-defineExpose({ prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel })
+defineExpose({ prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel, isFullscreen })
 
 function handleSearchKeydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return

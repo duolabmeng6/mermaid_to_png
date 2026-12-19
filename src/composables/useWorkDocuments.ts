@@ -125,6 +125,11 @@ export function useWorkDocuments(
       code: template.code,
     }, title))
   }
+  function createFromDiagram(code: string) {
+    if (!code.trim()) return false
+    return addDocument(createWorkDocument({ code, settings: props.content.settings },
+      availableTitle(library.value.documents, 'AI 图表')))
+  }
   function duplicate(id = library.value.activeId) {
     capture()
     const document = findDocument(id)
@@ -285,7 +290,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, fileInput, importing, writing, exportDocument, importDocument,
-    selectDocument: edit(selectDocument), newDocument: edit(newDocument), duplicate: edit(duplicate),
+    selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: edit(clearDocuments), trashSpace, restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }

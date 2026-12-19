@@ -126,6 +126,20 @@ async function setup(existing?: string, backup?: string, locks?: unknown) {
 }
 
 describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏览器）', () => {
+  it('助手方案另存为新文档会保留尚未自动保存的原稿和排版，并分配唯一名称', async () => {
+    const { controls, content, data } = await setup()
+    content.value.code = '临时编辑'
+    content.value.settings.pngPadding = 16
+    await nextTick()
+    expect(controls.createFromDiagram('   ')).toBe(false)
+    expect(controls.createFromDiagram('graph TD\nA --> B')).toBe(true)
+    await nextTick()
+    expect(controls.createFromDiagram('mindmap\n  开发')).toBe(true)
+    const stored = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(stored.documents.map(d => d.code)).toEqual(['临时编辑', 'graph TD\nA --> B', 'mindmap\n  开发'])
+    expect(stored.documents.slice(1).map(d => d.title)).toEqual(['AI 图表', 'AI 图表 2'])
+    expect(stored.documents.every(d => d.settings.pngPadding === 16)).toBe(true)
+  })
   it('迁移旧草稿后自动保存源码与排版参数', async () => {
     const { content, data, saved } = await setup()
     content.value.code = '修改后的源码'
@@ -347,6 +361,7 @@ it('本地写入失败不切走草稿，不假装完成重命名、删除或清�
   expect(c.emptyTrash('')).toBe(false)
   for (const result of [
     c.newDocument(),
+    c.createFromDiagram('graph TD\nA-->B'),
     c.selectDocument(c.library.value.documents[0].id),
     c.removeDocument(id),
     c.clearDocuments(),

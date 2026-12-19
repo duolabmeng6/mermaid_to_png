@@ -16,7 +16,8 @@ import {
 const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
 const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number] }>()
 const { library, active, status, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
-  exportDocument, importDocument, removeDocument, clearDocuments, trashSpace, restoreDocument, emptyTrash } = useWorkDocuments(props, emit)
+  exportDocument, importDocument, removeDocument, clearDocuments, trashSpace, restoreDocument, emptyTrash, createFromDiagram } = useWorkDocuments(props, emit)
+defineExpose({ createFromDiagram })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)

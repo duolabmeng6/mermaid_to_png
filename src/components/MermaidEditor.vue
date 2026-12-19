@@ -569,6 +569,8 @@ watch(
   align-items: center;
 }
 
+.editor-footer span:first-child { margin-left: 39px; }
+
 @container (width < 468px) {
   .editor-header, .editor-header-actions, .panel-title-wrap { gap: 5px; }
   .editor-header { padding-inline: 8px; }
