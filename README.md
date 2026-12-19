@@ -8,6 +8,8 @@
 
 [![Mermaid 图像工坊界面截图](docs/images/mermaid-to-png-screenshot.png)](https://my.rongyiapi.com/mermaid_to_png/)
 
+[交互验收清单](docs/acceptance.md) · [测试与性能报告](docs/verification.md)
+
 ## 本地运行
 
 ```bash
