@@ -200,6 +200,18 @@ try {
       await pick(select, value)
       await ready()
       assert.equal(await select.getAttribute('value'), value)
+      if (field === '图表主题') {
+        const label = page.locator('.diagram .edgeLabel rect.background').first()
+        const alpha = await label.evaluate(rect => {
+          const style = getComputedStyle(rect)
+          const ctx = document.createElement('canvas').getContext('2d')
+          ctx.fillStyle = style.fill
+          ctx.globalAlpha = Number(style.opacity) * Number(style.fillOpacity)
+          ctx.fillRect(0, 0, 1, 1)
+          return ctx.getImageData(0, 0, 1, 1).data[3]
+        })
+        assert.equal(alpha, 255, value + ' must mask the line behind the label')
+      }
     }
     await pick(select, initial)
     await ready()
