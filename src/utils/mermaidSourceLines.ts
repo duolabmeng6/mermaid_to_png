@@ -1,38 +1,98 @@
-export interface MermaidSourceLine { start: number; end: number; content: string; ending: string; protected: boolean }
-/** Locate standalone app comments without mistaking quoted labels/frontmatter for code. */
-export function scanMermaidSourceLines(source: string): MermaidSourceLine[] {
-  const result: MermaidSourceLine[] = []
-  let quoted = false
+export interface MermaidSourceLine {
+  start: number
+  end: number
+  content: string
+  ending: string
+  protected: boolean
+  segments: string[]
+  comment: string
+}
+
+// Only check the current token at '>'. Scanning every prefix is quadratic on
+// long link labels. A comparison such as 3>2>1 is not an asymmetric node.
+const asymmetricNode = /(?<=(?:^|[;&|]|[-.=~]{2}[-.=~>ox])[ \t]*[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}_-]*)>/uy
+const lines = /([^\r\n]*)(\r\n?|\n|$)/g
+
+/** Read only the first declaration, ignoring YAML, blank lines and Mermaid directives. */
+export function diagramHeader(source: string) {
+  let first = true
   let frontmatter = false
-  let atStart = true
   let directive = false
-  let description = false
-  const brackets: string[] = []
-  for (const match of source.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
-    if (!match[0]) continue
-    const ending = match[0].match(/(?:\r\n|\r|\n)$/)?.[0] ?? ''
-    const content = ending ? match[0].slice(0, -ending.length) : match[0]
-    const trimmed = content.replace(/^\uFEFF/, '').trim()
-    if (atStart && trimmed) { frontmatter = trimmed === '---'; atStart = false }
-    const protectedLine = frontmatter || directive || description || quoted || brackets.length > 0
-    result.push({ start: match.index!, end: match.index! + content.length, content, ending, protected: protectedLine })
+  for (const match of source.matchAll(lines)) {
+    const text = match[1].trim()
+    if (!text) continue
+    if (first) {
+      first = false
+      if (text === '---') { frontmatter = true; continue }
+    }
     if (frontmatter) {
-      if (trimmed === '---' && result.some(line => line !== result[result.length - 1] && line.content.trim() === '---')) frontmatter = false
+      if (text === '---') frontmatter = false
       continue
     }
-    if (directive || trimmed.startsWith('%%{')) { directive = !trimmed.includes('}%%'); continue }
-    if (description || /^accDescr\s*\{/.test(trimmed)) { description = !trimmed.includes('}'); continue }
-    let escaped = false
-    for (let i = 0; i < content.length; i++) {
-      const char = content[i]
-      if (escaped) { escaped = false; continue }
-      if (char === '\\') { escaped = true; continue }
-      if (char === '"') { quoted = !quoted; continue }
-      if (quoted) continue
-      if (char === '%' && content[i + 1] === '%') break
-      if ('[({'.includes(char)) brackets.push(char)
-      else if (']})'.includes(char) && brackets.length) brackets.pop()
+    if (directive || text.startsWith('%%{')) {
+      directive = !text.includes('}%%')
+      continue
     }
+    if (!text.startsWith('%%')) return { text, start: match.index!, end: match.index! + match[0].length }
+  }
+}
+
+/** Join physical lines inside flowchart labels so edits, annotations and style
+ * markers can only operate on complete statements outside the preamble. */
+export function scanMermaidSourceLines(source: string, header = diagramHeader(source)): MermaidSourceLine[] {
+  const result: MermaidSourceLine[] = []
+  let start = 0
+  let segment = 0
+  let segments: string[] = []
+  let quoted = false
+  let depth = 0
+  let directive = false
+  let description = false
+  for (const match of source.matchAll(lines)) {
+    const [row, text, ending] = match
+    if (!row) break
+    const end = match.index! + text.length
+    const trimmed = text.trimStart()
+    let comment = ''
+    let protectedLine = !header || start < header.start
+    if (!protectedLine) {
+      if (directive || (!quoted && !depth && trimmed.startsWith('%%{'))) {
+        directive = !trimmed.includes('}%%')
+        protectedLine = true
+      } else if (description || (!quoted && !depth && /^accDescr\s*\{/.test(trimmed))) {
+        description = !trimmed.includes('}')
+        protectedLine = true
+      } else {
+        let pipeLabel = false
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i]
+          if (quoted && char === '\\') { i++; continue }
+          if (char === '"') { quoted = !quoted; continue }
+          if (quoted) continue
+          if (!depth && char === '|') pipeLabel = !pipeLabel
+          if (pipeLabel) continue
+          if (char === '%' && text[i + 1] === '%') { comment = text.slice(i); break }
+          if (!depth && char === '>' && text[i - 1] !== '-' && text[i - 1] !== '=') {
+            asymmetricNode.lastIndex = i
+            if (asymmetricNode.test(text)) depth++
+          } else if ('[({'.includes(char)) depth++
+          else if (']})'.includes(char) && depth) depth--
+          else if (char === ';' && !depth) {
+            segments.push(source.slice(segment, match.index! + i))
+            segment = match.index! + i + 1
+          }
+        }
+        if ((quoted || depth) && end + ending.length < source.length) continue
+      }
+    }
+    if (!protectedLine) segments.push(source.slice(segment, end - comment.length))
+    result.push({ start, end, content: source.slice(start, end), ending, protected: protectedLine, segments, comment })
+    segments = []
+    start = segment = end + ending.length
   }
   return result
+}
+
+export function isEditableFlowchartNodeId(nodeId: string): boolean {
+  return /^[\p{L}\p{M}\p{N}_-]+$/u.test(nodeId)
 }

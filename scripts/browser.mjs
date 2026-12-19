@@ -1,0 +1,320 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { unzipSync } from 'fflate'
+
+const browser = await chromium.launch({ channel: 'chrome' })
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  page.setDefaultTimeout(6000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const click = (name) => button(name).click()
+  const escape = () => page.keyboard.press('Escape')
+  const inspect = async (name) => {
+    console.log(name)
+    if (process.env.SHOTS)
+      await page.screenshot({ path: process.env.SHOTS + '/' + name + '.jpg', fullPage: true })
+  }
+  const download = async (target) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), target.click()])
+    return readFile(await file.path())
+  }
+  const nodes = page.locator('.is-node-editable')
+  const editor = page.locator('textarea:visible').first()
+  const ready = async () => {
+    await page.locator('.render-status.is-valid').waitFor()
+    await button('导出 SVG').click({ trial: true })
+  }
+  await page.goto(process.env.STUDIO_URL || 'http://localhost:5173')
+  await nodes.first().waitFor()
+  await inspect('home')
+  await click('快捷键')
+  await inspect('shortcuts')
+  await click('快捷键')
+  await click('管理文档')
+  await inspect('documents')
+  await escape()
+  const doc = await download(button('导出文档'))
+  await page
+    .locator('.document-bar input[type=file]')
+    .setInputFiles({ name: 'test.json', mimeType: 'application/json', buffer: doc })
+  await page.locator('.document-bar option').nth(1).waitFor({ state: 'attached' })
+  await click('图片排版 设置')
+  await inspect('settings')
+  await page.locator('.appearance-presets > button').nth(1).click()
+  await click('撤销排版')
+  await page.locator('.appearance-panel').getByText('重做', { exact: true }).click()
+  const config = await download(button('导出配置'))
+  await page
+    .locator('.appearance-panel input[type=file]')
+    .setInputFiles({ name: 'config.json', mimeType: 'application/json', buffer: config })
+  await ready()
+  await click('图片排版 收起')
+  for (const item of ['备注与链接', '设置节点外观', '查看节点信息', '删除节点']) {
+    await nodes.first().click({ button: 'right' })
+    await page.getByRole('menuitem').filter({ hasText: item }).first().click()
+    await page.locator('dialog[open]').waitFor()
+    await inspect(item)
+    await escape()
+  }
+  const menu = async (label) => {
+    await nodes.first().click({ button: 'right' })
+    await page.getByRole('menuitem').filter({ hasText: label }).first().click()
+  }
+  await menu('备注与链接')
+  const dialog = page.locator('dialog[open]')
+  await dialog.locator('textarea').fill('文档验收')
+  await dialog.locator('input[type=url]').fill('https://example.org/guide')
+  assert.equal(await dialog.locator('a').getAttribute('rel'), 'noopener noreferrer')
+  await click('保存备注')
+  await ready()
+  await menu('备注与链接')
+  assert.equal(await dialog.locator('textarea').inputValue(), '文档验收')
+  await escape()
+  await menu('设置节点外观')
+  await dialog.locator('input[type=number]').last().fill('23')
+  await click('应用外观')
+  await ready()
+  assert.match(await editor.inputValue(), /font-size:23px/)
+  await menu('设置节点外观')
+  await dialog.getByRole('button', { name: '恢复默认' }).click()
+  await ready()
+  assert.doesNotMatch(await editor.inputValue(), /font-size:23px/)
+  await page.locator('.is-edge-label-editable:visible').first().dblclick()
+  await inspect('edge')
+  await page.getByLabel('连接线文字', { exact: true }).fill('确认')
+  await page.keyboard.press('Enter')
+  await ready()
+  assert.ok((await editor.inputValue()).includes('确认'))
+  await page.locator('[title="撤回（Cmd/Ctrl+Z）"]').click()
+  await ready()
+  assert.ok(!(await editor.inputValue()).includes('确认'))
+  await nodes.first().click()
+  await nodes.nth(1).click({ modifiers: ['Shift'] })
+  await click('节点操作（2）')
+  await inspect('multi-select')
+  await escape()
+  for (const mode of ['连接模式', '排序模式']) {
+    const toggle = page.locator('button').filter({ hasText: mode }).first()
+    await toggle.click()
+    await inspect(mode)
+    if (mode === '连接模式') {
+      const before = await editor.inputValue()
+      for (const offset of [16, 32, 48]) {
+        const rect = await nodes.first().boundingBox()
+        const x = rect.x + rect.width / 2,
+          y = rect.y + rect.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + offset, y + offset, { steps: 4 })
+        await page.locator('.edge-drag-overlay').waitFor()
+        assert.equal(await page.locator('.empty-state').count(), 0)
+        await page.keyboard.press('Escape')
+        await page.mouse.up()
+        assert.equal(await editor.inputValue(), before)
+      }
+    }
+    await toggle.click()
+  }
+  await click('全屏预览')
+  await inspect('fullscreen')
+  const hiddenHeader = page.locator('.is-fullscreen-header-hidden')
+  await page.mouse.move(600, 400)
+  await hiddenHeader.waitFor({ timeout: 7500 })
+  await page.mouse.move(600, 2)
+  await hiddenHeader.waitFor({ state: 'detached' })
+  await click('退出全屏')
+  for (const example of ['时序图', '类图', '甘特图', '流程图']) {
+    await click(example)
+    await ready()
+    const flow = example === '流程图'
+    assert.equal(await page.getByLabel('流程图排版').count(), Number(flow))
+    assert.equal(await button('连接模式').count(), Number(flow))
+    assert.equal(await button('排序模式').count(), Number(flow))
+    for (const name of ['图表主题', '图片背景', '预览缩放'])
+      assert.ok(await page.getByLabel(name, { exact: true }).isEnabled())
+    await inspect(example)
+  }
+  assert.match((await download(button('导出 SVG'))).toString(), /<svg/)
+  await click('导出 PNG')
+  await page.locator('dialog[open] img').waitFor()
+  await inspect('png')
+  await click('查看原始像素')
+  const png = await download(page.locator('dialog[open] a[download]'))
+  assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
+  await escape()
+  // Isolate clipboard writes from the desktop. Compare the clipboard payload
+  // with the exact bytes offered for download and decode the corner pixel.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async write([item]) {
+          window.copiedPng = await item.getType('image/png')
+        },
+      },
+    }),
+  )
+  for (const background of ['transparent', 'white']) {
+    await page.getByLabel('图片背景', { exact: true }).selectOption(background)
+    await click('导出 PNG')
+    await dialog.getByLabel('PNG 清晰度').selectOption('1')
+    await dialog.getByLabel('PNG 四周留白').selectOption('16')
+    await click('复制图片')
+    await dialog.locator('.copy-message').filter({ hasText: '图片已复制' }).waitFor()
+    const corner = await dialog.locator('img').evaluate(async (img) => {
+      const image = await createImageBitmap(window.copiedPng)
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.drawImage(image, 0, 0)
+      image.close()
+      const payload = new Uint8Array(await window.copiedPng.arrayBuffer())
+      const download = await (
+        await fetch(img.closest('dialog').querySelector('a[download]').href)
+      ).arrayBuffer()
+      if (
+        payload.byteLength !== download.byteLength ||
+        !new Uint8Array(download).every((b, i) => b === payload[i])
+      )
+        throw Error('PNG mismatch')
+      return [...ctx.getImageData(0, 0, 1, 1).data]
+    })
+    assert.deepEqual(corner, background === 'white' ? [255, 255, 255, 255] : [0, 0, 0, 0])
+    await escape()
+  }
+  for (const field of ['图表主题', '流程图排版', '图片背景', '预览缩放']) {
+    const select = page.getByLabel(field, { exact: true })
+    const initial = await select.inputValue()
+    for (const value of await select
+      .locator('option')
+      .evaluateAll((options) => options.map((o) => o.value))) {
+      await select.selectOption(value)
+      await ready()
+      assert.equal(await select.inputValue(), value)
+    }
+    await select.selectOption(initial)
+    await ready()
+  }
+  await click('清空')
+  await page.locator('.empty-state').waitFor()
+  await editor.fill('flowchart LR\n A[')
+  await page.locator('.render-status.is-error').waitFor()
+  await page.locator('[title="恢复默认示例"]').click()
+  await ready()
+  await click('新建脑图')
+  await page.locator('.mindmap-node').first().waitFor()
+  await click('脑图大纲')
+  await inspect('outline')
+  for (const layout of ['tree', 'radial', 'source']) {
+    await page.getByLabel('脑图布局').selectOption(layout)
+    await ready()
+    const centered = page.locator('.diagram .mindmap-node > .label[transform^="translate(0,"] text')
+    assert.ok(await centered.count())
+    assert.equal(await centered.first().evaluate((el) => getComputedStyle(el).textAnchor), 'middle')
+  }
+  const search = page.getByLabel('查找当前展开的节点')
+  await search.fill('分支')
+  await search.press('Enter')
+  assert.ok(await search.evaluate((el) => el === document.activeElement))
+  await search.clear()
+  for (const item of ['新增子节点', '新增同级节点', '移动到其他父节点']) {
+    await nodes.nth(1).click({ button: 'right' })
+    await page.getByRole('menuitem').filter({ hasText: item }).click()
+    await page.locator('dialog[open]').waitFor()
+    await inspect(item)
+    await escape()
+  }
+  await editor.fill(
+    '# 甲\n~~~mermaid\nflowchart LR\n A --> B\n~~~\n# 乙\n~~~mermaid\nmindmap\n  root((中心))\n    分支\n~~~',
+  )
+  await page.locator('.thumbnail-svg').nth(1).waitFor()
+  const desktop = async (width, height) => {
+    await page.setViewportSize({ width, height })
+    await ready()
+    await page.evaluate(() => document.fonts.ready)
+    await page
+      .locator('.thumbnail-svg')
+      .evaluateAll((images) => Promise.all(images.map((img) => img.decode())))
+    const clipped = await page.evaluate(() => {
+      const failures = []
+      for (const element of document.querySelectorAll(
+        'html, .app-header, .panel-title-wrap, .panel-header, .example-list, .settings-bar, .export-actions, .document-bar, .thumbnail-list, .appearance-panel',
+      )) {
+        if (element.scrollWidth > element.clientWidth + 1) failures.push(element.className || 'html')
+      }
+      for (const element of document.querySelectorAll(
+        '.panel-title, .example-button, .export-actions button',
+      )) {
+        const text = new Range()
+        text.selectNodeContents(element)
+        const lines = [...text.getClientRects()].filter((rect) => rect.width > 0)
+        if (lines.some((rect) => Math.abs(rect.y - lines[0].y) > 8)) failures.push(element.textContent)
+        const rect = element.getBoundingClientRect()
+        if (rect.x < 0 || rect.right > innerWidth || rect.bottom > innerHeight)
+          failures.push(element.textContent)
+      }
+      for (const element of document.querySelectorAll('.thumbnail-svg')) {
+        const box = element.getBoundingClientRect()
+        const view = element.closest('.thumbnail-preview').getBoundingClientRect()
+        if (
+          !element.naturalWidth ||
+          getComputedStyle(element).objectFit !== 'contain' ||
+          box.left < view.left ||
+          box.top < view.top ||
+          box.right > view.right ||
+          box.bottom > view.bottom
+        )
+          failures.push('thumbnail')
+      }
+      return failures
+    })
+    assert.deepEqual(clipped, [], width + 'px: ' + clipped)
+    assert.equal(await page.locator('.example-button:visible').count(), 4)
+  }
+  const sizes = [
+    [1280, 720],
+    [1440, 900],
+    [1920, 1080],
+  ]
+  for (const [width, height] of sizes) {
+    await desktop(width, height)
+    assert.equal(await page.locator('.export-actions button:visible').count(), 6)
+    await inspect('flow' + width)
+    await click('导出 PNG')
+    await page.locator('dialog[open] img').waitFor()
+    for (const select of await page.locator('dialog[open] select').all()) {
+      const rect = await select.boundingBox()
+      assert.ok(rect.width >= 110 && rect.x + rect.width <= width && rect.y + rect.height <= height)
+    }
+    await inspect('png' + width)
+    await escape()
+  }
+  await page.locator('.thumbnail-card').nth(1).click()
+  await nodes.first().waitFor()
+  await ready()
+  if (await button('脑图大纲').isVisible()) await click('脑图大纲')
+  await click('图片排版 设置')
+  for (const [width, height] of sizes.toReversed()) {
+    await desktop(width, height)
+    const rect = await page.locator('.preview-stage').boundingBox()
+    assert.ok(rect.width >= 480 && rect.height >= 290)
+    await inspect('multi' + width)
+  }
+  await click('图片排版 收起')
+  const entries = unzipSync(await download(button('全部 ZIP')))
+  assert.deepEqual(Object.keys(entries), ['01-甲.png', '02-乙.png'])
+  for (const bytes of Object.values(entries))
+    assert.equal(Buffer.from(bytes).toString('hex', 0, 8), '89504e470d0a1a0a')
+  await editor.fill(
+    '# 正常\n~~~mermaid\nflowchart LR\n A --> B\n~~~\n# 错图\n~~~mermaid\nflowchart TD\n A[\n~~~',
+  )
+  await page.locator('.thumbnail-card').first().click()
+  await ready()
+  const partial = unzipSync(await download(button('全部 ZIP')))
+  assert.deepEqual(Object.keys(partial), ['01-正常.png', '导出失败.txt'])
+  assert.match(new TextDecoder().decode(partial['导出失败.txt']), /2\. 错图/)
+  assert.deepEqual(errors, [])
+  console.log('OK')
+} finally {
+  await browser.close()
+}

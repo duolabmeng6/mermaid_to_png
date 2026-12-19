@@ -1,4 +1,5 @@
-import { scanMermaidSourceLines } from './mermaidSourceLines'
+import { fromBase64, toBase64 } from './base64'
+import { isEditableFlowchartNodeId, scanMermaidSourceLines } from './mermaidSourceLines'
 export interface NodeAnnotation { note: string; url: string }
 export const MINDMAP_NOTE_PREFIX = '%% mermaid-image-studio:node-note:v1 '
 const FLOW_PREFIX = '%% mermaid-image-studio:flow-note:v1 '
@@ -17,12 +18,13 @@ export function normalizeNodeAnnotation(value: NodeAnnotation): NodeAnnotation {
   }
   return { note, url }
 }
+const encoder = new TextEncoder()
+const decoder = new TextDecoder('utf-8', { fatal: true })
 export function encodeCommentData(value: unknown): string {
-  return btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)), byte => String.fromCharCode(byte)).join(''))
+  return toBase64(encoder.encode(JSON.stringify(value)))
 }
-export function decodeCommentData(value: string): unknown {
-  if (value.length > 64_000) throw new Error('注释过大。')
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(value), char => char.charCodeAt(0))))
+export function decodeCommentData(value: string, maxBytes = 48_000): unknown {
+  return JSON.parse(decoder.decode(fromBase64(value, maxBytes)))
 }
 export function decodeNodeAnnotation(value: string): NodeAnnotation | null {
   try { return normalizeNodeAnnotation(decodeCommentData(value) as NodeAnnotation) } catch { return null }
@@ -32,7 +34,7 @@ function flowEntries(source: string) {
     if (line.protected || !line.content.startsWith(FLOW_PREFIX)) return []
     try {
       const value = decodeCommentData(line.content.slice(FLOW_PREFIX.length)) as NodeAnnotation & { nodeId: string }
-      if (typeof value.nodeId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value.nodeId)) return []
+      if (typeof value.nodeId !== 'string' || !isEditableFlowchartNodeId(value.nodeId)) return []
       return [{ line, nodeId: value.nodeId, annotation: normalizeNodeAnnotation(value) }]
     } catch { return [] }
   })
@@ -40,16 +42,18 @@ function flowEntries(source: string) {
 export function readFlowchartNodeAnnotation(source: string, nodeId: string): NodeAnnotation | null {
   return flowEntries(source).filter(entry => entry.nodeId === nodeId).at(-1)?.annotation ?? null
 }
-export function removeFlowchartNodeAnnotation(source: string, nodeId: string): string {
+export function removeFlowchartNodeAnnotation(source: string, nodeId: string | ReadonlySet<string>): string {
+  if (!source.includes(FLOW_PREFIX)) return source
+  const ids = typeof nodeId === 'string' ? new Set([nodeId]) : nodeId
   let result = source
-  for (const entry of flowEntries(source).filter(entry => entry.nodeId === nodeId).reverse()) {
+  for (const entry of flowEntries(source).filter(entry => ids.has(entry.nodeId)).reverse()) {
     const previousEnding = source.slice(0, entry.line.start).match(/(?:\r\n|\r|\n)$/)?.[0].length ?? 0
     result = result.slice(0, entry.line.start - previousEnding) + result.slice(entry.line.end)
   }
   return result
 }
 export function updateFlowchartNodeAnnotation(source: string, nodeId: string, value: NodeAnnotation): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(nodeId)) throw new Error('节点编号无效。')
+  if (!isEditableFlowchartNodeId(nodeId)) throw new Error('节点编号无效。')
   const annotation = normalizeNodeAnnotation(value)
   const base = removeFlowchartNodeAnnotation(source, nodeId)
   if (!annotation.note && !annotation.url) return base

@@ -1,4 +1,6 @@
-import type { DiagramDimensions, MermaidTheme, PngPadding, PngScale } from '../types/diagram'
+import { Zip, ZipPassThrough } from 'fflate'
+import { RenderCache } from './renderCache'
+import { pngScales, pngPaddings, type DiagramDimensions, type MermaidTheme, type PngPadding, type PngScale } from '../types/diagram'
 import { getThemePreset } from '../data/themePresets'
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
@@ -53,6 +55,25 @@ export function calculateCanvasSize(
   return { width, height }
 }
 
+// Keep the requested padding whenever possible. If even 1× cannot fit,
+// choose the largest smaller margin before deriving both dropdown lists.
+export function getPngOptions(
+  dimensions: Pick<DiagramDimensions, 'width' | 'height'> | null,
+  scale: PngScale,
+  padding: PngPadding,
+) {
+  function fits(s: PngScale, p: PngPadding) {
+    if (!dimensions) return true
+    try { calculateCanvasSize(dimensions, s, p); return true }
+    catch { return false }
+  }
+  if (!fits(1, padding)) padding = pngPaddings.filter(p => p < padding && fits(1, p)).at(-1) ?? 0
+  const scales = pngScales.filter(s => fits(s, padding))
+  if (!scales.includes(scale)) scale = scales.at(-1) ?? 1
+  const paddings = pngPaddings.filter(p => fits(scale, p))
+  return { scales, paddings, scale, padding }
+}
+
 export function getSvgDimensions(svgSource: string): DiagramDimensions {
   const documentNode = parseSvg(svgSource)
   return getDimensionsFromRoot(documentNode.documentElement)
@@ -96,6 +117,7 @@ export function createBatchEntryName(title: string, index: number): string {
     .replace(/[. ]+$/g, '')
     .trim()
     .slice(0, 72)
+    .replace(/[\uD800-\uDBFF]$/, '')
   const number = String(index + 1).padStart(2, '0')
   return `${number}-${safeTitle || `图表-${number}`}.png`
 }
@@ -109,12 +131,17 @@ export function downloadSvg(svgSource: string, backgroundColor: string): void {
   saveBlob(createSvgBlob(svgSource, backgroundColor), createDownloadName('svg'))
 }
 
+const pngCache = new RenderCache<{ blob: Blob; size: CanvasSize }>(16 * 1024 * 1024)
+
 export async function createPngBlob(
   svgSource: string,
   scale: PngScale,
   backgroundColor: string,
   padding: PngPadding = 0,
 ): Promise<{ blob: Blob; size: CanvasSize }> {
+  const key = `${scale}:${padding}:${backgroundColor}\0${svgSource}`
+  const cached = pngCache.get(key)
+  if (cached) return { blob: cached.blob, size: { ...cached.size } }
   const { source, dimensions } = normalizeSvg(svgSource, 'transparent')
   const canvasSize = calculateCanvasSize(dimensions, scale, padding)
   const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
@@ -145,10 +172,9 @@ export async function createPngBlob(
       dimensions.height * scale,
     )
 
-    return {
-      blob: await canvasToBlob(canvas),
-      size: canvasSize,
-    }
+    const blob = await canvasToBlob(canvas)
+    pngCache.set(key, { blob, size: canvasSize }, blob.size)
+    return { blob, size: { ...canvasSize } }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'SecurityError') {
       throw new Error('图表包含浏览器不允许导出的外部资源，请移除远程图片或字体后重试。')
@@ -159,35 +185,15 @@ export async function createPngBlob(
   }
 }
 
-export async function downloadPng(
-  svgSource: string,
-  scale: PngScale,
-  backgroundColor: string,
-  padding: PngPadding = 0,
-): Promise<CanvasSize> {
-  const { blob, size } = await createPngBlob(svgSource, scale, backgroundColor, padding)
-  saveBlob(blob, createDownloadName('png'))
-  return size
-}
-
-export async function createZipArchive() {
-  const { Zip, ZipPassThrough } = await import('fflate')
+export function createZipArchive() {
   const chunks: ArrayBuffer[] = []
-  let resolveArchive!: (blob: Blob) => void
-  let rejectArchive!: (error: Error) => void
+  const archive = new Zip()
   const result = new Promise<Blob>((resolve, reject) => {
-    resolveArchive = resolve
-    rejectArchive = reject
-  })
-  const archive = new Zip((error, chunk, final) => {
-    if (error) {
-      rejectArchive(error)
-      return
+    archive.ondata = (error, chunk, final) => {
+      if (error) return reject(error)
+      chunks.push(chunk.slice().buffer)
+      if (final) resolve(new Blob(chunks, { type: 'application/zip' }))
     }
-    const copiedChunk = new Uint8Array(chunk.byteLength)
-    copiedChunk.set(chunk)
-    chunks.push(copiedChunk.buffer)
-    if (final) resolveArchive(new Blob(chunks, { type: 'application/zip' }))
   })
 
   return {
@@ -274,14 +280,15 @@ function normalizeSvg(svgSource: string, backgroundColor: string): NormalizedSvg
   }
 }
 
-function loadImage(source: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image()
-    image.decoding = 'async'
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('浏览器无法读取渲染后的 SVG，请检查是否包含外部资源。'))
-    image.src = source
-  })
+async function loadImage(source: string) {
+  const image = new Image()
+  image.src = source
+  try {
+    await image.decode()
+    return image
+  } catch {
+    throw new Error('浏览器无法读取渲染后的 SVG，请检查是否包含外部资源。')
+  }
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {

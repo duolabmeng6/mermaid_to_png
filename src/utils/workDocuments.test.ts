@@ -1,17 +1,42 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { BACKUP_KEY, LIBRARY_KEY, createWorkDocument, importWorkDocument, parseDocumentContent,
-  parseLibrary, saveLibrary, serializeWorkDocument, type DocumentContent, type DocumentLibrary } from './workDocuments'
+import {
+  BACKUP_KEY,
+  LIBRARY_KEY,
+  createWorkDocument,
+  importWorkDocument,
+  parseDocumentContent,
+  LibraryConflict,
+  parseBackup,
+  parseLibrary,
+  saveLibrary,
+  serializeWorkDocument,
+  type DocumentContent,
+  type DocumentLibrary,
+} from './workDocuments'
 import { readDiagramAppearance } from './diagramAppearance'
 
-const content: DocumentContent = { code: 'mindmap\n  root((中文中心))', settings: {
-  theme: 'business-blue', layout: 'horizontal', nodeSizing: readDiagramAppearance({ width: 280, padding: 0, fontSize: 18 }),
-  background: 'transparent', pngScale: 3, pngPadding: 48,
-} }
+const content: DocumentContent = {
+  code: 'mindmap\n  root((中文中心))',
+  settings: {
+    theme: 'business-blue',
+    layout: 'horizontal',
+    nodeSizing: readDiagramAppearance({ width: 280, padding: 0, fontSize: 18 }),
+    background: 'transparent',
+    pngScale: 3,
+    pngPadding: 48,
+  },
+}
 function fixture() {
   const document = createWorkDocument(content, '方案 A')
   const library: DocumentLibrary = { version: 1, activeId: document.id, documents: [document] }
   const data = new Map<string, string>()
-  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } }
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      data.set(key, value)
+    },
+  }
   return { library, storage, data, document }
 }
 
@@ -30,8 +55,12 @@ describe('可编辑文档与可靠存储', () => {
     expect(importWorkDocument(serializeWorkDocument(draft)).code).toBe(draft.code)
   })
   it('拒绝无效配置，避免导入后悄悄丢失样式', () => {
-    expect(() => parseDocumentContent({ ...content, settings: { ...content.settings, pngScale: 99 } })).toThrow()
-    expect(() => parseDocumentContent({ ...content, settings: { ...content.settings, nodeSizing: {} } })).toThrow()
+    expect(() =>
+      parseDocumentContent({ ...content, settings: { ...content.settings, pngScale: 99 } }),
+    ).toThrow()
+    expect(() =>
+      parseDocumentContent({ ...content, settings: { ...content.settings, nodeSizing: {} } }),
+    ).toThrow()
   })
   it('拒绝重复文档编号和不存在的当前文档', () => {
     const { library, document } = fixture()
@@ -67,10 +96,20 @@ describe('可编辑文档与可靠存储', () => {
     saveLibrary(storage, library)
     const previous = data.get(LIBRARY_KEY)
     document.code = '不能存入的新内容'
-    expect(() => saveLibrary({ ...storage, setItem: () => { throw new Error('quota') } }, library)).toThrow('quota')
+    expect(() =>
+      saveLibrary(
+        {
+          ...storage,
+          setItem: () => {
+            throw new Error('quota')
+          },
+        },
+        library,
+      ),
+    ).toThrow('quota')
     expect(data.get(LIBRARY_KEY)).toBe(previous)
   })
-  it.each(['null', '[]', '{}', '{"version":2}', '{'])('拒绝异常文件 %s', source => {
+  it.each(['null', '[]', '{}', '{"version":2}', '{'])('拒绝异常文件 %s', (source) => {
     expect(() => importWorkDocument(source)).toThrow()
     expect(() => parseLibrary(source)).toThrow()
   })
@@ -79,5 +118,127 @@ describe('可编辑文档与可靠存储', () => {
     expect(parseLibrary(JSON.stringify(library)).trash).toEqual([])
     expect(() => parseLibrary(JSON.stringify({ ...library, trash: [document] }))).toThrow()
   })
+})
 
+it('其他窗口在校验前或写备份时更新主记录，旧窗口不会覆盖新内容', async () => {
+  await fc.assert(
+    fc.property(fc.boolean(), fc.string(), fc.string(), (early, local, remote) => {
+      const { library, document, data, storage } = fixture()
+      const source = saveLibrary(storage, library)
+      document.code = '远端' + remote
+      const other = JSON.stringify(library)
+      document.code = '本地' + local
+      if (early) data.set(LIBRARY_KEY, other)
+      const concurrent = {
+        ...storage,
+        setItem(key: string, value: string) {
+          if (key === BACKUP_KEY) data.set(LIBRARY_KEY, other)
+          storage.setItem(key, value)
+        },
+      }
+      expect(() => saveLibrary(concurrent, library, { source, valid: true })).toThrow(LibraryConflict)
+      expect(data.get(LIBRARY_KEY)).toBe(other)
+      expect(data.get(BACKUP_KEY)).toBe(early ? undefined : source)
+    }),
+  )
+})
+
+it('主库或备份触发配额时缩小备份，主库保持旧版可读，备份可恢复原有内容', async () => {
+  await fc.assert(
+    fc.property(
+      fc.boolean(),
+      fc.boolean(),
+      fc.string({ maxLength: 60 }),
+      fc.nat(6),
+      (failFirst, purge, text, n) => {
+        const { library, document, storage, data } = fixture()
+        document.code = '标题中文😀\r\n'.repeat(240 + n) + text
+        const deleted = createWorkDocument(content, '已删')
+        library.trash = [deleted]
+        const source = saveLibrary(storage, library)
+        const expected = parseLibrary(source)
+        if (purge) {
+          library.trash = []
+          expected.trash = []
+        }
+        document.code = '更新后' + text
+        let first = true
+        const limited = {
+          ...storage,
+          setItem(key: string, value: string) {
+            if (first && key === (failFirst ? BACKUP_KEY : LIBRARY_KEY)) {
+              first = false
+              throw new DOMException('full', 'QuotaExceededError')
+            }
+            storage.setItem(key, value)
+          },
+        }
+        saveLibrary(limited, library, { source, valid: true, purgeTrash: purge })
+        expect(parseLibrary(data.get(LIBRARY_KEY)!)).toEqual(library)
+        const packed = data.get(BACKUP_KEY)!
+        expect(packed.length).toBeLessThan(source.length)
+        expect(parseBackup(packed)).toEqual(expected)
+        const [format, amount, encoded] = packed.split(':')
+        const broken = atob(encoded)
+        const badChecksum =
+          broken.slice(0, -1) + String.fromCharCode(broken.charCodeAt(broken.length - 1) ^ 1)
+        expect(() => parseBackup(format + ':' + amount + ':' + btoa(badChecksum))).toThrow()
+        expect(() => parseBackup(format + ':' + (Number(amount) - 1) + ':' + encoded)).toThrow()
+        expect(() => parseBackup(format + ':99999999:' + encoded)).toThrow()
+        expect(() => parseBackup(format + ':' + (Number(amount) + 1) + ':' + encoded)).toThrow()
+      },
+    ),
+    { numRuns: 40 },
+  )
+})
+
+it('空间完全不足或压缩期间其他窗口保存时不覆盖主库', async () => {
+  await fc.assert(
+    fc.property(fc.boolean(), fc.string(), (changed, text) => {
+      const { library, document, storage, data } = fixture()
+      document.code = '现有内容'.repeat(500) + text
+      const source = saveLibrary(storage, library)
+      document.code = '用户的新草稿'
+      const limited = {
+        ...storage,
+        setItem() {
+          if (changed) data.set(LIBRARY_KEY, '来自另一页')
+          throw new DOMException('full', 'QuotaExceededError')
+        },
+      }
+      expect(() => saveLibrary(limited, library, { source, valid: true })).toThrow(
+        changed ? LibraryConflict : DOMException,
+      )
+      expect(data.get(LIBRARY_KEY)).toBe(changed ? '来自另一页' : source)
+      expect(document.code).toBe('用户的新草稿')
+    }),
+    { numRuns: 30 },
+  )
+})
+
+it('压缩加上编码反而更大时，不反复尝试写入，不动上次备份', async () => {
+  await fc.assert(
+    fc.property(fc.integer({ min: 0, max: 19999 }), (n) => {
+      const { library, document, storage, data } = fixture()
+      document.code = Array.from({ length: 13000 }, (_, i) =>
+        String.fromCharCode(0x4e00 + ((i * 7919 + n) % 20000)),
+      ).join('')
+      const source = saveLibrary(storage, library)
+      data.set(BACKUP_KEY, '原备份')
+      document.title = '改名'
+      let writes = 0
+      const limited = {
+        ...storage,
+        setItem() {
+          writes++
+          throw new DOMException('full', 'QuotaExceededError')
+        },
+      }
+      expect(() => saveLibrary(limited, library, { source, valid: true })).toThrow(DOMException)
+      expect(writes).toBe(1)
+      expect(data.get(LIBRARY_KEY)).toBe(source)
+      expect(data.get(BACKUP_KEY)).toBe('原备份')
+    }),
+    { numRuns: 12 },
+  )
 })

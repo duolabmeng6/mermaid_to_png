@@ -1,3 +1,5 @@
+import { diagramHeader } from './mermaidSourceLines'
+
 export interface MermaidBlock {
   title: string | null
   code: string
@@ -6,110 +8,86 @@ export interface MermaidBlock {
   endOffset: number
 }
 
-interface SourceLine {
-  text: string
-  start: number
-}
+const obviousMarkdownPattern = /^(?: {0,3}#{1,6}(?:[ \t]+|$)| {0,3}>| {0,3}(?:[-+*]|\d+[.)])[ \t]+| {0,3}(?:\*[ \t]*){3,}$| {0,3}(?:-[ \t]*){3,}$| {0,3}(?:_[ \t]*){3,}$|\[[^\]\r\n]+\]:[ \t]+|\|.*\|[ \t]*$)/m
 
-const fencePattern = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const headingPattern = /^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t]*$/
-const obviousMarkdownPattern = /^(?: {0,3}#{1,6}(?:[ \t]+|$)| {0,3}>| {0,3}(?:[-+*]|\d+[.)])[ \t]+| {0,3}(?:\*\s*){3,}$| {0,3}(?:-\s*){3,}$| {0,3}(?:_\s*){3,}$|\[[^\]]+\]:[ \t]+|\|.*\|[ \t]*$)/m
+// Only headings and fence candidates affect the scan. Leave the rest in the source.
+const boundary = /^ {0,3}(`{3,}|~{3,}|#{1,6}(?=[ \t]|$))([^\r\n]*)(?:\r\n?|\n|$)/gm
 
-function isClosingFence(line: string, marker: string): boolean {
-  const match = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/)
-  return Boolean(match && match[1][0] === marker[0] && match[1].length >= marker.length)
-}
-
-function cleanHeading(line: string): string | null {
-  const match = line.match(headingPattern)
-  const title = match?.[1]?.replace(/[ \t]+#+[ \t]*$/, '').trim()
-  return title || null
+export function countBreaks(source: string) {
+  let count = 0
+  for (let i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) count++
+  for (let i = source.indexOf('\r'); i >= 0; i = source.indexOf('\r', i + 1)) {
+    if (source[i + 1] !== '\n') count++
+  }
+  return count
 }
 
 export function extractMermaidBlocks(source: string): MermaidBlock[] {
-  const sourceLines = splitSourceLines(source)
-  const lines = sourceLines.map((line) => line.text)
   const blocks: MermaidBlock[] = []
-  let latestHeading: string | null = null
+  let title: string | null = null
+  let fence: { marker: string; start: number; mermaid: boolean } | null = null
+  const header = diagramHeader(source)
+  // Markdown labels inside a raw graph are part of the graph, even if they
+  // contain headings, lists or a literal code fence.
+  const raw = /^(?:(?:flowchart(?:-elk)?|graph)(?:[ \t]+(?:TB|TD|BT|RL|LR))?|mindmap|sequenceDiagram|classDiagram(?:-v2)?)[ \t]*(?=;|%%|$)/.test(header?.text ?? '')
   let hasFence = false
+  let line = 1
+  let counted = 0
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const heading = cleanHeading(lines[index])
-    if (heading) latestHeading = heading
-
-    const opening = lines[index].match(fencePattern)
-    if (!opening) continue
-
-    hasFence = true
-    const marker = opening[1]
-    const isMermaid = opening[2].trim().toLowerCase() === 'mermaid'
-    const contentStart = index + 1
-    let closingIndex = contentStart
-
-    while (closingIndex < lines.length && !isClosingFence(lines[closingIndex], marker)) {
-      closingIndex += 1
-    }
-
-    if (closingIndex === lines.length) break
-
-    if (isMermaid) {
-      const rawStart = sourceLines[contentStart].start
-      const rawEnd = sourceLines[closingIndex].start
-      const range = trimSourceRange(source, rawStart, rawEnd)
-      const code = source.slice(range.start, range.end).replace(/\r\n?/g, '\n')
-      if (code) {
-        blocks.push({
-          title: latestHeading,
-          code,
-          startLine: contentStart + 1,
-          startOffset: range.start,
-          endOffset: range.end,
-        })
-      }
-    }
-
-    index = closingIndex
+  function append(start: number, end: number) {
+    const content = source.slice(start, end).trimStart()
+    const trimmed = content.trimEnd()
+    if (!trimmed) return
+    const startOffset = end - content.length
+    const code = trimmed.replace(/\r\n?/g, '\n')
+    if (!hasFence && !raw && (!header || obviousMarkdownPattern.test(source.slice(header.start)))) return
+    line += countBreaks(source.slice(counted, startOffset))
+    counted = startOffset
+    blocks.push({ title, code, startLine: line, startOffset, endOffset: startOffset + trimmed.length })
   }
 
-  if (blocks.length > 0 || hasFence || obviousMarkdownPattern.test(source)) return blocks
-
-  const range = trimSourceRange(source, 0, source.length)
-  const code = source.slice(range.start, range.end).replace(/\r\n?/g, '\n')
-  if (!code) return []
-
-  const firstContentLine = lines.findIndex((line) => line.trim()) + 1
-  return [
-    {
-      title: null,
-      code,
-      startLine: firstContentLine,
-      startOffset: range.start,
-      endOffset: range.end,
-    },
-  ]
+  if (raw) {
+    append(0, source.length)
+    return blocks
+  }
+  for (const match of source.matchAll(boundary)) {
+    const [row, marker, info] = match
+    if (fence) {
+      if (!marker.startsWith(fence.marker) || !/^[ \t]*$/.test(info)) continue
+      if (fence.mermaid) append(fence.start, match.index)
+      fence = null
+    } else if (marker[0] === '#') {
+      const heading = info.trimEnd().replace(/(?<=[ \t])#+$/, '').trim()
+      if (heading) title = heading
+    } else {
+      hasFence = true
+      fence = { marker, start: match.index + row.length, mermaid: info.trim().toLowerCase() === 'mermaid' }
+    }
+  }
+  if (!hasFence) {
+    title = null
+    append(0, source.length)
+  }
+  return blocks
 }
 
-function splitSourceLines(source: string): SourceLine[] {
-  const lines: SourceLine[] = []
-  let start = 0
-
-  for (let index = 0; index < source.length; index += 1) {
-    if (source[index] !== '\n' && source[index] !== '\r') continue
-    lines.push({ text: source.slice(start, index), start })
-    if (source[index] === '\r' && source[index + 1] === '\n') index += 1
-    start = index + 1
+/** A document has no persistent block IDs. Follow a unique unchanged block when
+ * it moves, but never switch to a duplicate just because the user edited one. */
+export function retainedDiagramIndex(before: MermaidBlock[], after: MermaidBlock[], index: number) {
+  const fallback = Math.min(index, Math.max(0, after.length - 1))
+  const current = before[index]
+  if (!current || after.length < 2) return fallback
+  const matches = (block: MermaidBlock) => block.code === current.code && block.title === current.title
+  if (after[index] && matches(after[index])) return index
+  function unique(match: (block: MermaidBlock) => boolean) {
+    const next = after.findIndex(match)
+    if (next < 0 || before.some((block, i) => i !== index && match(block))) return -1
+    return after.some((block, i) => i !== next && match(block)) ? -1 : next
   }
-
-  lines.push({ text: source.slice(start), start })
-  return lines
-}
-
-function trimSourceRange(source: string, start: number, end: number) {
-  const content = source.slice(start, end)
-  const leadingWhitespace = content.match(/^\s*/)?.[0].length ?? 0
-  const trailingWhitespace = content.match(/\s*$/)?.[0].length ?? 0
-  return {
-    start: start + leadingWhitespace,
-    end: Math.max(start + leadingWhitespace, end - trailingWhitespace),
-  }
+  const exact = unique(matches)
+  if (exact >= 0) return exact
+  const sameTitle = current.title ? unique(block => block.title === current.title) : -1
+  if (sameTitle >= 0) return sameTitle
+  const sameCode = unique(block => block.code === current.code)
+  return sameCode >= 0 ? sameCode : fallback
 }

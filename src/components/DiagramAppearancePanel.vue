@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { saveBlob } from '../utils/exportDiagram'
 import { appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
 import { appearancePresets, matchAppearancePreset, parseAppearance, serializeAppearance } from '../data/appearancePresets'
 
@@ -58,12 +59,8 @@ function applyPreset(settings: NodeSizing) {
 }
 
 function exportSettings() {
-  const url = URL.createObjectURL(new Blob([serializeAppearance(props.modelValue)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = '图表排版配置.json'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  const blob = new Blob([serializeAppearance(props.modelValue)], { type: 'application/json' })
+  saveBlob(blob, '图表排版配置.json')
   message.value = '已导出排版配置；不包含图表内容、主题和 PNG 导出设置。'
 }
 
@@ -92,7 +89,6 @@ async function importSettings(event: Event) {
       <button v-for="preset in appearancePresets" :key="preset.id" type="button"
         :aria-pressed="presetId === preset.id" :title="preset.description"
         @click="applyPreset(preset.settings)">{{ preset.name }}</button>
-      <span class="appearance-summary">{{ presetId === 'custom' ? '自定义排版' : appearancePresets.find(preset => preset.id === presetId)?.description }}</span>
       <div class="appearance-files">
         <button type="button" :disabled="!past.length" @click="undo">撤销排版</button>
         <button type="button" :disabled="!future.length" @click="redo">重做</button>
@@ -110,24 +106,23 @@ async function importSettings(event: Event) {
         <small>{{ field.hint }}</small>
       </label>
     </div>
-    <p class="appearance-note">留空使用源码或默认值。设置作用于全部图表，预览与导出同步；源码指定的样式可能覆盖设置。</p>
+    <p class="appearance-note">{{ presetId === 'custom' ? '自定义排版' : appearancePresets.find(p => p.id === presetId)?.description }} · 应用于全部图表。留空使用默认值，源码样式优先。</p>
     <p v-if="message" class="appearance-message" role="status">{{ message }}</p>
   </section>
 </template>
 
 <style scoped>
-.appearance-panel { flex: 0 0 auto; max-height: 40vh; overflow: auto; padding: 14px 16px; border-bottom: 1px solid var(--border); background: #f8f9fd; color: var(--text-secondary); }
+.appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--border); background: #f8f9fd; color: var(--text-secondary); }
 .appearance-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-button { padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }
+button { padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }
 button:hover, button[aria-pressed='true'] { background: #eeedff; border-color: #a49ceb; color: #5145bd; }
 button:focus-visible, input:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: not-allowed; }
-.appearance-summary { font-size: 12px; }
 .appearance-files { display: flex; flex-wrap: wrap; gap: 7px; margin-left: auto; }
-.appearance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 14px; margin-top: 14px; }
-.appearance-field { display: grid; align-content: start; gap: 7px; font-size: 12px; font-weight: 650; }
-.appearance-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 500 13px var(--font-sans); }
+.appearance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 9px; }
+.appearance-field { display: grid; align-content: start; gap: 4px; font-size: 12px; font-weight: 650; }
+.appearance-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 500 13px var(--font-sans); }
 .appearance-field small { font-size: 11px; font-weight: 400; color: var(--text-faint); line-height: 1.5; }
-.appearance-note, .appearance-message { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-faint); }
+.appearance-note, .appearance-message { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-faint); }
 .appearance-message { color: var(--text-primary); }
 </style>

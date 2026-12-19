@@ -1,7 +1,9 @@
+import { unzlibSync, zlibSync } from 'fflate'
+import { fromBase64, toBase64 } from './base64'
 import { isMermaidTheme } from '../data/themePresets'
 import { readDiagramAppearance, type NodeSizing } from './diagramAppearance'
 import type { DiagramLayout } from './applyDiagramLayout'
-import type { ExportBackground, MermaidTheme, PngPadding, PngScale } from '../types/diagram'
+import { pngPaddings, pngScales, type ExportBackground, type MermaidTheme, type PngPadding, type PngScale } from '../types/diagram'
 
 export interface DocumentSettings {
   theme: MermaidTheme
@@ -17,24 +19,67 @@ export interface DocumentLibrary { version: 1; activeId: string; documents: Work
 export const LIBRARY_KEY = 'mermaid-image-studio:documents:v1'
 export const BACKUP_KEY = `${LIBRARY_KEY}:backup`
 export const MAX_DOCUMENTS = 50
-export const MAX_DOCUMENT_FILE_BYTES = 5 * 1024 * 1024
+export const MAX_SOURCE_LENGTH = 5 * 1024 * 1024
+// JSON escapes may consume six bytes per UTF-16 unit, plus metadata.
+export const MAX_DOCUMENT_FILE_BYTES = 6 * MAX_SOURCE_LENGTH + 1024 * 1024
 
 function fail(): never { throw new Error('文档格式无效或版本不受支持，请选择本工具导出的文档。') }
+// Old single-document settings can be partial. Imported documents must match
+// the same normalized shape exactly, so an import never silently loses styles.
+export function readSettings(value?: Partial<DocumentSettings> | null): DocumentSettings {
+  const { theme, layout, nodeSizing, background, pngScale, pngPadding } = value ?? {}
+  return {
+    theme: isMermaidTheme(theme) ? theme : 'default',
+    layout: layout && ['source', 'horizontal', 'vertical', 'radial', 'tree'].includes(layout) ? layout : 'source',
+    nodeSizing: readDiagramAppearance(nodeSizing),
+    background: background && ['theme', 'white', 'transparent'].includes(background) ? background : 'theme',
+    pngScale: pngScale && pngScales.includes(pngScale) ? pngScale : 3,
+    pngPadding: pngPadding !== undefined && pngPaddings.includes(pngPadding) ? pngPadding : 32,
+  }
+}
 export function parseDocumentContent(value: unknown): DocumentContent {
   if (!value || typeof value !== 'object') return fail()
   const { code, settings } = value as DocumentContent
-  if (typeof code !== 'string' || code.length > MAX_DOCUMENT_FILE_BYTES || !settings || typeof settings !== 'object') return fail()
-  if (!isMermaidTheme(settings.theme) || !['source', 'horizontal', 'vertical', 'radial', 'tree'].includes(settings.layout) ||
-      !['theme', 'white', 'transparent'].includes(settings.background) ||
-      ![1, 2, 3, 4].includes(settings.pngScale) || ![0, 16, 32, 48, 64].includes(settings.pngPadding)) return fail()
-  const sizing = readDiagramAppearance(settings.nodeSizing)
-  if (!settings.nodeSizing || Object.entries(sizing).some(([key, value]) =>
-    settings.nodeSizing[key as keyof NodeSizing] !== value)) return fail()
-  return { code, settings: { theme: settings.theme, layout: settings.layout, nodeSizing: sizing,
-    background: settings.background, pngScale: settings.pngScale, pngPadding: settings.pngPadding } }
+  if (typeof code !== 'string' || code.length > MAX_SOURCE_LENGTH || !settings?.nodeSizing) return fail()
+  const normalized = readSettings(settings)
+  for (const key of Object.keys(normalized) as (keyof DocumentSettings)[]) {
+    if (key !== 'nodeSizing' && normalized[key] !== settings[key]) return fail()
+  }
+  for (const key of Object.keys(normalized.nodeSizing) as (keyof NodeSizing)[]) {
+    if (normalized.nodeSizing[key] !== settings.nodeSizing[key]) return fail()
+  }
+  return { code, settings: normalized }
 }
+export const MAX_TITLE_LENGTH = 80
+export function documentTitle(input: string, suffix = '') {
+  const title = input.trim().slice(0, MAX_TITLE_LENGTH - suffix.length)
+    .replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+  return (title || '未命名文档') + suffix
+}
+
+export function availableTitle(documents: WorkDocument[], name: string, suffix = '') {
+  const occupied = new Set(documents.map(item => item.title))
+  let title = documentTitle(name, suffix)
+  for (let i = 2; occupied.has(title); i++) title = documentTitle(name, suffix + ' ' + i)
+  return title
+}
+
+const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+export type DocumentSort = 'title' | 'updatedAt'
+export function searchDocuments(documents: WorkDocument[], query: string, sort: DocumentSort, descending: boolean) {
+  const key = query.trim().toLowerCase()
+  const matches = documents.filter(item =>
+    !key || item.title.toLowerCase().includes(key) || item.code.toLowerCase().includes(key))
+  return matches.sort((a, b) => {
+    const order = sort === 'title'
+      ? byName.compare(a.title, b.title)
+      : Date.parse(a.updatedAt) - Date.parse(b.updatedAt)
+    return descending ? -order : order
+  })
+}
+
 export function createWorkDocument(content: DocumentContent, title = '未命名文档'): WorkDocument {
-  return { ...parseDocumentContent(content), id: crypto.randomUUID(), title: title.trim().slice(0, 80) || '未命名文档', updatedAt: new Date().toISOString() }
+  return { ...parseDocumentContent(content), id: crypto.randomUUID(), title: documentTitle(title), updatedAt: new Date().toISOString() }
 }
 export function serializeWorkDocument(document: WorkDocument): string {
   return JSON.stringify({ format: 'mermaid-image-studio-document', version: 1, title: document.title,
@@ -45,17 +90,19 @@ export function importWorkDocument(source: string): WorkDocument {
   if (!value || value.format !== 'mermaid-image-studio-document' || value.version !== 1 ||
       typeof value.title !== 'string') return fail()
   // Always create a new identity so imports cannot overwrite an existing document.
-  return createWorkDocument(parseDocumentContent(value), value.title)
+  return createWorkDocument(value, value.title)
 }
 export function parseLibrary(source: string): DocumentLibrary {
-  const value = JSON.parse(source)
+  return validateLibrary(JSON.parse(source))
+}
+function validateLibrary(value: DocumentLibrary): DocumentLibrary {
   if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length ||
       value.documents.length > MAX_DOCUMENTS) return fail()
   const ids = new Set<string>()
   if (value.trash !== undefined && (!Array.isArray(value.trash) || value.trash.length > MAX_DOCUMENTS)) return fail()
   const parseEntries = (entries: WorkDocument[]) => entries.map((document: WorkDocument) => {
     if (!document || typeof document.id !== 'string' || !document.id || ids.has(document.id) ||
-        typeof document.title !== 'string' || !document.title.trim() || document.title.length > 80 ||
+        typeof document.title !== 'string' || !document.title.trim() || document.title.length > MAX_TITLE_LENGTH ||
         typeof document.updatedAt !== 'string' || !Number.isFinite(Date.parse(document.updatedAt))) return fail()
     ids.add(document.id)
     return { ...parseDocumentContent(document), id: document.id, title: document.title, updatedAt: document.updatedAt }
@@ -66,14 +113,68 @@ export function parseLibrary(source: string): DocumentLibrary {
   return { version: 1, activeId: value.activeId, documents, trash }
 }
 
-export function saveLibrary(storage: Pick<Storage, 'getItem' | 'setItem'>, library: DocumentLibrary): void {
-  const serialized = JSON.stringify(library)
-  parseLibrary(serialized)
-  const previous = storage.getItem(LIBRARY_KEY)
-  if (previous && previous !== serialized) {
-    let valid = false
-    try { parseLibrary(previous); valid = true } catch { /* Keep the last valid backup. */ }
-    if (valid) storage.setItem(BACKUP_KEY, previous)
+// Only the backup can be compressed. Primary storage and exported files stay JSON.
+// A synchronous fallback also works in the pagehide handler, where awaiting is unsafe.
+export function parseBackup(source: string): DocumentLibrary {
+  if (!source.startsWith('z1:')) return parseLibrary(source)
+  const header = /^z1:([1-9]\d{0,7}):/.exec(source)
+  const length = Number(header?.[1])
+  if (!header || length > MAX_DOCUMENT_FILE_BYTES) return fail()
+  const packed = fromBase64(source.slice(header[0].length), length)
+  const bytes = unzlibSync(packed, { out: new Uint8Array(length + 1) })
+  if (bytes.length !== length) return fail()
+  // fflate skips the zlib trailer. Check Adler-32 before accepting a recovered document.
+  let a = 1, b = 0
+  for (const byte of bytes) {
+    a = (a + byte) % 65521
+    b = (b + a) % 65521
   }
-  storage.setItem(LIBRARY_KEY, serialized)
+  const trailer = new DataView(packed.buffer, packed.byteOffset + packed.length - 4, 4)
+  if (trailer.getUint32(0) !== b * 65536 + a) return fail()
+  return parseLibrary(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+}
+
+export class LibraryConflict extends Error {}
+
+export function saveLibrary(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  library: DocumentLibrary,
+  snapshot?: { source: string | null; valid: boolean; purgeTrash?: boolean },
+): string {
+  const previous = storage.getItem(LIBRARY_KEY)
+  if (snapshot && previous !== snapshot.source) throw new LibraryConflict()
+  const serialized = JSON.stringify(library)
+  if (previous === serialized) return serialized
+  validateLibrary(library)
+  let backup: string | undefined
+  if (previous) {
+    let valid = snapshot?.valid
+    if (!valid) {
+      try { parseLibrary(previous); valid = true } catch { /* Keep the last valid backup. */ }
+    }
+    if (valid) {
+      // A confirmed purge must survive recovery from a damaged primary.
+      // Preserve the previous version of every active document.
+      backup = snapshot?.purgeTrash
+        ? JSON.stringify({ ...parseLibrary(previous), trash: library.trash })
+        : previous
+    }
+  }
+  function publish(copy?: string) {
+    if (copy) storage.setItem(BACKUP_KEY, copy)
+    if (storage.getItem(LIBRARY_KEY) !== previous) throw new LibraryConflict()
+    storage.setItem(LIBRARY_KEY, serialized)
+  }
+  try {
+    publish(backup)
+  } catch (error) {
+    if (!backup || !(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error
+    const bytes = new TextEncoder().encode(backup)
+    if (bytes.length > MAX_DOCUMENT_FILE_BYTES) throw error
+    const compact = 'z1:' + bytes.length + ':' + toBase64(zlibSync(bytes, { level: 1 }))
+    if (compact.length >= backup.length) throw error
+    if (storage.getItem(LIBRARY_KEY) !== previous) throw new LibraryConflict()
+    publish(compact)
+  }
+  return serialized
 }

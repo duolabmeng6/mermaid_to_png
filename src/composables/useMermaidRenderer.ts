@@ -1,5 +1,7 @@
-import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import mermaid from 'mermaid'
+import { RenderCache } from '../utils/renderCache'
+import { isSmallEdit } from '../utils/editorInteraction'
 import { RenderQueue } from '../utils/renderQueue'
 import { getThemePreset } from '../data/themePresets'
 import type { DiagramDimensions, MermaidTheme } from '../types/diagram'
@@ -12,31 +14,57 @@ import { isMindmapSource } from '../utils/editMindmapNode'
 const FONT_FAMILY =
   '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif'
 
-const RENDER_DELAY = 320
+const RENDER_DELAY = 100
 let renderSequence = 0
 const renderQueue = new RenderQueue()
 
-export interface RenderedMermaidDiagram {
-  svg: string
-  dimensions: DiagramDimensions
+interface Diagram { svg: string; dimensions: DiagramDimensions }
+export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
+type Template = Diagram & { id: string }
+const templates = new RenderCache<Template>(12 * 1024 * 1024)
+const priorities = { preview: 30, export: 20, thumbnail: 10 }
+
+export function renderKey(source: string, theme: MermaidTheme, layout: DiagramLayout, sizing: NodeSizing) {
+  return `${theme}\0${layout}\0${JSON.stringify(sizing)}\0${source}`
 }
 
-export function renderMermaidDiagram(
+function nextId() {
+  return `mermaid-diagram-${Date.now()}-${++renderSequence}`
+}
+
+export async function renderMermaidDiagram(
   source: string,
   selectedTheme: MermaidTheme,
   layout: DiagramLayout = 'source',
   nodeSizing: NodeSizing = readDiagramAppearance(null),
-  options: { priority?: 'preview' | 'export' | 'thumbnail'; signal?: AbortSignal } = {},
+  options: { priority?: keyof typeof priorities; signal?: AbortSignal } = {},
 ): Promise<RenderedMermaidDiagram> {
-  const appearanceSnapshot = readDiagramAppearance(nodeSizing)
-  const priorities = { preview: 30, export: 20, thumbnail: 10 }
-  return renderQueue.enqueue(
-    () => renderDiagram(applyDiagramLayout(source, layout), selectedTheme, appearanceSnapshot,
+  const sizing = readDiagramAppearance(nodeSizing)
+  const key = renderKey(source, selectedTheme, layout, sizing)
+  // Gantt diagrams can include a moving today marker and depend on the viewport.
+  const reusable = !/^\s*gantt\b/m.test(source) && document.fonts?.status !== 'loading'
+  const cached = () => reusable ? templates.get(key) : undefined
+  const priority = options.priority ?? 'preview'
+  let fresh = false
+  const template = cached() ?? await renderQueue.enqueue(async () => {
+    // A higher-priority request may have completed while this one was queued.
+    const ready = cached()
+    if (ready) return ready
+    const diagram = await renderDiagram(applyDiagramLayout(source, layout), selectedTheme, sizing,
       isMindmapSource(source) && (layout === 'radial' || layout === 'tree')
         ? { layoutAlgorithm: layout === 'tree' ? 'dagre' : 'cose-bilkent' }
-        : undefined),
-    priorities[options.priority ?? 'preview'], options.signal,
-  )
+        : undefined)
+    fresh = true
+    if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2)
+    return diagram
+  }, priorities[priority], options.signal)
+
+  options.signal?.throwIfAborted()
+  // Each mounted SVG needs its own namespace, including CSS and url(#marker).
+  // Blob thumbnails and exports are isolated. Keep the original bytes for
+  // PNG reuse across visits to a diagram, even when its live ID changes.
+  const svg = fresh || priority !== 'preview' ? template.svg : template.svg.replaceAll(template.id, nextId())
+  return { svg, exportSvg: template.svg, dimensions: { ...template.dimensions } }
 }
 
 export function useMermaidRenderer(
@@ -45,83 +73,47 @@ export function useMermaidRenderer(
   layout: Ref<DiagramLayout>,
   nodeSizing: Ref<NodeSizing>,
 ) {
-  const svgMarkup = ref('')
+  const preview = shallowRef<RenderedMermaidDiagram | null>(null)
   const errorMessage = ref('')
   const isRendering = ref(false)
-  const dimensions = ref<DiagramDimensions | null>(null)
 
-  let revision = 0
-  let controller: AbortController | undefined
-  let debounceTimer: number | undefined
-  const scheduleRender = (immediate = false) => {
-    window.clearTimeout(debounceTimer)
-    controller?.abort()
-    controller = new AbortController()
-    const signal = controller.signal
-    const currentRevision = ++revision
-
-    if (!code.value.trim()) {
-      svgMarkup.value = ''
-      dimensions.value = null
-      errorMessage.value = ''
-      isRendering.value = false
-      return
-    }
-
-    isRendering.value = true
-    const run = () => {
-      const source = code.value
-      const selectedTheme = theme.value
-      const selectedLayout = layout.value
-      void renderCurrentDiagram(source, selectedTheme, selectedLayout, currentRevision, signal)
-    }
-
-    if (immediate) run()
-    else debounceTimer = window.setTimeout(run, RENDER_DELAY)
-  }
-
-  const renderCurrentDiagram = async (
-    source: string,
-    selectedTheme: MermaidTheme,
-    selectedLayout: DiagramLayout,
-    currentRevision: number,
-    signal: AbortSignal,
-  ) => {
-    if (currentRevision !== revision) return
-
-    try {
-      const rendered = await renderMermaidDiagram(source, selectedTheme, selectedLayout, nodeSizing.value, { priority: 'preview', signal })
-      if (currentRevision !== revision) return
-
-      svgMarkup.value = rendered.svg
-      dimensions.value = rendered.dimensions
-      errorMessage.value = ''
-    } catch (error) {
-      if (currentRevision !== revision) return
-      errorMessage.value = formatMermaidError(error)
-    } finally {
-      if (currentRevision === revision) isRendering.value = false
-    }
-  }
-
-  const renderNow = () => scheduleRender(true)
-
-  onMounted(() => scheduleRender(true))
-  watch([code, theme, layout, nodeSizing], () => scheduleRender())
-
-  onBeforeUnmount(() => {
-    revision += 1
-    controller?.abort()
-    window.clearTimeout(debounceTimer)
+  // The document bar restores the saved document before this hook runs.
+  onMounted(() => {
+    watch([code, theme, layout, nodeSizing], ([source, selectedTheme, selectedLayout, sizing], previous, cleanup) => {
+      if (!source.trim()) {
+        preview.value = null
+        errorMessage.value = ''
+        isRendering.value = false
+        return
+      }
+      const controller = new AbortController()
+      const { signal } = controller
+      isRendering.value = true
+      const run = async () => {
+        try {
+          const result = await renderMermaidDiagram(source, selectedTheme, selectedLayout, sizing, { signal })
+          if (signal.aborted) return
+          preview.value = result
+          errorMessage.value = ''
+        } catch (error) {
+          if (!signal.aborted) errorMessage.value = formatMermaidError(error)
+        } finally {
+          if (!signal.aborted) isRendering.value = false
+        }
+      }
+      // Debounce small edits only. Pasting, undoing cached work and switching
+      // settings should not wait for a typing pause.
+      const delay = isSmallEdit(previous[0], source) && !templates.get(renderKey(source, selectedTheme, selectedLayout, sizing))
+      const timer = delay ? window.setTimeout(run, RENDER_DELAY) : undefined
+      cleanup(() => {
+        controller.abort()
+        window.clearTimeout(timer)
+      })
+      if (!delay) void run()
+    }, { immediate: true })
   })
 
-  return {
-    svgMarkup,
-    errorMessage,
-    isRendering,
-    dimensions,
-    renderNow,
-  }
+  return { preview, errorMessage, isRendering }
 }
 
 async function renderDiagram(
@@ -129,12 +121,17 @@ async function renderDiagram(
   selectedTheme: MermaidTheme,
   nodeSizing: NodeSizing,
   mindmapLayout: { layoutAlgorithm: string } | undefined = undefined,
-): Promise<RenderedMermaidDiagram> {
+): Promise<Template> {
   const selectedPreset = getThemePreset(selectedTheme)
   const appearance = getAppearanceConfig(nodeSizing)
   mermaid.initialize({
     ...appearance,
-    ...(mindmapLayout ? { layout: mindmapLayout.layoutAlgorithm } : {}),
+    // Explicit preview choices take precedence over frontmatter. Preserve
+    // Mermaid's own protected keys and restore source control in source mode.
+    ...(mindmapLayout ? {
+      layout: mindmapLayout.layoutAlgorithm,
+      secure: [...(mermaid.mermaidAPI.defaultConfig.secure ?? []), 'layout'],
+    } : {}),
     startOnLoad: false,
     securityLevel: 'strict',
     suppressErrorRendering: true,
@@ -161,9 +158,10 @@ async function renderDiagram(
   })
 
   if ('fonts' in document) await document.fonts.ready
-  const id = `mermaid-diagram-${Date.now()}-${++renderSequence}`
+  const id = nextId()
   const { svg } = await mermaid.render(id, source)
   return {
+    id,
     svg,
     dimensions: getSvgDimensions(svg),
   }

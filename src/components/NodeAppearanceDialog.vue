@@ -26,7 +26,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="emit('closed')">
+  <dialog ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="!dialog?.open && emit('closed')">
     <form @submit.prevent="apply()">
       <h3 id="node-appearance-title">{{ ids.length > 1 ? `设置 ${ids.length} 个节点外观` : '节点外观' }}</h3>
       <p>修改写入 Mermaid 源码，可撤销；恢复默认只移除本面板设置，保留原有源码样式。</p>

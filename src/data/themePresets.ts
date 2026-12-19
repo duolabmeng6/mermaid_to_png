@@ -1,4 +1,4 @@
-import type { MermaidTheme, MermaidThemePreset } from '../types/diagram'
+import type { MermaidBuiltInTheme, MermaidTheme, MermaidThemePreset } from '../types/diagram'
 
 export const themeGroupLabels: Record<MermaidThemePreset['group'], string> = {
   classic: '官方经典',
@@ -7,194 +7,53 @@ export const themeGroupLabels: Record<MermaidThemePreset['group'], string> = {
   custom: '精选配色',
 }
 
+function builtIn(
+  id: MermaidBuiltInTheme,
+  name: string,
+  description: string,
+  group: Exclude<MermaidThemePreset['group'], 'custom'>,
+  palette: MermaidThemePreset['palette'],
+  backgroundColor = '#ffffff',
+): MermaidThemePreset {
+  return { id, name, description, group, mermaidTheme: id, backgroundColor, palette }
+}
+
+// Mermaid mindmaps repeat the same six pairs across twelve color slots.
+const blueScale = ['#dbeafe', '#ccfbf1', '#e0e7ff', '#e0f2fe', '#ede9fe', '#dcfce7']
+const blueLabels = ['#172554', '#134e4a', '#312e81', '#0c4a6e', '#4c1d95', '#14532d']
+function mindmapColors(key: string, colors: string[]) {
+  return Object.fromEntries(Array.from({ length: 12 }, (_, i) => [key + i, colors[i % colors.length]]))
+}
+
 export const mermaidThemePresets: readonly MermaidThemePreset[] = [
-  {
-    id: 'default',
-    name: '经典紫',
-    description: 'Mermaid 默认的柔和紫色风格',
-    group: 'classic',
-    mermaidTheme: 'default',
-    backgroundColor: '#ffffff',
-    palette: ['#ECECFF', '#ffffde', '#333333'],
-  },
-  {
-    id: 'base',
-    name: '米白纸张',
-    description: '温和的纸张质感，适合文档配图',
-    group: 'classic',
-    mermaidTheme: 'base',
-    backgroundColor: '#f4f4f4',
-    palette: ['#fff4dd', '#f2ffdd', '#0b0b0b'],
-  },
-  {
-    id: 'neutral',
-    name: '黑白极简',
-    description: '低干扰灰阶，适合正式文档',
-    group: 'classic',
-    mermaidTheme: 'neutral',
-    backgroundColor: '#ffffff',
-    palette: ['#eeeeee', '#fbfbfb', '#666666'],
-  },
-  {
-    id: 'forest',
-    name: '森林绿',
-    description: '清新的自然绿色层次',
-    group: 'classic',
-    mermaidTheme: 'forest',
-    backgroundColor: '#ffffff',
-    palette: ['#cde498', '#cdffb2', '#321b67'],
-  },
-  {
-    id: 'dark',
-    name: '深夜黑',
-    description: '经典深色主题，适合暗色演示',
-    group: 'classic',
-    mermaidTheme: 'dark',
-    backgroundColor: '#333333',
-    palette: ['#1f2020', '#484949', '#e0dfdf'],
-  },
-  {
-    id: 'neo',
-    name: 'Neo 浅色',
-    description: 'Mermaid 新版现代浅色风格',
-    group: 'modern',
-    mermaidTheme: 'neo',
-    backgroundColor: '#ffffff',
-    palette: ['#cccccc', '#7373ef', '#000000'],
-  },
-  {
-    id: 'neo-dark',
-    name: 'Neo 深色',
-    description: '现代深色界面与高对比连线',
-    group: 'modern',
-    mermaidTheme: 'neo-dark',
-    backgroundColor: '#333333',
-    palette: ['#1f2020', '#444b4b', '#cccccc'],
-  },
-  {
-    id: 'redux',
-    name: 'Redux 浅色',
-    description: '规整克制的编辑器式浅色主题',
-    group: 'modern',
-    mermaidTheme: 'redux',
-    backgroundColor: '#ffffff',
-    palette: ['#cccccc', '#F9F9FB', '#28253D'],
-  },
-  {
-    id: 'redux-dark',
-    name: 'Redux 深色',
-    description: '沉稳的编辑器式深色主题',
-    group: 'modern',
-    mermaidTheme: 'redux-dark',
-    backgroundColor: '#333333',
-    palette: ['#1f2020', '#1E1A2E', '#cccccc'],
-  },
-  {
-    id: 'redux-color',
-    name: 'Redux 多彩',
-    description: '浅色背景下的多节点彩色区分',
-    group: 'color',
-    mermaidTheme: 'redux-color',
-    backgroundColor: '#ffffff',
-    palette: ['#f4a8ff', '#46ecd5', '#ffb86a'],
-  },
-  {
-    id: 'redux-dark-color',
-    name: 'Redux 多彩深色',
-    description: '深色背景下的明亮彩色节点',
-    group: 'color',
-    mermaidTheme: 'redux-dark-color',
-    backgroundColor: '#333333',
-    palette: ['#f4a8ff', '#46ecd5', '#ffb86a'],
-  },
-  {
-    id: 'business-blue',
-    name: '商务蓝',
-    description: '清晰专业，适合流程与方案汇报',
-    group: 'custom',
-    mermaidTheme: 'base',
-    backgroundColor: '#f8fafc',
-    palette: ['#dbeafe', '#e0f2fe', '#2563eb'],
-    themeVariables: {
-      ...createCustomTheme({
-      background: '#f8fafc',
-      primary: '#dbeafe',
-      secondary: '#e0f2fe',
-      tertiary: '#eef2ff',
-      border: '#2563eb',
-      text: '#172554',
-      line: '#475569',
-      cluster: '#f1f5f9',
-      }),
-      // Mindmap uses its own color scale instead of flowchart node colors.
-      cScale0: '#dbeafe', cScale1: '#ccfbf1', cScale2: '#e0e7ff',
-      cScale3: '#e0f2fe', cScale4: '#ede9fe', cScale5: '#dcfce7',
-      cScale6: '#dbeafe', cScale7: '#ccfbf1', cScale8: '#e0e7ff',
-      cScale9: '#e0f2fe', cScale10: '#ede9fe', cScale11: '#dcfce7',
-      cScaleLabel0: '#172554', cScaleLabel1: '#134e4a', cScaleLabel2: '#312e81',
-      cScaleLabel3: '#0c4a6e', cScaleLabel4: '#4c1d95', cScaleLabel5: '#14532d',
-      cScaleLabel6: '#172554', cScaleLabel7: '#134e4a', cScaleLabel8: '#312e81',
-      cScaleLabel9: '#0c4a6e', cScaleLabel10: '#4c1d95', cScaleLabel11: '#14532d',
-    },
-  },
-  {
-    id: 'twilight-violet',
-    name: '暮光紫',
-    description: '柔和紫罗兰，适合产品与创意图表',
-    group: 'custom',
-    mermaidTheme: 'base',
-    backgroundColor: '#faf7ff',
-    palette: ['#ede9fe', '#fae8ff', '#7c3aed'],
-    themeVariables: createCustomTheme({
-      background: '#faf7ff',
-      primary: '#ede9fe',
-      secondary: '#fae8ff',
-      tertiary: '#f3e8ff',
-      border: '#7c3aed',
-      text: '#3b0764',
-      line: '#6b7280',
-      cluster: '#f5f3ff',
-    }),
-  },
-  {
-    id: 'mint-green',
-    name: '薄荷青',
-    description: '轻盈清爽，适合业务流与状态图',
-    group: 'custom',
-    mermaidTheme: 'base',
-    backgroundColor: '#f7fffc',
-    palette: ['#d1fae5', '#cffafe', '#059669'],
-    themeVariables: createCustomTheme({
-      background: '#f7fffc',
-      primary: '#d1fae5',
-      secondary: '#cffafe',
-      tertiary: '#ecfdf5',
-      border: '#059669',
-      text: '#064e3b',
-      line: '#475569',
-      cluster: '#ecfdf5',
-    }),
-  },
-  {
-    id: 'sunset-orange',
-    name: '暖阳橙',
-    description: '温暖醒目，适合重点路径与决策图',
-    group: 'custom',
-    mermaidTheme: 'base',
-    backgroundColor: '#fffaf5',
-    palette: ['#ffedd5', '#fef3c7', '#ea580c'],
-    themeVariables: createCustomTheme({
-      background: '#fffaf5',
-      primary: '#ffedd5',
-      secondary: '#fef3c7',
-      tertiary: '#fff7ed',
-      border: '#ea580c',
-      text: '#7c2d12',
-      line: '#57534e',
-      cluster: '#fff7ed',
-    }),
-  },
-] as const
+  builtIn('default', '经典紫', 'Mermaid 默认的柔和紫色风格', 'classic', ['#ECECFF', '#ffffde', '#333333']),
+  builtIn('base', '米白纸张', '温和的纸张质感，适合文档配图', 'classic', ['#fff4dd', '#f2ffdd', '#0b0b0b'], '#f4f4f4'),
+  builtIn('neutral', '黑白极简', '低干扰灰阶，适合正式文档', 'classic', ['#eeeeee', '#fbfbfb', '#666666']),
+  builtIn('forest', '森林绿', '清新的自然绿色层次', 'classic', ['#cde498', '#cdffb2', '#321b67']),
+  builtIn('dark', '深夜黑', '经典深色主题，适合暗色演示', 'classic', ['#1f2020', '#484949', '#e0dfdf'], '#333333'),
+  builtIn('neo', 'Neo 浅色', 'Mermaid 新版现代浅色风格', 'modern', ['#cccccc', '#7373ef', '#000000']),
+  builtIn('neo-dark', 'Neo 深色', '现代深色界面与高对比连线', 'modern', ['#1f2020', '#444b4b', '#cccccc'], '#333333'),
+  builtIn('redux', 'Redux 浅色', '规整克制的编辑器式浅色主题', 'modern', ['#cccccc', '#F9F9FB', '#28253D']),
+  builtIn('redux-dark', 'Redux 深色', '沉稳的编辑器式深色主题', 'modern', ['#1f2020', '#1E1A2E', '#cccccc'], '#333333'),
+  builtIn('redux-color', 'Redux 多彩', '浅色背景下的多节点彩色区分', 'color', ['#f4a8ff', '#46ecd5', '#ffb86a']),
+  builtIn('redux-dark-color', 'Redux 多彩深色', '深色背景下的明亮彩色节点', 'color', ['#f4a8ff', '#46ecd5', '#ffb86a'], '#333333'),
+  custom('business-blue', '商务蓝', '清晰专业，适合流程与方案汇报', {
+    background: '#f8fafc', primary: '#dbeafe', secondary: '#e0f2fe', tertiary: '#eef2ff',
+    border: '#2563eb', text: '#172554', line: '#475569', cluster: '#f1f5f9',
+  }, { ...mindmapColors('cScale', blueScale), ...mindmapColors('cScaleLabel', blueLabels) }),
+  custom('twilight-violet', '暮光紫', '柔和紫罗兰，适合产品与创意图表', {
+    background: '#faf7ff', primary: '#ede9fe', secondary: '#fae8ff', tertiary: '#f3e8ff',
+    border: '#7c3aed', text: '#3b0764', line: '#6b7280', cluster: '#f5f3ff',
+  }),
+  custom('mint-green', '薄荷青', '轻盈清爽，适合业务流与状态图', {
+    background: '#f7fffc', primary: '#d1fae5', secondary: '#cffafe', tertiary: '#ecfdf5',
+    border: '#059669', text: '#064e3b', line: '#475569', cluster: '#ecfdf5',
+  }),
+  custom('sunset-orange', '暖阳橙', '温暖醒目，适合重点路径与决策图', {
+    background: '#fffaf5', primary: '#ffedd5', secondary: '#fef3c7', tertiary: '#fff7ed',
+    border: '#ea580c', text: '#7c2d12', line: '#57534e', cluster: '#fff7ed',
+  }),
+]
 
 const presetsById = new Map(mermaidThemePresets.map((preset) => [preset.id, preset]))
 const darkThemeIds = new Set<MermaidTheme>([
@@ -216,17 +75,23 @@ export function isDarkMermaidTheme(theme: MermaidTheme): boolean {
   return darkThemeIds.has(theme)
 }
 
-function createCustomTheme(colors: {
-  background: string
-  primary: string
-  secondary: string
-  tertiary: string
-  border: string
-  text: string
-  line: string
-  cluster: string
-}): Readonly<Record<string, string | number | boolean>> {
-  return {
+function custom(
+  id: Exclude<MermaidTheme, MermaidBuiltInTheme>,
+  name: string,
+  description: string,
+  colors: {
+    background: string
+    primary: string
+    secondary: string
+    tertiary: string
+    border: string
+    text: string
+    line: string
+    cluster: string
+  },
+  extra?: MermaidThemePreset['themeVariables'],
+): MermaidThemePreset {
+  const themeVariables = {
     background: colors.background,
     primaryColor: colors.primary,
     secondaryColor: colors.secondary,
@@ -248,5 +113,10 @@ function createCustomTheme(colors: {
     edgeLabelBackground: colors.background,
     mainBkg: colors.primary,
     nodeBorder: colors.border,
+    ...extra,
+  }
+  return {
+    id, name, description, group: 'custom', mermaidTheme: 'base', backgroundColor: colors.background,
+    palette: [colors.primary, colors.secondary, colors.border], themeVariables,
   }
 }

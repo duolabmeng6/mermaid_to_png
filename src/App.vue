@@ -2,46 +2,41 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, ShieldCheck, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
+import ShortcutHelp from './components/ShortcutHelp.vue'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
-import { isComposingKey } from './utils/editorInteraction'
+import { historyShortcut } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeAppearance } from './utils/nodeAppearance'
-import type { DocumentContent, WorkDocument } from './utils/workDocuments'
+import { readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
 import MermaidThumbnailList from './components/MermaidThumbnailList.vue'
 import { defaultDiagramCode, diagramExamples } from './data/examples'
-import { isMermaidTheme } from './data/themePresets'
 import {
   renderMermaidDiagram,
   useMermaidRenderer,
 } from './composables/useMermaidRenderer'
-import type { ExportBackground, MermaidTheme, PngPadding, PngScale } from './types/diagram'
 import {
   createBatchEntryName,
   createPngBlob,
   createZipArchive,
-  downloadPng,
   downloadSvg,
   resolveBackgroundColor,
 } from './utils/exportDiagram'
-import { extractMermaidBlocks } from './utils/extractMermaidBlocks'
+import { extractMermaidBlocks, retainedDiagramIndex, type MermaidBlock } from './utils/extractMermaidBlocks'
 import {
   deleteFlowchartEdge,
   updateFlowchartEdgeLabel,
   type FlowchartEdge,
-  deleteFlowchartNode,
   deleteFlowchartNodes,
   insertFlowchartEdge,
   insertFlowchartNode,
   insertFlowchartSiblingNode,
-  isFlowchartSource,
   reorderFlowchartNode,
   replaceMermaidBlockCode,
   updateFlowchartNodeLabel,
   type FlowchartNodeShape,
 } from './utils/editFlowchartNode'
 import {
-  deleteMindmapNode,
   deleteMindmapNodes,
   insertMindmapNode,
   insertMindmapSibling,
@@ -55,9 +50,6 @@ import {
   updateMindmapNodeLabel,
   type MindmapNodeShape,
 } from './utils/editMindmapNode'
-import type { DiagramLayout } from './utils/applyDiagramLayout'
-
-import { readDiagramAppearance, type NodeSizing } from './utils/diagramAppearance'
 
 const CODE_STORAGE_KEY = 'mermaid-image-studio:code'
 const SETTINGS_STORAGE_KEY = 'mermaid-image-studio:settings'
@@ -69,16 +61,16 @@ const historyFocusTarget = ref<'editor' | 'preview'>('preview')
 const documentId = ref('legacy')
 const code = ref(readStoredCode())
 const storedSettings = readStoredSettings()
-const theme = ref<MermaidTheme>(storedSettings.theme)
-const layout = ref<DiagramLayout>(storedSettings.layout)
+const theme = ref(storedSettings.theme)
+const layout = ref(storedSettings.layout)
 const nodeSizing = ref(storedSettings.nodeSizing)
-const background = ref<ExportBackground>(storedSettings.background)
-const pngScale = ref<PngScale>(storedSettings.pngScale)
-const pngPadding = ref<PngPadding>(storedSettings.pngPadding)
+const background = ref(storedSettings.background)
+const pngScale = ref(storedSettings.pngScale)
+const pngPadding = ref(storedSettings.pngPadding)
 const editorCollapsed = ref(false)
-const draftSaved = ref(isLocalStorageAvailable())
+const draftSaved = ref(false)
 const isExporting = ref(false)
-const exportingType = ref<'png' | 'svg' | 'zip' | ''>('')
+const exportingType = ref<'svg' | 'zip' | ''>('')
 const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error' } | null>(null)
@@ -88,11 +80,12 @@ const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
 const diagrams = computed(() => extractMermaidBlocks(code.value))
 const activeDiagram = computed(() => diagrams.value[activeDiagramIndex.value] ?? null)
 const activeDiagramCode = computed(() => activeDiagram.value?.code ?? '')
-const isMarkdownInput = computed(() =>
-  /^ {0,3}(?:`{3,}|~{3,})[ \t]*mermaid[ \t]*$/im.test(code.value),
-)
+const isMarkdownInput = computed(() => {
+  const first = diagrams.value[0]
+  return !!first && !!code.value.slice(0, first.startOffset).trim()
+})
 
-const { svgMarkup, errorMessage, isRendering, dimensions } = useMermaidRenderer(
+const { preview, errorMessage, isRendering } = useMermaidRenderer(
   activeDiagramCode,
   theme,
   layout,
@@ -115,14 +108,29 @@ const canUndo = computed(() => Boolean(mermaidEditor.value?.canUndo))
 const canRedo = computed(() => Boolean(mermaidEditor.value?.canRedo))
 
 let toastTimer: number | undefined
+const toastPopover = Object.hasOwn(HTMLElement.prototype, 'popover')
+const toastElement = ref<HTMLElement>()
+function raiseToast() {
+  const element = toastElement.value
+  if (!toastPopover || !element?.isConnected || !toast.value) return
+  // Fullscreen adds a new top layer entry above an already open popover.
+  if (element.matches(':popover-open')) element.hidePopover()
+  element.showPopover()
+}
+watch(toastElement, raiseToast, { flush: 'post' })
 
+function updateSource(source: string) {
+  mermaidPreview.value?.cancelPendingFocus()
+  const previous = diagrams.value
+  code.value = source
+  activeDiagramIndex.value = retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
+}
 
-watch(
-  () => diagrams.value.length,
-  (count) => {
-    activeDiagramIndex.value = Math.min(activeDiagramIndex.value, Math.max(0, count - 1))
-  },
-)
+function selectDiagram(index: number) {
+  if (index === activeDiagramIndex.value || !diagrams.value[index]) return
+  if (mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
+  activeDiagramIndex.value = index
+}
 
 const documentContent = computed<DocumentContent>(() => ({
   code: code.value,
@@ -132,6 +140,7 @@ const documentContent = computed<DocumentContent>(() => ({
 function loadDocument(document: WorkDocument) {
   documentId.value = document.id
   code.value = document.code
+  if (!document.code.trim()) editorCollapsed.value = false
   theme.value = document.settings.theme
   layout.value = document.settings.layout
   nodeSizing.value = { ...document.settings.nodeSizing }
@@ -142,12 +151,12 @@ function loadDocument(document: WorkDocument) {
 }
 
 function resetCode() {
-  code.value = defaultDiagramCode
+  updateSource(defaultDiagramCode)
   showToast('已恢复默认流程图', 'success')
 }
 
 function clearCode() {
-  code.value = ''
+  updateSource('')
   showToast('编辑区已清空', 'success')
 }
 
@@ -157,73 +166,35 @@ function rememberEditingSurface(event: FocusEvent) {
   else if (event.target.closest('.preview-panel')) historyFocusTarget.value = 'preview'
 }
 
-function undoCode(): boolean {
-  if (!mermaidEditor.value?.canUndo) return false
-  if (historyFocusTarget.value === 'preview') mermaidPreview.value?.prepareHistoryNavigation()
-  mermaidEditor.value.undo(historyFocusTarget.value === 'editor')
-  showToast('已撤回上一步操作', 'success')
-  return true
-}
-
-function redoCode(): boolean {
-  if (!mermaidEditor.value?.canRedo) return false
-  if (historyFocusTarget.value === 'preview') mermaidPreview.value?.prepareHistoryNavigation()
-  mermaidEditor.value.redo(historyFocusTarget.value === 'editor')
-  showToast('已恢复上一步操作', 'success')
+function navigateHistory(action: 'undo' | 'redo') {
+  const undoing = action === 'undo'
+  if (!(undoing ? canUndo : canRedo).value) return false
+  const restoreEditor = historyFocusTarget.value === 'editor'
+  const previous = activeDiagramCode.value
+  mermaidEditor.value?.navigateHistory(action, restoreEditor)
+  if (!restoreEditor && previous !== activeDiagramCode.value) mermaidPreview.value?.prepareHistoryNavigation()
+  showToast(undoing ? '已撤回上一步操作' : '已恢复上一步操作', 'success')
   return true
 }
 
 function handleGlobalHistoryShortcut(event: KeyboardEvent) {
-  if (isComposingKey(event)) return
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+  const action = historyShortcut(event)
+  if (!action || event.defaultPrevented) return
   const target = event.target
-  if (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || target.closest('textarea, input, select, [contenteditable="true"]'))
-  ) {
-    return
-  }
-
-  const key = event.key.toLowerCase()
-  const handled = key === 'z'
-    ? event.shiftKey
-      ? redoCode()
-      : undoCode()
-    : key === 'y'
-      ? redoCode()
-      : false
-  if (handled) event.preventDefault()
-}
-
-async function exportAsPng() {
-  if (!svgMarkup.value || displayedErrorMessage.value) return
-
-  isExporting.value = true
-  exportingType.value = 'png'
-  try {
-    const size = await downloadPng(
-      svgMarkup.value,
-      pngScale.value,
-      backgroundColor.value,
-      pngPadding.value,
-    )
-    showToast(`PNG 已导出：${size.width} × ${size.height} px`, 'success')
-  } catch (error) {
-    showToast(getErrorMessage(error), 'error')
-  } finally {
-    isExporting.value = false
-    exportingType.value = ''
-  }
+  if (target instanceof HTMLElement && target.isContentEditable) return
+  if (target instanceof Element && target.closest('dialog, textarea, input, select, [contenteditable="true"]')) return
+  if (navigateHistory(action)) event.preventDefault()
 }
 
 async function exportAsSvg() {
-  if (!svgMarkup.value || displayedErrorMessage.value) return
+  const svg = preview.value?.exportSvg
+  if (!svg || isRendering.value || displayedErrorMessage.value) return
 
   isExporting.value = true
   exportingType.value = 'svg'
   try {
     await Promise.resolve()
-    downloadSvg(svgMarkup.value, backgroundColor.value)
+    downloadSvg(svg, backgroundColor.value)
     showToast('SVG 矢量图已导出', 'success')
   } catch (error) {
     showToast(getErrorMessage(error), 'error')
@@ -251,7 +222,7 @@ async function exportAllAsZip() {
   let successCount = 0
   let totalPngBytes = 0
   let batchLimitError = ''
-  let archive: Awaited<ReturnType<typeof createZipArchive>> | null = null
+  let archive: ReturnType<typeof createZipArchive> | null = null
 
   isExporting.value = true
   exportingType.value = 'zip'
@@ -281,7 +252,7 @@ async function exportAllAsZip() {
           }
           break
         }
-        archive ??= await createZipArchive()
+        archive ??= createZipArchive()
         await archive.addFile(createBatchEntryName(diagram.title ?? '', index), blob)
         totalPngBytes += blob.size
         successCount += 1
@@ -326,6 +297,16 @@ async function exportAllAsZip() {
   }
 }
 
+function commitDiagram(diagram: MermaidBlock, source: string | null, error: string) {
+  const next = source === null ? null : replaceMermaidBlockCode(code.value, diagram, source)
+  if (next === null) {
+    if (error) showToast(error, 'error')
+    return false
+  }
+  code.value = next
+  return true
+}
+
 function annotateNode(nodeId: string, annotation: NodeAnnotation) {
   const diagram = activeDiagram.value
   if (!diagram) return
@@ -333,9 +314,7 @@ function annotateNode(nodeId: string, annotation: NodeAnnotation) {
     const source = isMindmapSource(diagram.code)
       ? updateMindmapNodeAnnotation(diagram.code, nodeId, annotation)
       : updateFlowchartNodeAnnotation(diagram.code, nodeId, annotation)
-    const next = source === null ? null : replaceMermaidBlockCode(code.value, diagram, source)
-    if (next === null) { showToast('无法定位节点，请重新打开备注。', 'error'); return }
-    code.value = next
+    if (!commitDiagram(diagram, source, '无法定位节点，请重新打开备注。')) return
     showToast('备注已保存，可撤销。', 'success')
   } catch (error) { showToast(error instanceof Error ? error.message : '备注保存失败。', 'error') }
 }
@@ -344,187 +323,67 @@ function styleNodes(nodeIds: string[], appearance: NodeAppearance | null) {
   const diagram = activeDiagram.value
   if (!diagram) return
   const updated = updateNodeAppearance(diagram.code, nodeIds, appearance)
-  const next = updated === null ? null : replaceMermaidBlockCode(code.value, diagram, updated)
-  if (next === null) { showToast('无法修改这些节点，请重新选择后再试。', 'error'); return }
-  code.value = next
+  if (!commitDiagram(diagram, updated, '无法修改这些节点，请重新选择后再试。')) return
   showToast(appearance ? '节点外观已更新，可撤销。' : '已移除节点自定义外观，可撤销。', 'success')
 }
 
 function editNodeLabel(nodeId: string, nextLabel: string) {
   const diagram = activeDiagram.value
-  if (!diagram) return
-
-  const mindmap = isMindmapSource(diagram.code)
-  const nodeIndex = mindmap ? getMindmapNodeIndex(nodeId) : null
-  const nextDiagramCode = mindmap
-    ? nodeIndex === null
-      ? null
-      : updateMindmapNodeLabel(diagram.code, nodeIndex, nextLabel)
-    : updateFlowchartNodeLabel(diagram.code, nodeId, nextLabel)
-  if (nextDiagramCode === null) {
-    showToast(
-      mindmap
-        ? '暂时无法定位这个脑图节点，请在左侧源码中编辑。'
-        : '暂时无法定位这个节点，请在左侧源码中编辑。',
-      'error',
-    )
-    return
-  }
-
-  const nextDocument = replaceMermaidBlockCode(code.value, diagram, nextDiagramCode)
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新双击节点后再试。', 'error')
-    return
-  }
-
-  code.value = nextDocument
-  showToast(mindmap ? '脑图节点文字已更新，可在左侧撤销。' : '节点文字已更新，可在左侧撤销。', 'success')
+  if (!diagram) return false
+  const update = isMindmapSource(diagram.code) ? updateMindmapNodeLabel : updateFlowchartNodeLabel
+  const next = update(diagram.code, nodeId, nextLabel)
+  if (!commitDiagram(diagram, next, '无法定位这个节点，请重新双击或在左侧源码中编辑。')) return false
+  showToast('节点文字已更新，可撤销。', 'success')
+  return true
 }
 
 function insertNode(
   shape: FlowchartNodeShape,
   label: string,
   afterNodeId: string | null,
-  relation: 'child' | 'sibling' = 'child',
+  relation: 'child' | 'sibling',
 ) {
   const diagram = activeDiagram.value
-  if (!diagram) return
-
+  if (!diagram) return null
   const mindmap = isMindmapSource(diagram.code)
-  const parentIndex = afterNodeId ? getMindmapNodeIndex(afterNodeId) : null
+  const sibling = relation === 'sibling'
   const mindmapShape: MindmapNodeShape = shape === 'diamond' ? 'hexagon' : shape
   const inserted = mindmap
-    ? parentIndex === null
-      ? null
-      : relation === 'sibling'
-        ? insertMindmapSibling(diagram.code, parentIndex, label, mindmapShape)
-        : insertMindmapNode(diagram.code, mindmapShape, label, parentIndex)
-    : relation === 'sibling' && afterNodeId
+    ? sibling
+      ? insertMindmapSibling(diagram.code, afterNodeId, label, mindmapShape)
+      : insertMindmapNode(diagram.code, mindmapShape, label, afterNodeId)
+    : sibling && afterNodeId
       ? insertFlowchartSiblingNode(diagram.code, shape, label, afterNodeId)
       : insertFlowchartNode(diagram.code, shape, label, afterNodeId)
   if (!inserted) {
-    showToast(
-      mindmap
-        ? '暂时无法在这里插入脑图子节点，请选择有效节点后重试。'
-        : '暂时无法在这里插入节点，请在左侧源码中编辑。',
-      'error',
-    )
-    return
+    showToast('暂时无法在这里插入节点，请重新选择或在左侧源码中编辑。', 'error')
+    return null
   }
-
-  const nextDocument = replaceMermaidBlockCode(code.value, diagram, inserted.source)
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新打开右键菜单后再试。', 'error')
-    return
-  }
-
-  code.value = nextDocument
-  showToast(
-    mindmap
-      ? relation === 'sibling'
-        ? '已插入脑图同级节点，可在左侧撤销。'
-        : '已插入脑图子节点，可在左侧撤销。'
-      : relation === 'sibling'
-        ? '已插入流程图同级节点，可在左侧撤销。'
-        : afterNodeId
-          ? '已插入并连接新节点。'
-          : '已插入独立节点。',
-    'success',
-  )
-}
-
-function deleteNode(nodeId: string) {
-  const diagram = activeDiagram.value
-  if (!diagram) return
-
-  const mindmap = isMindmapSource(diagram.code)
-  const nodeIndex = mindmap ? getMindmapNodeIndex(nodeId) : null
-  const nextDiagramCode = mindmap
-    ? nodeIndex === null
-      ? null
-      : deleteMindmapNode(diagram.code, nodeIndex)
-    : deleteFlowchartNode(diagram.code, nodeId)
-  if (nextDiagramCode === null) {
-    const deleteFailureMessage = mindmap
-      ? nodeIndex === 0
-        ? '脑图根节点不能删除；如需重建请在左侧源码中编辑。'
-        : '暂时无法安全删除这个脑图节点，请在左侧源码中编辑。'
-      : '暂时无法安全删除这个节点，请在左侧源码中编辑。'
-    showToast(
-      deleteFailureMessage,
-      'error',
-    )
-    return
-  }
-
-  const nextDocument = replaceMermaidBlockCode(code.value, diagram, nextDiagramCode)
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新打开右键菜单后再试。', 'error')
-    return
-  }
-
-  code.value = nextDocument
-  showToast(
-    mindmap
-      ? '脑图节点及其子树已删除，可在左侧撤销。'
-      : '节点及相关连线已删除，可在左侧撤销。',
-    'success',
-  )
+  if (!commitDiagram(diagram, inserted.source, '源码已经变化，请重新选择节点。')) return null
+  const kind = sibling ? '同级节点' : afterNodeId ? '子节点' : '独立节点'
+  showToast(`已插入${kind}，可撤销。`, 'success')
+  return 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
 }
 
 function deleteNodes(nodeIds: string[]) {
   const diagram = activeDiagram.value
-  if (!diagram || nodeIds.length < 2) return
-
-  const uniqueIds = [...new Set(nodeIds)]
+  if (!diagram || !nodeIds.length) return
   const mindmap = isMindmapSource(diagram.code)
-  let nextDiagramCode: string | null
-
-  if (mindmap) {
-    const indices = uniqueIds.map(getMindmapNodeIndex)
-    nextDiagramCode = indices.some((index) => index === null)
-      ? null
-      : deleteMindmapNodes(diagram.code, indices)
-  } else {
-    nextDiagramCode = deleteFlowchartNodes(diagram.code, uniqueIds)
-  }
-
-  if (nextDiagramCode === null) {
-    showToast(
-      mindmap
-        ? '暂时无法批量删除这些脑图节点，请重新选择后重试。'
-        : '暂时无法批量删除这些节点，请重新选择后重试。',
-      'error',
-    )
-    return
-  }
-
-  const nextDocument = replaceMermaidBlockCode(
-    code.value,
-    diagram,
-    nextDiagramCode,
-  )
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新选择节点后再试。', 'error')
-    return
-  }
-
-  code.value = nextDocument
-  showToast(
-    mindmap
-      ? '已删除选中的脑图节点及相关子树，可用一次撤销恢复。'
-      : `已删除选中的 ${uniqueIds.length} 个节点及相关连线，可用一次撤销恢复。`,
-    'success',
-  )
+  const remove = mindmap ? deleteMindmapNodes : deleteFlowchartNodes
+  const next = remove(diagram.code, nodeIds)
+  const error = mindmap && nodeIds.includes('node_0')
+    ? '脑图根节点不能删除，请取消选择根节点后重试。'
+    : '暂时无法安全删除，请重新选择节点或在左侧源码中编辑。'
+  if (!commitDiagram(diagram, next, error)) return
+  const related = mindmap ? '子树' : '连线'
+  showToast(`已删除选中的节点及相关${related}，可用一次撤销恢复。`, 'success')
 }
 
 function editEdgeLabel(edge: FlowchartEdge, label: string) {
   const diagram = activeDiagram.value
   if (!diagram) return
   const updated = updateFlowchartEdgeLabel(diagram.code, edge, label)
-  const document = updated === null ? null : replaceMermaidBlockCode(code.value, diagram, updated)
-  if (document === null) { showToast('无法安全修改这条连线，请重新打开编辑。', 'error'); return }
-  code.value = document
+  if (!commitDiagram(diagram, updated, '无法安全修改这条连线，请重新打开编辑。')) return
   showToast('连接线文字已更新，可撤销。', 'success')
 }
 
@@ -543,13 +402,7 @@ function deleteEdge(fromNodeId: string, toNodeId: string, occurrence = 0) {
     return
   }
 
-  const nextDocument = replaceMermaidBlockCode(code.value, diagram, nextDiagramCode)
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新打开连线菜单后再试。', 'error')
-    return
-  }
-
-  code.value = nextDocument
+  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新打开连线菜单后再试。')) return
   showToast('连线已删除，可在左侧撤销。', 'success')
 }
 
@@ -557,24 +410,13 @@ function moveNode(nodeId: string, newParentNodeId: string) {
   const diagram = activeDiagram.value
   if (!diagram || !isMindmapSource(diagram.code)) return
 
-  const nodeIndex = getMindmapNodeIndex(nodeId)
-  const newParentIndex = getMindmapNodeIndex(newParentNodeId)
-  const nextDiagramCode =
-    nodeIndex === null || newParentIndex === null
-      ? null
-      : moveMindmapNodeSource(diagram.code, nodeIndex, newParentIndex)
+  const nextDiagramCode = moveMindmapNodeSource(diagram.code, nodeId, newParentNodeId)
   if (nextDiagramCode === null) {
     showToast('暂时无法移动这个节点，请重新选择目标父节点。', 'error')
     return
   }
 
-  const nextDocument = replaceMermaidBlockCode(code.value, diagram, nextDiagramCode)
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新打开节点菜单后再试。', 'error')
-    return
-  }
-
-  code.value = nextDocument
+  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新打开节点菜单后再试。')) return
   showToast('节点及其子树已移动，可在左侧撤销。', 'success')
 }
 
@@ -591,13 +433,7 @@ function connectNodes(fromNodeId: string, toNodeId: string) {
     return
   }
 
-  const nextDocument = replaceMermaidBlockCode(code.value, diagram, nextDiagramCode)
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新拖拽连线。', 'error')
-    return
-  }
-
-  code.value = nextDocument
+  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新拖拽连线。')) return
   showToast(
     `连线已建立：${fromNodeId} → ${toNodeId}（箭头指向 ${toNodeId}）；如需回退可右键删除或左侧撤销。`,
     'success',
@@ -609,8 +445,7 @@ function expandBranches() {
   if (!diagram) return
   const next = expandAllMindmapBranches(diagram.code)
   if (next === null) { showToast('展开内容过大或存在异常，请逐个展开分支。', 'error'); return }
-  const document = replaceMermaidBlockCode(code.value, diagram, next)
-  if (document !== null) code.value = document
+  commitDiagram(diagram, next, '源码已经变化，请重新选择节点后再试。')
 }
 
 function toggleBranch(nodeId: string) {
@@ -618,8 +453,7 @@ function toggleBranch(nodeId: string) {
   if (!diagram) return
   const next = toggleMindmapBranch(diagram.code, nodeId)
   if (next === null) { showToast('这个节点暂时无法折叠或展开。', 'error'); return }
-  const document = replaceMermaidBlockCode(code.value, diagram, next)
-  if (document !== null) code.value = document
+  commitDiagram(diagram, next, '源码已经变化，请重新选择节点后再试。')
 }
 
 function shiftNode(nodeId: string, direction: -1 | 1) {
@@ -627,8 +461,7 @@ function shiftNode(nodeId: string, direction: -1 | 1) {
   if (!diagram) return
   const next = shiftMindmapNode(diagram.code, nodeId, direction)
   if (next === null) return
-  const document = replaceMermaidBlockCode(code.value, diagram, next)
-  if (document !== null) code.value = document
+  commitDiagram(diagram, next, '源码已经变化，请重新选择节点后再试。')
 }
 
 function reorderNode(nodeId: string, targetNodeId: string) {
@@ -643,17 +476,7 @@ function reorderNode(nodeId: string, targetNodeId: string) {
     return
   }
 
-  const nextDocument = replaceMermaidBlockCode(
-    code.value,
-    diagram,
-    nextDiagramCode,
-  )
-  if (nextDocument === null) {
-    showToast('源码已经变化，请重新拖拽排序。', 'error')
-    return
-  }
-
-  code.value = nextDocument
+  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新拖拽排序。')) return
   showToast('节点顺序已调整，可用撤回恢复。', 'success')
 }
 
@@ -669,11 +492,6 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '导出失败，请稍后重试。'
 }
 
-function getMindmapNodeIndex(nodeId: string): number | null {
-  const match = nodeId.match(/^node_(\d+)$/)
-  return match ? Number(match[1]) : null
-}
-
 function readStoredCode(): string {
   try {
     return localStorage.getItem(CODE_STORAGE_KEY) ?? defaultDiagramCode
@@ -682,62 +500,11 @@ function readStoredCode(): string {
   }
 }
 
-function isLocalStorageAvailable(): boolean {
-  const testKey = 'mermaid-image-studio:storage-test'
+function readStoredSettings() {
   try {
-    localStorage.setItem(testKey, '1')
-    localStorage.removeItem(testKey)
-    return true
+    return readSettings(JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}'))
   } catch {
-    return false
-  }
-}
-
-function readStoredSettings(): {
-  theme: MermaidTheme
-  layout: DiagramLayout
-  nodeSizing: NodeSizing
-  background: ExportBackground
-  pngScale: PngScale
-  pngPadding: PngPadding
-} {
-  const fallback = {
-    theme: 'default' as const,
-    layout: 'source' as const,
-    nodeSizing: readDiagramAppearance(null),
-    background: 'theme' as const,
-    pngScale: 3 as const,
-    pngPadding: 32 as const,
-  }
-
-  try {
-    const value = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}') as Record<
-      string,
-      unknown
-    >
-    const validBackgrounds: ExportBackground[] = ['theme', 'white', 'transparent']
-    const validLayouts: DiagramLayout[] = ['source', 'horizontal', 'vertical', 'radial', 'tree']
-    const validScales: PngScale[] = [1, 2, 3, 4]
-    const validPaddings: PngPadding[] = [0, 16, 32, 48, 64]
-
-    return {
-      nodeSizing: readDiagramAppearance(value.nodeSizing),
-      theme: isMermaidTheme(value.theme) ? value.theme : fallback.theme,
-      layout: validLayouts.includes(value.layout as DiagramLayout)
-        ? (value.layout as DiagramLayout)
-        : fallback.layout,
-      background: validBackgrounds.includes(value.background as ExportBackground)
-        ? (value.background as ExportBackground)
-        : fallback.background,
-      pngScale: validScales.includes(value.pngScale as PngScale)
-        ? (value.pngScale as PngScale)
-        : fallback.pngScale,
-      pngPadding: validPaddings.includes(value.pngPadding as PngPadding)
-        ? (value.pngPadding as PngPadding)
-        : fallback.pngPadding,
-    }
-  } catch {
-    return fallback
+    return readSettings()
   }
 }
 
@@ -750,14 +517,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell" @focusin="rememberEditingSurface">
+  <div class="app-shell" @focusin="rememberEditingSurface" @fullscreenchange="raiseToast">
     <header class="app-header">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"><Workflow :size="22" /></span>
-        <div class="brand-copy">
-          <h1>Mermaid 图像工坊</h1>
-          <p>粘贴 Markdown 或 Mermaid，即刻导出高清图片</p>
-        </div>
+        <h1>Mermaid 图像工坊</h1>
       </div>
 
       <div class="header-actions">
@@ -768,7 +532,7 @@ onBeforeUnmount(() => {
             :disabled="!canUndo"
             aria-label="撤回上一步操作"
             title="撤回（Cmd/Ctrl+Z）"
-            @click="undoCode"
+            @click="navigateHistory('undo')"
           >
             <Undo2 :size="15" aria-hidden="true" />
             <span>撤回</span>
@@ -779,13 +543,13 @@ onBeforeUnmount(() => {
             :disabled="!canRedo"
             aria-label="恢复上一步操作"
             title="恢复（Cmd/Ctrl+Shift+Z）"
-            @click="redoCode"
+            @click="navigateHistory('redo')"
           >
             <Redo2 :size="15" aria-hidden="true" />
             <span>恢复</span>
           </button>
         </div>
-        <div id="app-shortcut-host" class="header-shortcut-host" />
+        <ShortcutHelp />
         <span class="privacy-badge" title="代码不会发送到任何服务器">
           <ShieldCheck :size="15" />
           纯本地运行 · 数据不上传
@@ -829,7 +593,8 @@ onBeforeUnmount(() => {
         <MermaidEditor
           :key="`editor-${documentId}`"
           ref="mermaidEditor"
-          v-model="code"
+          :model-value="code"
+          @update:model-value="updateSource"
           v-model:collapsed="editorCollapsed"
           :examples="diagramExamples"
           :error-message="displayedErrorMessage"
@@ -843,7 +608,8 @@ onBeforeUnmount(() => {
 
         <MermaidThumbnailList
           v-if="diagrams.length > 1"
-          v-model:active-diagram-index="activeDiagramIndex"
+          :active-diagram-index="activeDiagramIndex"
+          @update:active-diagram-index="selectDiagram"
           :diagrams="diagrams"
           :theme="theme"
           :layout="layout"
@@ -861,24 +627,22 @@ onBeforeUnmount(() => {
           v-model:background="background"
           v-model:png-scale="pngScale"
           v-model:png-padding="pngPadding"
-          :svg-markup="svgMarkup"
+          :preview="preview"
           :active-diagram-code="activeDiagramCode"
+          :active-diagram-index="activeDiagramIndex"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"
           :is-exporting="isExporting"
           :exporting-type="exportingType"
-          :dimensions="dimensions"
           :background-color="backgroundColor"
           :diagram-count="diagrams.length"
           :batch-progress-label="batchProgressLabel"
           @export-svg="exportAsSvg"
-          @export-png="exportAsPng"
           @export-zip="exportAllAsZip"
-          @edit-node-label="editNodeLabel"
+          :edit-node-label="editNodeLabel"
           @style-nodes="styleNodes"
           @annotate-node="annotateNode"
-          @insert-node="insertNode"
-          @delete-node="deleteNode"
+          :insert-node="insertNode"
           @delete-nodes="deleteNodes"
           @delete-edge="deleteEdge"
           @edit-edge-label="editEdgeLabel"
@@ -888,17 +652,16 @@ onBeforeUnmount(() => {
           @toggle-branch="toggleBranch"
           @expand-branches="expandBranches"
           @move-node="moveNode"
-        />
+        >
+          <div id="preview-toast-host" role="status" aria-label="操作提示" aria-atomic="true">
+            <Transition name="toast">
+              <div v-if="toast" ref="toastElement" :popover="toastPopover ? 'manual' : undefined" class="toast" :class="'toast--' + toast.type">
+                <span class="toast-dot" />{{ toast.message }}
+              </div>
+            </Transition>
+          </div>
+        </MermaidPreview>
       </div>
     </main>
-
-    <Teleport defer to="#preview-toast-host">
-      <Transition name="toast">
-        <div v-if="toast" class="toast" :class="`toast--${toast.type}`" role="status">
-          <span class="toast-dot" />
-          {{ toast.message }}
-        </div>
-      </Transition>
-    </Teleport>
   </div>
 </template>

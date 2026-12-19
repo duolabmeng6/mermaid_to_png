@@ -55,3 +55,19 @@ export const diagramExamples: DiagramExample[] = [
 ]
 
 export const defaultDiagramCode = diagramExamples[0].code
+
+// New documents always start in "follow code" mode. The mindmap template
+// sets its initial layout in the document so exported Markdown keeps it.
+export const documentTemplates = [
+  { id: 'blank', name: '空白文档', code: '' },
+  ...diagramExamples.slice(0, 1),
+  {
+    id: 'mindmap',
+    name: '脑图',
+    code: [
+      '```mermaid', '---', 'config:', '  layout: dagre', '---',
+      'mindmap', '  root((中心主题))', '    分支一', '    分支二', '```',
+    ].join('\n'),
+  },
+  ...diagramExamples.slice(1),
+]

@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const mocked = vi.hoisted(() => ({ initialize: vi.fn(), render: vi.fn() }))
+const mocked = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  render: vi.fn(),
+  mermaidAPI: { defaultConfig: { secure: ['secure', 'securityLevel', 'maxEdges'] } },
+}))
 vi.mock('mermaid', () => ({ default: mocked }))
-vi.mock('../utils/exportDiagram', () => ({ getSvgDimensions: () => ({ x: 0, y: 0, width: 100, height: 50 }) }))
+vi.mock('../utils/exportDiagram', () => ({
+  getSvgDimensions: () => ({ x: 0, y: 0, width: 100, height: 50 }),
+}))
 import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readDiagramAppearance } from '../utils/diagramAppearance'
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('document', { fonts: { ready: Promise.resolve() } })
-  mocked.render.mockImplementation(async (id: string, source: string) => ({ svg: `<svg id="${id}">${source}</svg>` }))
+  mocked.render.mockImplementation(async (id: string, source: string) => ({
+    svg: `<svg id="${id}">${source}</svg>`,
+  }))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -18,11 +26,14 @@ describe('渲染入口与原生配置集成', () => {
     const pending = renderMermaidDiagram('flowchart TD\n A --> B', 'default', 'horizontal', settings)
     settings.width = 500
     await pending
-    expect(mocked.initialize).toHaveBeenCalledWith(expect.objectContaining({
-      securityLevel: 'strict', htmlLabels: false,
-      flowchart: expect.objectContaining({ wrappingWidth: 280 }),
-      themeVariables: expect.objectContaining({ fontSize: '18px' }),
-    }))
+    expect(mocked.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        securityLevel: 'strict',
+        htmlLabels: false,
+        flowchart: expect.objectContaining({ wrappingWidth: 280 }),
+        themeVariables: expect.objectContaining({ fontSize: '18px' }),
+      }),
+    )
     expect(mocked.render.mock.calls[0][1]).toContain('flowchart LR')
   })
   it('不同任务独立初始化，保留严格模式并恢复自动配置', async () => {
@@ -35,7 +46,13 @@ describe('渲染入口与原生配置集成', () => {
   })
   it('过期的排队请求不进入 Mermaid', async () => {
     const controller = new AbortController()
-    const pending = renderMermaidDiagram('flowchart LR\n A', 'default', 'source', readDiagramAppearance(null), { signal: controller.signal })
+    const pending = renderMermaidDiagram(
+      'flowchart LR\n A',
+      'default',
+      'source',
+      readDiagramAppearance(null),
+      { signal: controller.signal },
+    )
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
     controller.abort()
     await rejected
@@ -49,4 +66,74 @@ describe('渲染入口与原生配置集成', () => {
     expect(first.svg).not.toBe(second.svg)
     expect(first.dimensions.width).toBe(100)
   })
+})
+
+describe('SVG 缓存与并发', () => {
+  it('同时请求仅渲染一次，样式、箭头引用和尺寸副本彼此独立', async () => {
+    const source = 'flowchart LR\n CacheA --> CacheB'
+    mocked.render.mockImplementationOnce(async (id: string) => ({
+      svg: `<svg id="${id}"><style>#${id}{}</style><marker id="${id}-end"/><path marker-end="url(#${id}-end)"/></svg>`,
+    }))
+    const [first, second] = await Promise.all([
+      renderMermaidDiagram(source, 'default'),
+      renderMermaidDiagram(source, 'default'),
+    ])
+    expect(mocked.render).toHaveBeenCalledOnce()
+    const id = second.svg.match(/id="([^"]+)"/)![1]
+    expect(first.svg).not.toContain(id)
+    expect(second.svg).toContain(`#${id}{}`)
+    expect(second.svg).toContain(`id="${id}-end"`)
+    expect(second.svg).toContain(`url(#${id}-end)`)
+    first.dimensions.width = 1
+    const exported = await renderMermaidDiagram(source, 'default', 'source', undefined, {
+      priority: 'export',
+    })
+    expect(exported.dimensions.width).toBe(100)
+    expect(exported.svg).toBe(first.svg)
+    expect(second.exportSvg).toBe(first.svg)
+    const thumbnail = await renderMermaidDiagram(source, 'default', 'source', undefined, {
+      priority: 'thumbnail',
+    })
+    expect(thumbnail.svg).toBe(second.exportSvg)
+    const cancelled = AbortSignal.abort()
+    await expect(
+      renderMermaidDiagram(source, 'default', 'source', undefined, { signal: cancelled }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(mocked.render).toHaveBeenCalledOnce()
+  })
+  it('更改源码、布局、主题和排版均不能命中原图', async () => {
+    const source = 'flowchart TD\n Keys'
+    await renderMermaidDiagram(source, 'default')
+    await renderMermaidDiagram(source + '2', 'default')
+    await renderMermaidDiagram(source, 'dark')
+    await renderMermaidDiagram(source, 'default', 'vertical')
+    await renderMermaidDiagram(source, 'default', 'source', readDiagramAppearance({ fontSize: 24 }))
+    expect(mocked.render).toHaveBeenCalledTimes(5)
+  })
+  it('失败、正在加载的字体和依赖日期的甘特图不进入缓存', async () => {
+    mocked.render.mockRejectedValueOnce(new Error('retry'))
+    await expect(renderMermaidDiagram('retry', 'default')).rejects.toThrow('retry')
+    await renderMermaidDiagram('retry', 'default')
+    for (let i = 0; i < 2; i++) await renderMermaidDiagram('gantt\n title demo', 'default')
+    vi.stubGlobal('document', { fonts: { status: 'loading', ready: Promise.resolve() } })
+    for (let i = 0; i < 2; i++) await renderMermaidDiagram('graph TD\n Font', 'default')
+    expect(mocked.render).toHaveBeenCalledTimes(6)
+  })
+})
+
+it('手动选择脑图布局保留 Mermaid 的保护配置，跟随源码时不锁定布局', async () => {
+  const code = 'mindmap\n 根\n  分支'
+  for (const mode of ['tree', 'radial', 'source'] as const) {
+    await renderMermaidDiagram(code, 'default', mode)
+    const config = mocked.initialize.mock.lastCall![0]
+    if (mode === 'source') {
+      expect(config.secure).toBeUndefined()
+      expect(config.layout).toBeUndefined()
+    } else {
+      expect(config.layout).toBe(mode === 'tree' ? 'dagre' : 'cose-bilkent')
+      expect(config.secure).toEqual(['secure', 'securityLevel', 'maxEdges', 'layout'])
+    }
+    expect(mocked.render.mock.lastCall![1]).toBe(code)
+  }
+  expect(mocked.mermaidAPI.defaultConfig.secure).toEqual(['secure', 'securityLevel', 'maxEdges'])
 })

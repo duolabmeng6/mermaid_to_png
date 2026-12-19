@@ -1,0 +1,352 @@
+import { chromium } from 'playwright-core'
+import * as fc from 'fast-check'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const url = process.env.STUDIO_URL || 'http://localhost:5173'
+const browser = await chromium.launch({ channel: 'chrome' })
+const errors = []
+const viewport = { width: 1280, height: 720 }
+const docsKey = 'mermaid-image-studio:documents:v1'
+const button = (scope, name) => scope.getByRole('button', { name, exact: true })
+const library = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), docsKey)
+const initial = async (page) => {
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(url)
+  await page.locator('.code-input').waitFor()
+  await page.locator('.document-bar > select option').first().waitFor({ state: 'attached' })
+}
+try {
+  const context = await browser.newContext({ viewport })
+  const page = await context.newPage()
+  await initial(page)
+  const editor = page.locator('.code-input')
+  const name = page.locator('.document-bar > input[aria-label="文档名称"]')
+  const manager = page.locator('.manager[open]')
+  const prompt = page.locator('.action-dialog[open]')
+  const idle = (tab = page) => tab.locator('.document-bar[aria-busy="false"]').waitFor()
+  const clickAction = async (target) => {
+    await target.click()
+    await idle()
+  }
+  const confirm = (label) => clickAction(button(prompt, label))
+  const manage = () => button(page, '管理文档').click()
+  const search = manager.getByRole('searchbox')
+  const rows = manager.locator('tbody tr')
+  const row = (title) => rows.filter({ has: button(page, title) })
+  const act = (title, action) => clickAction(button(row(title), action))
+  const trash = () => manager.getByRole('button', { name: /^回收站/ }).click()
+  const escape = () => page.keyboard.press('Escape')
+  const loaded = () => page.locator('.render-status.is-valid').waitFor()
+  const saved = () => page.locator('.save-status').filter({ hasText: '已保存' }).waitFor()
+  const shot = async (name) => {
+    console.log(name)
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
+  }
+  const download = async (target) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), target.click()])
+    return JSON.parse(await readFile(await file.path(), 'utf8'))
+  }
+  const checkDialog = async (dialog) => {
+    const rect = await dialog.boundingBox()
+    const size = page.viewportSize()
+    assert.ok(
+      rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= size.width && rect.y + rect.height <= size.height,
+    )
+    assert.deepEqual(
+      await dialog.evaluate((el) =>
+        [...el.querySelectorAll('table, .row-actions, .document-list, .filters, header, footer')]
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.className),
+      ),
+      [],
+    )
+  }
+  await loaded()
+  const original = await editor.inputValue()
+  await name.fill('项目 10')
+  // Blurring the edited title must not swallow the manager click.
+  await manage()
+  await idle()
+  await row('项目 10').waitFor()
+  assert.equal(await rows.count(), 1)
+  await button(manager, '新建文档').click()
+  const field = prompt.getByLabel('文档名称')
+  await field.fill('    ')
+  await confirm('创建并打开')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.fill('项目 2')
+  await shot('document-new')
+  await confirm('创建并打开')
+  assert.equal(await editor.inputValue(), '')
+  assert.equal(await name.inputValue(), '项目 2')
+  const code = 'flowchart TD\n A["搜我 Budget-2026"] --> B[乙]'
+  await editor.fill(code)
+  await page.getByLabel('图表主题', { exact: true }).selectOption('dark')
+  await manage()
+  await search.fill('budget-2026')
+  assert.equal(await rows.count(), 1)
+  await button(manager, '项目 2').click()
+  assert.equal(await prompt.locator('pre').textContent(), code)
+  await shot('document-details')
+  await escape()
+  // HTMLDialogElement queues close. Closing and immediately opening a
+  // different row may deliver the first event to a new view of the dialog.
+  await fc.assert(
+    fc.asyncProperty(fc.boolean(), fc.integer({ min: 1, max: 4 }), async (first, count) => {
+      await manager.evaluate(async (d) => {
+        d.close()
+        document.querySelector('.document-bar > button.accent').click()
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      })
+      assert.equal(await rows.count(), 2)
+      const choices = ['项目 10', '项目 2']
+      let current = Number(first)
+      await button(manager, choices[current]).click()
+      for (let i = 0; i < count; i++) {
+        current = 1 - current
+        await prompt.evaluate(async (d, title) => {
+          d.close()
+          Array.from(document.querySelectorAll('.manager .doc-name button'))
+            .find((b) => b.textContent.trim() === title)
+            .click()
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        }, choices[current])
+        assert.equal(await prompt.locator('pre').textContent(), current ? code : original)
+      }
+      await escape()
+    }),
+    { seed: 9276, numRuns: 5, endOnFailure: true },
+  )
+  await search.fill('不存在')
+  await manager.getByText('没有找到匹配的文档').waitFor()
+  await button(manager, '清除搜索').click()
+  await button(manager, '文档名称').click()
+  const names = () => manager.locator('.doc-name button').allTextContents()
+  assert.deepEqual(await names(), ['项目 2', '项目 10'])
+  await button(manager, '文档名称').click()
+  assert.deepEqual(await names(), ['项目 10', '项目 2'])
+  await act('项目 10', '重命名')
+  await field.fill('初始流程图')
+  await confirm('保存')
+  assert.equal(await name.inputValue(), '项目 2')
+  const exported = await download(button(row('初始流程图'), '导出'))
+  assert.equal(exported.code, original)
+  assert.equal(exported.settings.theme, 'default')
+  await act('初始流程图', '删除')
+  assert.equal(await prompt.evaluate((el) => document.activeElement.textContent.trim()), '取消')
+  await escape()
+  assert.equal(await rows.count(), 2)
+  await act('初始流程图', '删除')
+  await confirm('移到回收站')
+  assert.equal(await editor.inputValue(), code)
+  await trash()
+  await search.fill('收到需求')
+  assert.equal(await rows.count(), 1)
+  await shot('document-trash')
+  await button(manager, '初始流程图').click()
+  await confirm('恢复并打开')
+  assert.equal(await editor.inputValue(), original)
+  await manage()
+  await act('项目 2', '复制')
+  assert.equal(await name.inputValue(), '项目 2 副本')
+  assert.equal(await editor.inputValue(), code)
+  assert.equal(await page.getByLabel('图表主题', { exact: true }).inputValue(), 'dark')
+  await clickAction(button(page, '另存副本'))
+  assert.equal(await name.inputValue(), '项目 2 副本 2')
+  await manage()
+  await act('项目 2 副本', '删除')
+  await confirm('移到回收站')
+  await trash()
+  const purged = (await library(page)).trash[0].id
+  await act('项目 2 副本', '永久删除')
+  await confirm('永久删除')
+  await manager.getByText('回收站为空', { exact: true }).waitFor()
+  await escape()
+  assert.equal((await library(page)).trash.length, 0)
+  assert.ok(
+    !(await page.evaluate(
+      ([key, id]) => localStorage.getItem(key + ':backup').includes(id),
+      [docsKey, purged],
+    )),
+  )
+
+  for (const [template, expected] of Object.entries({
+    流程图: 'flowchart',
+    脑图: 'mindmap',
+    时序图: 'sequenceDiagram',
+    类图: 'classDiagram',
+    甘特图: 'gantt',
+  })) {
+    await button(page, '新建文档').click()
+    await field.fill(template + '样例')
+    await prompt.getByText(template, { exact: true }).click()
+    await confirm('创建并打开')
+    await loaded()
+    assert.ok((await editor.inputValue()).includes(expected))
+  }
+  await manage()
+  for (const [width, height] of [
+    [1280, 720],
+    [1440, 900],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await checkDialog(manager)
+    await shot('documents' + width)
+  }
+  await page.setViewportSize(viewport)
+  await act('类图样例', '删除')
+  await confirm('移到回收站')
+  await act('甘特图样例', '删除')
+  await confirm('移到回收站')
+  await trash()
+  assert.equal(await rows.count(), 2)
+  await act('类图样例', '恢复')
+  assert.equal(await name.inputValue(), '类图样例')
+  await manage()
+  await trash()
+  await button(manager, '清空回收站').click()
+  await confirm('清空回收站')
+  assert.deepEqual(
+    await page.evaluate((key) => JSON.parse(localStorage.getItem(key + ':backup')).trash, docsKey),
+    [],
+  )
+  await escape()
+  await page.reload()
+  await loaded()
+  assert.equal(await name.inputValue(), '类图样例')
+  await manage()
+  assert.equal(await rows.count(), 7)
+  await act('项目 2', '打开')
+  assert.equal(await editor.inputValue(), code)
+  const modified = code.replace('Budget', '最新')
+  await editor.fill(modified)
+  await saved()
+  await clickAction(button(page, '恢复备份'))
+  assert.equal(await name.inputValue(), '项目 2 恢复副本')
+  assert.equal(await editor.inputValue(), code)
+  await manage()
+  const file = page.locator('.document-bar input[type=file]')
+  await file.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('bad') })
+  await manager.getByText(/文件不是有效 JSON/).waitFor()
+  assert.equal(await rows.count(), 8)
+  await file.setInputFiles({
+    name: 'doc.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(exported)),
+  })
+  await manager.waitFor({ state: 'hidden' })
+  assert.equal(await editor.inputValue(), original)
+  assert.equal((await library(page)).documents.length, 9)
+  await shot('document-imported')
+
+  // Separate tab, same isolated storage. Save immediately in the second tab.
+  const second = await context.newPage()
+  await initial(second)
+  const remote = second.locator('.document-bar > input[aria-label="文档名称"]')
+  await remote.fill('远端改名')
+  await editor.fill('flowchart LR\n newerLocal --> B')
+  await remote.press('Enter')
+  await page.locator('.save-status').filter({ hasText: '其他标签页' }).waitFor()
+  const local = await download(button(page, '导出文档'))
+  assert.ok(local.code.includes('newerLocal'))
+  const stored = await library(page)
+  const latest = stored.documents.find((doc) => doc.id === stored.activeId)
+  assert.equal(latest.title, '远端改名')
+  assert.equal(latest.code, original)
+  await shot('document-conflict')
+  await button(page, '新建文档').click()
+  await confirm('创建并打开')
+  await prompt.getByRole('alert').filter({ hasText: '其他标签页' }).waitFor()
+  assert.equal(await editor.inputValue(), local.code)
+  assert.deepEqual(await library(page), stored)
+  await escape()
+  await second.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    }
+  })
+  await button(second, '管理文档').click()
+  await button(second.locator('.manager[open]'), '新建文档').click()
+  const dialog = second.locator('.action-dialog[open]')
+  await button(dialog, '创建并打开').click()
+  await dialog.getByRole('alert').filter({ hasText: '本地保存失败' }).waitFor()
+  assert.deepEqual(await library(second), stored)
+  // Hold the first tab inside its actual lock callback. A second tab must
+  // refuse the stale write even before any storage event can reach it.
+  const race = await browser.newContext({ viewport })
+  const tabs = [await race.newPage(), await race.newPage()]
+  await initial(tabs[0])
+  await tabs[0].locator('.save-status').filter({ hasText: '已保存' }).waitFor()
+  await initial(tabs[1])
+  const originalLibrary = await library(tabs[0])
+  await tabs[0].evaluate(() => {
+    const request = navigator.locks.request.bind(navigator.locks)
+    navigator.locks.request = (key, options, action) =>
+      request(key, options, async (lock) => {
+        await new Promise((resolve) => {
+          window.releaseWrite = resolve
+        })
+        return action(lock)
+      })
+  })
+  async function renameTab(i) {
+    const title = tabs[i].locator('.document-bar input[aria-label="文档名称"]')
+    await title.fill('并发写入' + i)
+    await title.press('Enter')
+  }
+  await renameTab(0)
+  await tabs[0].waitForFunction(() => !!window.releaseWrite)
+  try {
+    await renameTab(1)
+    await tabs[1].locator('.save-status').filter({ hasText: '其他标签页' }).waitFor()
+    assert.deepEqual(await library(tabs[0]), originalLibrary)
+  } finally {
+    await tabs[0].evaluate(() => window.releaseWrite())
+  }
+  await Promise.all(tabs.map(idle))
+  const statuses = await Promise.all(tabs.map((tab) => tab.locator('.save-status').textContent()))
+  assert.equal(statuses.filter((value) => value.includes('其他标签页')).length, 1)
+  const winner = statuses.findIndex((value) => value.includes('已保存'))
+  assert.equal((await library(tabs[0])).documents[0].title, '并发写入' + winner)
+  assert.deepEqual(
+    await tabs[0].evaluate((key) => JSON.parse(localStorage.getItem(key + ':backup')), docsKey),
+    originalLibrary,
+  )
+  await race.close()
+
+  // A > 2.5 MiB UTF-16 document plus its old version exceeds Chrome's normal
+  // localStorage quota. Run in a fresh profile and check recovery end to end.
+  const large = await browser.newContext({ viewport })
+  const tab = await large.newPage()
+  await initial(tab)
+  const huge = '~~~mermaid\nflowchart TD\nA-->B\n~~~\n' + '本地设计内容'.repeat(460000)
+  await tab.locator('.document-bar > input[type=file]').setInputFiles({
+    name: 'quota.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...exported, title: '长文档', code: huge })),
+  })
+  await tab.locator('.document-bar select option').nth(1).waitFor({ state: 'attached' })
+  const title = tab.getByRole('textbox', { name: '文档名称', exact: true })
+  const change = async (name) => {
+    await title.fill(name)
+    await title.press('Enter')
+    await idle(tab)
+    assert.equal((await library(tab)).documents[1].title, name)
+  }
+  await change('长文档已改名')
+  await tab.evaluate((key) => localStorage.setItem(key, '{broken'), docsKey)
+  await tab.reload()
+  await tab.locator('.save-status').filter({ hasText: '已从上一次有效备份恢复' }).waitFor()
+  assert.equal(await title.inputValue(), '长文档')
+  assert.ok((await tab.locator('.code-input').inputValue()) === huge)
+  await change('恢复后可保存')
+  assert.ok((await library(tab)).documents[1].code === huge)
+  await large.close()
+  assert.deepEqual(errors, [])
+  console.log('Documents OK')
+} finally {
+  await browser.close()
+}

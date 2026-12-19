@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,7 +12,8 @@ import {
   Trash2,
   Undo2,
 } from '@lucide/vue'
-import { isComposingKey } from '../utils/editorInteraction'
+import { countBreaks } from '../utils/extractMermaidBlocks'
+import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings } from '../utils/editorInteraction'
 import type { DiagramExample } from '../types/diagram'
 
 const props = defineProps<{
@@ -37,37 +38,43 @@ interface EditorSnapshot {
   value: string
   selectionStart: number
   selectionEnd: number
+  direction: HTMLTextAreaElement['selectionDirection']
   scrollTop: number
   scrollLeft: number
 }
 
 const textarea = ref<HTMLTextAreaElement | null>(null)
-const gutter = ref<HTMLElement | null>(null)
-const historyPast = ref<EditorSnapshot[]>([])
-const historyFuture = ref<EditorSnapshot[]>([])
+const history = { undo: shallowReactive<EditorSnapshot[]>([]), redo: shallowReactive<EditorSnapshot[]>([]) }
 const HISTORY_LIMIT = 100
 const HISTORY_CHARACTER_LIMIT = 2_000_000
 let currentEditorValue = props.modelValue
 let pendingSnapshot: EditorSnapshot | null = null
 
 const editorValue = computed({
-  get: () => props.modelValue,
+  get: () => props.modelValue.replace(/\r\n?/g, '\n'),
   set: commitEditorValue,
 })
-const isCollapsed = computed(() => props.collapsed)
-const canUndo = computed(() => historyPast.value.length > 0)
-const canRedo = computed(() => historyFuture.value.length > 0)
+const canUndo = computed(() => history.undo.length > 0)
+const canRedo = computed(() => history.redo.length > 0)
+defineExpose({ canUndo, canRedo, navigateHistory })
 
-defineExpose({
-  canUndo,
-  canRedo,
-  undo: undoEdit,
-  redo: redoEdit,
+const lineCount = computed(() => countBreaks(editorValue.value) + 1)
+
+// One text run for the viewport, plus a spare line above and below for fractional scroll.
+const lineHeight = 24
+const scrollTop = ref(0)
+const rows = ref(0)
+const skipped = computed(() => Math.max(0, Math.floor(scrollTop.value / lineHeight) - 1))
+const numbers = computed(() => Array.from(
+  { length: Math.min(rows.value, lineCount.value - skipped.value) },
+  (_, index) => skipped.value + index + 1,
+).join('\n'))
+const resize = new ResizeObserver(([entry]) => {
+  rows.value = Math.ceil(entry.borderBoxSize[0].blockSize / lineHeight) + 2
+  if (textarea.value) scrollTop.value = textarea.value.scrollTop
 })
-
-const lineCount = computed(() => Math.max(1, props.modelValue.split('\n').length))
-const lineNumbers = computed(() => Array.from({ length: lineCount.value }, (_, index) => index + 1))
-const characterCount = computed(() => props.modelValue.length)
+onMounted(() => resize.observe(textarea.value!))
+onBeforeUnmount(() => resize.disconnect())
 
 const status = computed(() => {
   if (props.isRendering) return { label: '正在渲染', className: 'is-loading', icon: LoaderCircle }
@@ -88,14 +95,13 @@ function useExample(example: DiagramExample) {
   nextTick(() => textarea.value?.focus())
 }
 
-function createSnapshot(
-  value = currentEditorValue,
-  target = textarea.value,
-): EditorSnapshot {
+function createSnapshot(): EditorSnapshot {
+  const target = textarea.value
   return {
-    value,
-    selectionStart: target?.selectionStart ?? value.length,
-    selectionEnd: target?.selectionEnd ?? value.length,
+    value: currentEditorValue,
+    selectionStart: target?.selectionStart ?? currentEditorValue.length,
+    selectionEnd: target?.selectionEnd ?? currentEditorValue.length,
+    direction: target?.selectionDirection ?? 'none',
     scrollTop: target?.scrollTop ?? 0,
     scrollLeft: target?.scrollLeft ?? 0,
   }
@@ -112,20 +118,37 @@ function pushHistory(stack: EditorSnapshot[], snapshot: EditorSnapshot) {
   }
 }
 
-function captureBeforeInputState(event: Event) {
-  pendingSnapshot = createSnapshot(currentEditorValue, event.target as HTMLTextAreaElement)
+function handleBeforeInput(event: InputEvent) {
+  if (event.defaultPrevented || (pendingSnapshot && event.isComposing)) return
+  pendingSnapshot = createSnapshot()
+  const { data, inputType } = event
+  // Chromium may expand one multiline insertion into thousands of input events.
+  if (!event.cancelable || event.isComposing || !data || data.length < 256 || !/[\r\n]/.test(data)) return
+  if (inputType !== 'insertText' && inputType !== 'insertFromPaste') return
+  event.preventDefault()
+  const target = event.target as HTMLTextAreaElement
+  target.setRangeText(data.replace(/\r\n?/g, '\n'), target.selectionStart, target.selectionEnd, 'end')
+  target.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data }))
+  // setRangeText moves the caret without scrolling it into the visible area.
+  const top = countBreaks(target.value.slice(0, target.selectionEnd)) * lineHeight
+  target.scrollTop = Math.min(top, Math.max(target.scrollTop, top + 2 * lineHeight - target.clientHeight))
 }
 
 function commitEditorValue(value: string) {
-  if (value === currentEditorValue) return
-  pushHistory(historyPast.value, pendingSnapshot ?? createSnapshot(currentEditorValue))
+  value = preserveLineEndings(currentEditorValue, value)
+  const before = pendingSnapshot
   pendingSnapshot = null
-  historyFuture.value.length = 0
+  if (value === currentEditorValue) return
+  pushHistory(history.undo, before ?? createSnapshot())
+  history.redo.length = 0
   currentEditorValue = value
   emit('update:modelValue', value)
 }
 
-function applyHistoryValue(snapshot: EditorSnapshot, restoreFocus: boolean) {
+function navigateHistory(action: 'undo' | 'redo', restoreFocus = true) {
+  const snapshot = history[action].pop()
+  if (!snapshot) return
+  pushHistory(action === 'undo' ? history.redo : history.undo, createSnapshot())
   currentEditorValue = snapshot.value
   pendingSnapshot = null
   emit('update:modelValue', snapshot.value)
@@ -133,66 +156,36 @@ function applyHistoryValue(snapshot: EditorSnapshot, restoreFocus: boolean) {
     const target = textarea.value
     if (!target) return
     if (restoreFocus) target.focus()
-    target.selectionStart = Math.min(snapshot.selectionStart, snapshot.value.length)
-    target.selectionEnd = Math.min(snapshot.selectionEnd, snapshot.value.length)
+    target.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd, snapshot.direction)
     target.scrollTop = snapshot.scrollTop
     target.scrollLeft = snapshot.scrollLeft
   })
 }
 
-function undoEdit(restoreFocus = true) {
-  const previousSnapshot = historyPast.value.pop()
-  if (!previousSnapshot) return
-  pushHistory(historyFuture.value, createSnapshot(currentEditorValue))
-  applyHistoryValue(previousSnapshot, restoreFocus)
-}
-
-function redoEdit(restoreFocus = true) {
-  const nextSnapshot = historyFuture.value.pop()
-  if (!nextSnapshot) return
-  pushHistory(historyPast.value, createSnapshot(currentEditorValue))
-  applyHistoryValue(nextSnapshot, restoreFocus)
-}
-
 function handleEditorShortcut(event: KeyboardEvent) {
-  if (isComposingKey(event)) return
-  if (!event.metaKey && !event.ctrlKey) return
-
-  const key = event.key.toLowerCase()
-  if (key === 'z') {
+  const action = historyShortcut(event)
+  if (action) {
     event.preventDefault()
-    if (event.shiftKey) redoEdit()
-    else undoEdit()
+    navigateHistory(action)
     return
   }
-
-  if (key === 'y') {
-    event.preventDefault()
-    redoEdit()
-  }
-}
-
-function handleTab(event: KeyboardEvent) {
-  if (isComposingKey(event)) return
-  event.preventDefault()
+  if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || isComposingKey(event)) return
   const target = event.target as HTMLTextAreaElement
-  const start = target.selectionStart
-  const end = target.selectionEnd
-  pendingSnapshot = createSnapshot(currentEditorValue, target)
-  target.setRangeText('  ', start, end, 'end')
+  const edit = indentSelection(target.value, target.selectionStart, target.selectionEnd, event.shiftKey)
+  if (edit.text === target.value.slice(edit.from, edit.to)) return
+  event.preventDefault()
+  pendingSnapshot = createSnapshot()
+  target.setRangeText(edit.text, edit.from, edit.to)
+  target.setSelectionRange(edit.start, edit.end, pendingSnapshot.direction)
   commitEditorValue(target.value)
-}
-
-function syncGutter(event: Event) {
-  if (gutter.value) gutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
 }
 
 watch(
   () => props.modelValue,
   (value) => {
     if (value === currentEditorValue) return
-    pushHistory(historyPast.value, createSnapshot(currentEditorValue))
-    historyFuture.value.length = 0
+    pushHistory(history.undo, createSnapshot())
+    history.redo.length = 0
     pendingSnapshot = null
     currentEditorValue = value
   },
@@ -202,17 +195,14 @@ watch(
 <template>
   <section
     class="panel editor-panel"
-    :class="{ 'is-collapsed': isCollapsed }"
-    :aria-labelledby="isCollapsed ? undefined : 'editor-title'"
-    :aria-label="isCollapsed ? 'Markdown 或 Mermaid 源码' : undefined"
+    :class="{ 'is-collapsed': collapsed }"
+    :aria-labelledby="collapsed ? undefined : 'editor-title'"
+    :aria-label="collapsed ? 'Markdown 或 Mermaid 源码' : undefined"
   >
     <header class="panel-header editor-header">
       <div class="panel-title-wrap">
         <span class="panel-icon panel-icon--purple"><Code2 :size="18" /></span>
-        <div>
-          <h2 id="editor-title" class="panel-title">Markdown / Mermaid</h2>
-          <p class="panel-subtitle">粘贴文档或直接编辑图表语法</p>
-        </div>
+        <h2 id="editor-title" class="panel-title">Markdown / Mermaid</h2>
       </div>
 
       <div class="editor-header-actions">
@@ -231,7 +221,7 @@ watch(
           :disabled="!canUndo"
           aria-label="撤销"
           title="撤销（Cmd/Ctrl+Z）"
-          @click="undoEdit()"
+          @click="navigateHistory('undo')"
         >
           <Undo2 :size="16" aria-hidden="true" />
         </button>
@@ -241,7 +231,7 @@ watch(
           :disabled="!canRedo"
           aria-label="重做"
           title="重做（Cmd/Ctrl+Shift+Z）"
-          @click="redoEdit()"
+          @click="navigateHistory('redo')"
         >
           <Redo2 :size="16" aria-hidden="true" />
         </button>
@@ -250,18 +240,18 @@ watch(
           class="collapse-button"
           type="button"
           aria-controls="editor-content"
-          :aria-expanded="!isCollapsed"
-          :aria-label="isCollapsed ? '展开源码面板' : '收起源码面板'"
-          :title="isCollapsed ? '展开代码面板' : '收起代码面板'"
-          @click="emit('update:collapsed', !isCollapsed)"
+          :aria-expanded="!collapsed"
+          :aria-label="collapsed ? '展开源码面板' : '收起源码面板'"
+          :title="collapsed ? '展开代码面板' : '收起代码面板'"
+          @click="emit('update:collapsed', !collapsed)"
         >
-          <ChevronRight v-if="isCollapsed" :size="17" aria-hidden="true" />
+          <ChevronRight v-if="collapsed" :size="17" aria-hidden="true" />
           <ChevronLeft v-else :size="17" aria-hidden="true" />
         </button>
       </div>
     </header>
 
-    <div id="editor-content" v-show="!isCollapsed" class="editor-content">
+    <div id="editor-content" v-show="!collapsed" class="editor-content">
       <div class="example-bar">
         <span class="example-label">快速示例</span>
         <div class="example-list" aria-label="Mermaid 示例">
@@ -287,9 +277,9 @@ watch(
         </div>
       </div>
 
-      <div class="code-editor" :class="{ 'has-error': errorMessage }">
-        <div ref="gutter" class="line-gutter" aria-hidden="true">
-          <span v-for="line in lineNumbers" :key="line">{{ line }}</span>
+      <div class="code-editor" :class="{ 'has-error': errorMessage }" :style="{ '--line-height': lineHeight + 'px' }">
+        <div class="line-gutter" aria-hidden="true" :style="{ '--digits': String(lineCount).length }">
+          <div :style="{ transform: 'translateY(' + (skipped * lineHeight - scrollTop) + 'px)' }">{{ numbers }}</div>
         </div>
         <textarea
           ref="textarea"
@@ -301,10 +291,9 @@ watch(
           spellcheck="false"
           wrap="off"
           placeholder="在这里粘贴 Markdown 文档或 Mermaid 代码…"
-          @beforeinput="captureBeforeInputState"
-          @scroll="syncGutter"
+          @beforeinput="handleBeforeInput"
+          @scroll="scrollTop = ($event.target as HTMLTextAreaElement).scrollTop"
           @keydown="handleEditorShortcut"
-          @keydown.tab="handleTab"
         />
       </div>
 
@@ -319,10 +308,10 @@ watch(
       <footer class="editor-footer">
         <span :class="{ 'save-warning': !draftSaved }">
           <i class="save-dot" />
-          {{ draftSaved ? '草稿已保存在当前浏览器' : '尚未保存，请查看顶部文档状态' }}
+          {{ draftSaved ? '已保存到此浏览器' : '更改尚未保存' }}
         </span>
         <span>
-          {{ lineCount }} 行 · {{ characterCount }} 个字符{{
+          {{ lineCount }} 行 · {{ modelValue.length }} 个字符{{
             isMarkdownInput ? ` · ${diagramCount} 张图` : ''
           }}
         </span>
@@ -332,10 +321,6 @@ watch(
 </template>
 
 <style scoped>
-.editor-panel {
-  min-width: 0;
-}
-
 .editor-header {
   flex: 0 0 42px;
   min-height: 42px;
@@ -347,10 +332,6 @@ watch(
   height: 28px;
 }
 
-.editor-header .panel-subtitle {
-  display: none;
-}
-
 .editor-header-actions {
   display: flex;
   align-items: center;
@@ -360,33 +341,7 @@ watch(
   margin-left: auto;
 }
 
-.history-button {
-  display: grid;
-  place-items: center;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
-}
-
-.history-button:hover:not(:disabled),
-.history-button:focus-visible:not(:disabled) {
-  color: var(--primary-strong);
-  border-color: #bbb6f6;
-  background: #f8f7ff;
-}
-
-.history-button:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-
+.history-button,
 .collapse-button {
   display: grid;
   place-items: center;
@@ -402,11 +357,15 @@ watch(
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
 
-.collapse-button:hover,
-.collapse-button:focus-visible {
+:is(.collapse-button, .history-button):is(:hover, :focus-visible):enabled {
   color: var(--primary-strong);
   border-color: #bbb6f6;
   background: #f8f7ff;
+}
+
+.history-button:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 .editor-content {
@@ -453,8 +412,8 @@ watch(
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 52px;
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: #fbfbfd;
 }
@@ -473,10 +432,6 @@ watch(
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-}
-
-.example-list::-webkit-scrollbar {
-  display: none;
 }
 
 .example-button,
@@ -535,7 +490,7 @@ watch(
 
 .code-editor {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -561,34 +516,26 @@ watch(
   padding-bottom: 22px;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
   font-size: 13.5px;
-  line-height: 24px;
+  line-height: var(--line-height);
   tab-size: 2;
 }
 
 .line-gutter {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  overflow: hidden;
+  width: max(var(--gutter-width, 52px), calc(var(--digits) * 1ch + 22px));
+  overflow: clip;
+  white-space: pre;
+  text-align: right;
   padding-right: 14px;
-  color: #a6adbd;
+  color: var(--text-faint);
   border-right: 1px solid var(--border);
   background: #f6f7fa;
   user-select: none;
 }
 
-.line-gutter span {
-  flex: 0 0 24px;
-}
-
 .code-input {
   width: 100%;
   resize: none;
-  overflow: scroll;
-  scrollbar-color: #898cb5 #eceef4;
   scrollbar-gutter: stable;
-  scrollbar-width: auto;
-  overscroll-behavior: contain;
   padding-right: 20px;
   padding-left: 18px;
   border: 0;
@@ -596,30 +543,6 @@ watch(
   color: #303954;
   caret-color: var(--primary-strong);
   background: transparent;
-}
-
-.code-input::-webkit-scrollbar {
-  width: 13px;
-  height: 13px;
-}
-
-.code-input::-webkit-scrollbar-track {
-  background: #eceef4;
-}
-
-.code-input::-webkit-scrollbar-thumb {
-  min-height: 42px;
-  border: 3px solid #eceef4;
-  border-radius: 999px;
-  background: #898cb5;
-}
-
-.code-input::-webkit-scrollbar-thumb:hover {
-  background: #6e72a2;
-}
-
-.code-input::-webkit-scrollbar-corner {
-  background: #eceef4;
 }
 
 .code-input::selection {
@@ -689,113 +612,62 @@ watch(
 }
 
 .save-warning {
-  color: #ad3d50;
+  color: #905318;
 }
 
 .save-warning .save-dot {
-  background: #d94b61;
-  box-shadow: 0 0 0 3px #f7dfe3;
+  background: #c8802b;
+  box-shadow: 0 0 0 3px #fff0db;
 }
 
-@media (max-width: 1180px) {
-  .example-label {
+@container (width < 468px) {
+  .editor-header, .editor-header-actions, .panel-title-wrap { gap: 5px; }
+  .editor-header { padding-inline: 8px; }
+  .panel-title { font-size: 13px; white-space: nowrap; }
+  .render-status { padding-inline: 6px; gap: 4px; font-size: 11px; }
+  .example-bar { gap: 4px; padding-inline: 8px; }
+  .example-list { gap: 4px; }
+  .example-button { padding-inline: 6px; }
+  .editor-footer { padding-inline: 10px; gap: 6px; }
+  .line-gutter { --gutter-width: 40px; padding-right: 9px; }
+  .code-input { padding-inline: 12px; }
+  .example-label { display: none; }
+  .text-button { padding-inline: 5px; }
+}
+
+@container (354px <= width < 412px) {
+  .editor-header .panel-icon {
     display: none;
   }
-
-  .text-button {
-    padding-inline: 5px;
-  }
 }
 
-@media (max-width: 640px) {
-  .example-bar {
-    flex-wrap: wrap;
-  }
-
-  .example-list {
-    order: 2;
-    width: 100%;
-  }
-
-  .editor-actions {
-    margin-left: auto;
-  }
-
-  .code-editor,
-  .code-input {
-    min-height: 300px;
-  }
-
-  .editor-footer span:first-child:not(.save-warning) {
-    display: none;
-  }
-
-  .editor-footer {
-    justify-content: flex-end;
-  }
+.editor-panel.is-collapsed {
+  width: 50px;
 }
 
-@media (max-width: 400px) {
-  .status-label {
-    display: none;
-  }
-
-  .render-status {
-    padding-inline: 8px;
-  }
+.editor-panel.is-collapsed .editor-header {
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 6px;
+  border-bottom: 0;
 }
 
-@media (min-width: 961px) {
-  .editor-panel.is-collapsed {
-    align-self: stretch;
-    width: 50px;
-    height: 100%;
-    min-height: 0;
-    max-height: none;
-  }
-
-  .editor-panel.is-collapsed .editor-header {
-    flex: 1 1 auto;
-    flex-direction: column;
-    justify-content: flex-start;
-    width: 100%;
-    min-height: 0;
-    padding: 8px 6px;
-    border-bottom: 0;
-  }
-
-  .editor-panel.is-collapsed .panel-title-wrap {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .editor-panel.is-collapsed .panel-title-wrap > div,
-  .editor-panel.is-collapsed .render-status {
-    display: none;
-  }
-
-  .editor-panel.is-collapsed .editor-header-actions {
-    order: -1;
-    flex-direction: column;
-    margin-left: 0;
-  }
+.editor-panel.is-collapsed .panel-title-wrap {
+  flex-direction: column;
+  gap: 8px;
 }
 
-@media (max-width: 960px) {
-  .editor-panel.is-collapsed {
-    align-self: start;
-    width: 100%;
-    height: 42px;
-    min-height: 42px;
-    max-height: 42px;
-  }
+.editor-panel.is-collapsed .panel-title,
+.editor-panel.is-collapsed .render-status {
+  display: none;
+}
 
-  .editor-panel.is-collapsed .editor-header {
-    border-bottom: 0;
-  }
-
-  .collapse-button svg {
-    transform: rotate(90deg);
-  }
+.editor-panel.is-collapsed .editor-header-actions {
+  order: -1;
+  flex-direction: column;
+  margin-left: 0;
 }
 </style>

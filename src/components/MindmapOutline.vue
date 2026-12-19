@@ -52,7 +52,7 @@ watch(() => props.nodes, () => { focused.value = Math.min(focused.value, Math.ma
 </template>
 
 <style scoped>
-.mindmap-outline { box-sizing: border-box; flex: 0 0 240px; width: 240px; min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: #fbfbfe; color: var(--text-secondary); }
+.mindmap-outline { box-sizing: border-box; flex: 0 0 clamp(178px, 28%, 240px); min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: #fbfbfe; color: var(--text-secondary); }
 header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 12px; }
 p { margin: 0; padding: 0 12px 10px; color: var(--text-faint); font-size: 11px; line-height: 1.5; }
 button { border: 0; border-radius: 4px; padding: 3px 5px; background: transparent; color: var(--text-secondary); font: 12px var(--font-sans); cursor: pointer; }
@@ -63,5 +63,4 @@ button { border: 0; border-radius: 4px; padding: 3px 5px; background: transparen
 [role='treeitem'] button, .leaf-dot { width: 18px; flex: 0 0 18px; text-align: center; }
 .node-label { white-space: pre-wrap; overflow-wrap: anywhere; }
 small { margin-left: auto; white-space: nowrap; color: var(--text-faint); }
-@media (max-width: 760px) { .mindmap-outline { flex: 0 0 auto; max-height: 170px; width: 100%; border-right: 0; border-bottom: 1px solid var(--border); } }
 </style>

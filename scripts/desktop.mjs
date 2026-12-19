@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import * as fc from 'fast-check'
+import { studio } from './studio.mjs'
+
+const pc = fc.record({
+  width: fc.integer({ min: 1280, max: 1920 }),
+  height: fc.integer({ min: 720, max: 1080 }),
+})
+const minPC = { width: 1280, height: 720 }
+const options = { numRuns: 8, seed: 192087, endOnFailure: true }
+
+await studio(async ({ page, button, editor, node, nodes, load, ready, shot, exportSvg }) => {
+  const stage = page.locator('.preview-stage')
+  const zoom = page.getByLabel('预览缩放', { exact: true })
+  const frame = () =>
+    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const panel = page.locator('.preview-panel')
+  const keyHelp = button('快捷键')
+  const sheet = page.locator('.shortcut-help__panel')
+  await fc.assert(
+    fc.asyncProperty(pc, fc.boolean(), async (screen, escape) => {
+      await page.setViewportSize(screen)
+      const initial = await stage.boundingBox()
+      await keyHelp.click()
+      const bounds = await sheet.boundingBox()
+      assert.ok(
+        bounds &&
+          bounds.y >= 0 &&
+          bounds.y + bounds.height <= screen.height &&
+          bounds.x >= 0 &&
+          bounds.x + bounds.width <= screen.width,
+      )
+      assert.equal(
+        await keyHelp.evaluate((el) => el.closest('header').classList.contains('app-header')),
+        true,
+      )
+      assert.deepEqual(await stage.boundingBox(), initial)
+      for (const key of ['Tab', 'Enter', 'Shift', '退格', 'F10', 'Esc', 'PageDown', '滚轮'])
+        assert.ok((await sheet.innerText()).includes(key))
+      if (escape) await page.keyboard.press('Escape')
+      else await editor.click()
+      await sheet.waitFor({ state: 'hidden' })
+      const preview = await panel.boundingBox()
+      await button('收起源码面板').click()
+      assert.ok((await panel.boundingBox()).width > preview.width + 300)
+      await button('展开源码面板').click()
+      assert.deepEqual(await panel.boundingBox(), preview)
+      const sizes = await page.evaluate(() =>
+        ['.app-header', '.editor-header', '.preview-header'].map(
+          (q) => document.querySelector(q).getBoundingClientRect().height,
+        ),
+      )
+      assert.deepEqual(sizes, [48, 42, 48])
+    }),
+    options,
+  )
+  await page.setViewportSize(minPC)
+  // Selection, multiple selection and the inline editor must not make the
+  // settings strip wrap. These include widths at both previous breakpoints.
+  const source = await editor.inputValue()
+  const inline = page.locator('.inline-node-editor')
+  await fc.assert(
+    fc.asyncProperty(
+      fc.integer({ min: 1280, max: 2560 }),
+      fc.boolean(),
+      fc.boolean(),
+      async (width, multi, collapsed) => {
+        await page.setViewportSize({ width, height: 720 })
+        await editor.fill(
+          multi ? '~~~mermaid\n' + source + '\n~~~\n~~~mermaid\ngraph TD\nP --> Q\n~~~' : source,
+        )
+        await ready()
+        if (collapsed) await button('收起源码面板').click()
+        await frame()
+        await stage.click({ position: { x: 4, y: 4 } })
+        const initial = await stage.boundingBox()
+        const original = await node('B').boundingBox()
+        await node('B').click()
+        await frame()
+        assert.deepEqual(await stage.boundingBox(), initial)
+        // The selected stroke can grow on either side of the same center.
+        const selected = await node('B').boundingBox()
+        assert.ok(Math.abs(selected.x + selected.width / 2 - original.x - original.width / 2) < 0.5)
+        assert.ok(Math.abs(selected.y + selected.height / 2 - original.y - original.height / 2) < 0.5)
+        await node('D').click({ modifiers: ['Shift'] })
+        await frame()
+        assert.deepEqual(await stage.boundingBox(), initial)
+        await node('B').click()
+        await page.keyboard.press('Tab')
+        await inline.waitFor()
+        await frame()
+        assert.deepEqual(await stage.boundingBox(), initial)
+        await inline.press('Escape')
+        if (collapsed) await button('展开源码面板').click()
+      },
+    ),
+    {
+      ...options,
+      numRuns: 12,
+      examples: [
+        [1280, true, true],
+        [1440, true, true],
+        [1780, false, false],
+        [2048, false, false],
+        [1840, true, false],
+      ],
+    },
+  )
+  await page.setViewportSize(minPC)
+  const graph =
+    'flowchart TD\n' +
+    Array.from({ length: 16 }, (_, i) => 'Root --> S' + i).join('\n') +
+    '\n' +
+    Array.from({ length: 10 }, (_, i) => (i ? 'T' + i : 'S7') + ' --> T' + (i + 1)).join('\n')
+  await load(graph)
+  await zoom.selectOption('1')
+  await frame()
+  const scroll = () => stage.evaluate((s) => [s.scrollLeft, s.scrollTop])
+  await stage.focus()
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.keyboard.press('PageDown')
+  await frame()
+  const [x, y] = await scroll()
+  assert.ok(x >= 220 && y > 220)
+  await fc.assert(
+    fc.asyncProperty(
+      fc.integer({ min: 65, max: 450 }),
+      fc.integer({ min: 50, max: 350 }),
+      async (left, top) => {
+        await stage.evaluate((s, [left, top]) => s.scrollTo(left, top), [left, top])
+        await frame()
+        const previous = await scroll()
+        const text = graph + '\n%% ' + left + ' ' + top
+        await editor.fill(text)
+        await ready()
+        await frame()
+        assert.deepEqual(await scroll(), previous)
+        assert.equal(await zoom.inputValue(), '1')
+        const oldSvg = await page.locator('.diagram svg').getAttribute('id')
+        await editor.fill('flowchart LR\n X[')
+        await page.locator('.render-status.is-error').waitFor()
+        assert.equal(await page.locator('.diagram svg').getAttribute('id'), oldSvg)
+        assert.ok((await exportSvg.isDisabled()) && (await button('导出 PNG').isDisabled()))
+        await editor.fill(text)
+        await ready()
+        await frame()
+        assert.deepEqual(await scroll(), previous)
+      },
+    ),
+    { ...options, numRuns: 4 },
+  )
+  await button('回到左上角').click()
+  await frame()
+  assert.deepEqual(await scroll(), [0, 0])
+  await zoom.selectOption('fit')
+  await load('flowchart TD\nAA[第一] --> BB[第二]\nAA --> CC[第三]')
+  const isSelected = () =>
+    nodes.evaluateAll((items) =>
+      items
+        .filter((n) => n.getAttribute('aria-pressed') === 'true')
+        .map((n) => n.dataset.id)
+        .sort(),
+    )
+  await fc.assert(
+    fc.asyncProperty(
+      fc.array(fc.tuple(fc.constantFrom('AA', 'BB', 'CC'), fc.constantFrom('Shift', 'Control', 'Meta', '')), {
+        minLength: 3,
+        maxLength: 7,
+      }),
+      async (steps) => {
+        await stage.click({ position: { x: 4, y: 4 } })
+        const selected = new Set()
+        for (const [id, key] of steps) {
+          await node(id).click({ modifiers: key ? [key] : [] })
+          if (!key) selected.clear()
+          if (!selected.delete(id)) selected.add(id)
+          assert.deepEqual(await isSelected(), [...selected].sort())
+          assert.ok(
+            await node(id).evaluate(
+              (n) =>
+                document.activeElement === n &&
+                getComputedStyle(n).cursor === 'pointer' &&
+                getComputedStyle(n).userSelect === 'none' &&
+                !window.getSelection().toString(),
+            ),
+          )
+        }
+      },
+    ),
+    { ...options, numRuns: 5 },
+  )
+  // Exercise both browser fullscreen and the case where the browser rejects the request.
+  await page.clock.install()
+  for (const fallback of [false, true]) {
+    if (fallback)
+      await panel.evaluate((el) => {
+        el.requestFullscreen = () => Promise.reject(new Error('fullscreen rejected in test'))
+      })
+    await button('全屏预览').click()
+    await page.locator('.preview-stage:focus').waitFor()
+    assert.equal(await panel.evaluate((el) => el === document.fullscreenElement), !fallback)
+    const bar = page.locator('.settings-bar')
+    const initial = await stage.boundingBox()
+    assert.equal((await bar.boundingBox()).height, 44)
+    const field = bar.getByLabel('查找当前展开的节点')
+    await field.fill('第')
+    await field.press('Enter')
+    await page.clock.fastForward(5200)
+    assert.ok(
+      await field.evaluate(
+        (el) =>
+          el === document.activeElement && getComputedStyle(el.closest('.settings-bar')).opacity === '1',
+      ),
+    )
+    await stage.focus()
+    await page.mouse.move(500, 400)
+    await page.clock.fastForward(5200)
+    await page.locator('.is-fullscreen-header-hidden').waitFor()
+    const full = await stage.boundingBox()
+    assert.ok(full.height >= initial.height + 91, JSON.stringify({ initial, full }))
+    await page.mouse.move(500, 2)
+    await page.locator('.is-fullscreen-header-hidden').waitFor({ state: 'detached' })
+    assert.deepEqual(await stage.boundingBox(), initial)
+    const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+    assert.equal(await file.failure(), null)
+    const toast = page.locator('#preview-toast-host .toast--success')
+    await toast.waitFor()
+    await page.clock.fastForward(300)
+    assert.equal(await page.locator('#preview-toast-host').count(), 1)
+    assert.ok(
+      await toast.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(box.x + 15, box.y + 15))
+      }),
+    )
+    await shot(fallback ? 'desktop-fallback' : 'desktop-fullscreen')
+    if (fallback) await page.keyboard.press('Escape')
+    else await button('退出全屏').click()
+    await button('全屏预览').waitFor()
+    assert.equal(await page.evaluate(() => document.body.style.overflow), '')
+  }
+  console.log('Desktop sizes, shortcuts, viewport, selection and fullscreen OK')
+})

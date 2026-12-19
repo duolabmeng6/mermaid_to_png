@@ -1,0 +1,117 @@
+diff --git a/src/dagre/layout.js b/src/dagre/layout.js
+index ee10670c600a9ac6ac6ebfa575c84a3c7e3a7621..c6d93861d90dc23e21bc78917f7dd5ad04f14c50 100644
+--- a/src/dagre/layout.js
++++ b/src/dagre/layout.js
+@@ -17,12 +17,101 @@ function layout(g, opts) {
+   var time = opts && opts.debugTiming ? util.time : util.notime;
+   time('layout', () => {
+     var layoutGraph = time('  buildLayoutGraph', () => buildLayoutGraph(g));
+-    time('  runLayout', () => runLayout(layoutGraph, time));
++    time('  runLayout', () => runLayout(layoutGraph, time, g));
+     time('  updateInputGraph', () => updateInputGraph(g, layoutGraph));
+   });
+ }
+ 
+-function runLayout(g, time) {
++// Mermaid flowcharts have an explicit sibling order: the parent's edge list.
++// Dagre's upward sweep can move a leaf to the front when it gains a child.
++// Work on normalized ranks before positioning, so routing, labels and exports
++// follow the same order. Leave compound boundaries and other diagrams alone.
++function orderFlowchart(g, input) {
++  const ids = input.nodes();
++  const flow = new Set(ids.filter(v => input.node(v)?.domId?.includes('-flowchart-' + v + '-')));
++  if (!flow.size) return order(g);
++  const roots = g.sources();
++  if (flow.size === ids.length && ids.every(v => !input.parent(v) && input.inEdges(v).length <= 1) &&
++      roots.every(v => g.node(v).rank === 0) &&
++      input.edges().every(({v, w}) => g.node(v).rank < g.node(w).rank)) {
++    // Every normalized edge advances one rank. Each child (including edge
++    // labels and routing points) is enqueued exactly once in source order.
++    let layer = roots;
++    while (layer.length) {
++      const next = [];
++      layer.forEach((v, index) => {
++        g.node(v).order = index;
++        for (const edge of g.outEdges(v)) next.push(edge.w);
++      });
++      layer = next;
++    }
++    return;
++  }
++  order(g);
++  // A return arrow is not a second parent. For a merge, use a sibling
++  // constraint only if exactly one parent orders several targets on that
++  // rank. Leave competing groups and unrelated merges to Dagre.
++  const families = new Map(), singletons = new Map();
++  const children = new Map();
++  for (const parent of flow) {
++    const targets = new Set();
++    for (const edge of input.outEdges(parent)) {
++      const w = edge.w;
++      if (flow.has(w) && g.parent(w) === g.parent(parent) &&
++          g.node(w).rank > g.node(parent).rank && !input.edge(edge)?.selfLoop) targets.add(w);
++    }
++    children.set(parent, targets);
++    for (const row of Map.groupBy(targets, v => g.node(v).rank).values()) {
++      const owners = row.length > 1 ? families : singletons;
++      for (const w of row) owners.set(w, owners.has(w) ? null : parent);
++    }
++  }
++  // Follow the *updated* order down the graph. Ordering each sibling set
++  // independently can leave the next rank and its routes in the old order.
++  // Reuse only slots belonging to these branches, inside the same compound.
++  const layers = util.buildLayerMatrix(g);
++  for (const layer of layers) {
++    const groups = new Map();
++    for (const parent of layer) {
++      if (!flow.has(parent)) continue;
++      const group = g.parent(parent);
++      if (!groups.has(group)) groups.set(group, new Map());
++      const ranks = groups.get(group);
++      function collect(v) {
++        const rank = g.node(v).rank;
++        if (!ranks.has(rank)) ranks.set(rank, []);
++        ranks.get(rank).push(v);
++      }
++      // Parallel links share one endpoint but have separate routing slots.
++      for (const w of children.get(parent)) {
++        const owner = families.has(w) ? families.get(w) : singletons.get(w);
++        if (owner !== parent) continue;
++        collect(w);
++        for (const edge of g.inEdges(w)) {
++          let v = edge.v;
++          while (v && g.parent(v) === group) {
++            const point = g.node(v);
++            if (point.edgeObj?.v !== parent || point.edgeObj?.w !== w) break;
++            collect(v);
++            v = g.inEdges(v)[0]?.v;
++          }
++        }
++      }
++    }
++    for (const ranks of groups.values()) {
++      for (const [rank, ids] of ranks) {
++        if (ids.length < 2) continue;
++        const slots = ids.map(v => g.node(v).order).sort((a, b) => a - b);
++        ids.forEach((v, i) => {
++          g.node(v).order = slots[i];
++          layers[rank][slots[i]] = v;
++        });
++      }
++    }
++  }
++}
++
++function runLayout(g, time, input) {
+   time('    makeSpaceForEdgeLabels', () => makeSpaceForEdgeLabels(g));
+   time('    removeSelfEdges', () => removeSelfEdges(g));
+   time('    acyclic', () => acyclic.run(g));
+@@ -37,7 +126,7 @@ function runLayout(g, time) {
+   time('    normalize.run', () => normalize.run(g));
+   time('    parentDummyChains', () => parentDummyChains(g));
+   time('    addBorderSegments', () => addBorderSegments(g));
+-  time('    order', () => order(g));
++  time('    order', () => orderFlowchart(g, input));
+   time('    insertSelfEdges', () => insertSelfEdges(g));
+   time('    adjustCoordinateSystem', () => coordinateSystem.adjust(g));
+   time('    position', () => position(g));

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   AlertTriangle,
   ArrowDownUp,
+  ChevronDown,
   FileCode2,
   FileArchive,
   FileDown,
@@ -23,19 +24,19 @@ import {
   mermaidThemePresets,
   themeGroupLabels,
 } from '../data/themePresets'
+import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 import type {
-  DiagramDimensions,
   ExportBackground,
   MermaidTheme,
   PngPadding,
   PngScale,
 } from '../types/diagram'
+import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
-  getFlowchartEdgeFromDomId,
-  getNextFlowchartNodeId,
+  indexFlowchartNodes,
+  flowchartLabelRanges,
   getFlowchartNodeIdFromDomId,
-  getFlowchartNodeLabel,
   isEditableFlowchartNodeId,
   isFlowchartSource,
   type FlowchartEdge,
@@ -44,7 +45,8 @@ import {
 import {
   getMindmapNodeIdFromDomId,
   getMindmapNodeIndexFromDomId,
-  getMindmapNodeLabel,
+  canMoveMindmapNode,
+  mindmapSibling,
   getMindmapNodeStructure,
   getMindmapFoldedCounts,
   readMindmapNodeAnnotation,
@@ -63,7 +65,7 @@ import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import MindmapOutline from './MindmapOutline.vue'
 import NodeAnnotationDialog from './NodeAnnotationDialog.vue'
 import EdgeLabelDialog from './EdgeLabelDialog.vue'
-const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
+import DiagramMenuItem from './DiagramMenuItem.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 import { isComposingKey, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeAppearance } from '../utils/nodeAppearance'
@@ -79,7 +81,9 @@ interface PreviewDragState {
   startScrollTop: number
 }
 
-interface EdgeDragState {
+type DragMode = 'edge' | 'sort'
+interface NodeDragState {
+  mode: DragMode
   pointerId: number
   sourceNodeId: string
   sourceNode: SVGGElement
@@ -88,18 +92,6 @@ interface EdgeDragState {
   clientX: number
   clientY: number
   active: boolean
-  targetNodeId: string | null
-  targetNode: SVGGElement | null
-}
-
-interface SortDragState {
-  pointerId: number
-  sourceNodeId: string
-  sourceNode: SVGGElement
-  startClientX: number
-  startClientY: number
-  active: boolean
-  targetNodeId: string | null
   targetNode: SVGGElement | null
 }
 
@@ -120,14 +112,14 @@ interface MindmapMoveState {
 }
 
 interface DiagramContextMenu {
-  x: number
-  y: number
+  invoker: HTMLElement | SVGElement | null
   nodeId: string | null
   edge: FlowchartEdge | null
   nodeIds: string[]
 }
 
 interface InlineNodeEditorState {
+  onRight: boolean
   nodeId: string
   label: string
   left: number
@@ -147,44 +139,32 @@ const nodeShapeOptions: Array<{ value: FlowchartNodeShape; label: string }> = [
 const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'diamond')
 
 const props = defineProps<{
-  svgMarkup: string
+  preview: RenderedMermaidDiagram | null
   activeDiagramCode: string
+  activeDiagramIndex: number
+  editNodeLabel: (nodeId: string, label: string) => boolean
+  insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling') => string | null
   errorMessage: string
   isRendering: boolean
   isExporting: boolean
-  exportingType: 'png' | 'svg' | 'zip' | ''
-  dimensions: DiagramDimensions | null
-  theme: MermaidTheme
-  layout: DiagramLayout
-  nodeSizing: NodeSizing
-  background: ExportBackground
+  exportingType: 'svg' | 'zip' | ''
   backgroundColor: string
-  pngScale: PngScale
-  pngPadding: PngPadding
   diagramCount: number
   batchProgressLabel: string
 }>()
 
+const theme = defineModel<MermaidTheme>('theme', { required: true })
+const layout = defineModel<DiagramLayout>('layout', { required: true })
+const nodeSizing = defineModel<NodeSizing>('nodeSizing', { required: true })
+const background = defineModel<ExportBackground>('background', { required: true })
+const pngScale = defineModel<PngScale>('pngScale', { required: true })
+const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
+
 const emit = defineEmits<{
-  'update:theme': [value: MermaidTheme]
-  'update:nodeSizing': [value: NodeSizing]
-  'update:layout': [value: DiagramLayout]
-  'update:background': [value: ExportBackground]
-  'update:pngScale': [value: PngScale]
-  'update:pngPadding': [value: PngPadding]
   exportSvg: []
-  exportPng: []
   exportZip: []
-  editNodeLabel: [nodeId: string, label: string]
   styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
-  insertNode: [
-    shape: FlowchartNodeShape,
-    label: string,
-    afterNodeId: string | null,
-    relation: 'child' | 'sibling',
-  ]
-  deleteNode: [nodeId: string]
   deleteNodes: [nodeIds: string[]]
   editEdgeLabel: [edge: FlowchartEdge, label: string]
   deleteEdge: [fromNodeId: string, toNodeId: string, occurrence: number]
@@ -196,6 +176,7 @@ const emit = defineEmits<{
   moveNode: [nodeId: string, newParentNodeId: string]
 }>()
 
+const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
 const previewPanel = ref<HTMLElement | null>(null)
 const previewStage = ref<HTMLElement | null>(null)
 const diagramElement = ref<HTMLElement | null>(null)
@@ -211,22 +192,34 @@ const editingNode = ref<NodeEditorState | null>(null)
 const inlineNodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const inlineEditingNode = ref<InlineNodeEditorState | null>(null)
 const deleteConfirmation = ref<{
-  nodeId: string
   label: string
   suffix: string
-  nodeIds?: string[]
+  nodeIds: string[]
 } | null>(null)
 const movingNode = ref<MindmapMoveState | null>(null)
 const contextMenuElement = ref<HTMLElement | null>(null)
-const contextMenu = ref<DiagramContextMenu | null>(null)
-const selectedNodeIds = ref<Set<string>>(new Set())
-const edgeDrag = ref<EdgeDragState | null>(null)
-const sortDrag = ref<SortDragState | null>(null)
-const connectionMode = ref(false)
-const sortMode = ref(false)
-const nodeEditorPending = ref(false)
-const inlineNodeEditorPending = ref(false)
-const previewZoom = ref<PreviewZoom>(1)
+const contextMenu = shallowRef<DiagramContextMenu | null>(null)
+const menuPopover = Object.hasOwn(HTMLElement.prototype, 'popover')
+const nativeFocusGroup = 'focusGroup' in HTMLElement.prototype
+// Let the browser treat the toolbar button as part of the popover's light-dismiss region.
+const menuCommand = !menuPopover ? {} : 'commandForElement' in HTMLButtonElement.prototype
+  ? { commandfor: 'diagram-menu', command: 'toggle-popover' } : { popovertarget: 'diagram-menu' }
+const selectedMenuOpen = computed(() => contextMenu.value?.invoker instanceof HTMLButtonElement)
+const menuTitle = computed(() => {
+  const menu = contextMenu.value
+  if (!menu) return ''
+  if (menu.edge) return '连线操作'
+  if (menu.nodeIds.length > 1) return '批量节点操作'
+  if (menu.nodeId) return isMindmapDiagram.value ? '脑图节点操作' : '节点操作'
+  return isMindmapDiagram.value ? '脑图操作' : '画布操作'
+})
+const selectedNodeIds = shallowReactive(new Set<string>())
+const nodeAction = computed(() => isFlowchart.value && !selectedNodeIds.size ? '插入节点' : '节点操作')
+const nodeDrag = ref<NodeDragState | null>(null)
+const dragMode = ref<DragMode | null>(null)
+const connectionMode = computed(() => dragMode.value === 'edge')
+const sortMode = computed(() => dragMode.value === 'sort')
+const previewZoom = ref<PreviewZoom>('fit')
 const isDraggingPreview = ref(false)
 const nativeFullscreenActive = ref(false)
 const fallbackFullscreenActive = ref(false)
@@ -240,23 +233,16 @@ const canDeleteSelectedNodes = computed(() => {
   const ids = contextMenu.value?.nodeIds ?? []
   return ids.length > 1 && !(isMindmapDiagram.value && ids.includes('node_0'))
 })
-let previousBodyOverflow = ''
 let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
 let zoomAnchorRevision = 0
-let contextMenuInvoker: HTMLElement | SVGElement | null = null
-let contextMenuRevision = 0
 let previewScrollPosition = { left: 0, top: 0 }
-let edgeDropTarget: SVGGElement | null = null
-let sortDropTarget: SVGGElement | null = null
 let suppressNextSortClick = false
 let preparedDiagramCode = ''
-let historyNodeAnchor: HistoryNodeAnchor | null = null
-let historyFocusRequested = false
-let pendingNodeFocusId: string | null = null
-let pendingNodeFocusFallbackId: string | null = null
-let pendingInlineEditNodeId: string | null = null
-let inlineEditorBlurTimer: number | undefined
+let historyNodeAnchor: HistoryNodeAnchor | null | undefined
+// On creation the parent is a fallback if rendering changes the requested
+// ID. A standalone insertion has no parent and still needs to be revealed.
+let pendingNode: { id: string; insertion?: { parent: string | null; edit?: boolean } } | undefined
 const themeGroups = (Object.keys(themeGroupLabels) as Array<keyof typeof themeGroupLabels>).map(
   (group) => ({
     id: group,
@@ -268,21 +254,26 @@ const themeGroups = (Object.keys(themeGroupLabels) as Array<keyof typeof themeGr
 const appearancePanelOpen = ref(false)
 const outlineOpen = ref(false)
 const nodeSearch = ref('')
-const searchableNodes = ref<Array<{ id: string; label: string }>>([])
+interface EditableNode { id: string; label: string; element: SVGGElement }
+const editableNodes = shallowRef(new Map<string, EditableNode>())
+const searchableNodes = computed(() => Array.from(editableNodes.value.values()))
 const searchIndex = ref(-1)
 const searchMatches = computed(() => {
   const query = nodeSearch.value.trim().toLocaleLowerCase()
   return query ? searchableNodes.value.filter(node => node.label.toLocaleLowerCase().includes(query)) : []
 })
-watch([nodeSearch, searchableNodes], () => { searchIndex.value = -1 })
+watch([nodeSearch, editableNodes], () => { searchIndex.value = -1 })
 function prepareHistoryNavigation() {
-  const nodeId = [...selectedNodeIds.value][0] ?? getEditableNode(document.activeElement)?.dataset.id
-  const node = searchableNodes.value.find(item => item.id === nodeId)
-  historyNodeAnchor = node ? { ...node, mindmap: isMindmapDiagram.value } : null
-  historyFocusRequested = true
+  const nodeId = selectedNodeIds.values().next().value ?? getEditableNode(document.activeElement)?.dataset.id
+  const node = nodeId && editableNodes.value.get(nodeId)
+  historyNodeAnchor = node ? { id: node.id, label: node.label, mindmap: isMindmapDiagram.value } : null
   rememberPreviewPosition()
 }
-defineExpose({ prepareHistoryNavigation })
+function cancelPendingFocus() {
+  historyNodeAnchor = undefined
+  pendingNode = undefined
+}
+defineExpose({ prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel })
 
 function handleSearchKeydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return
@@ -291,10 +282,10 @@ function handleSearchKeydown(event: KeyboardEvent) {
 }
 function handleNodeDialogShortcut(event: KeyboardEvent) {
   if (isComposingKey(event)) return
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void saveNodeLabel() }
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); saveNodeLabel() }
 }
 
-function locateOutlineNode(id: string) {
+function locateNode(id: string) {
   if (!isDiagramInteractionCurrent()) return
   const node = findEditableNodeById(id)
   if (!node) return
@@ -311,80 +302,55 @@ function locateSearchResult(direction: number) {
   searchIndex.value = searchIndex.value < 0
     ? direction > 0 ? 0 : searchMatches.value.length - 1
     : (searchIndex.value + direction + searchMatches.value.length) % searchMatches.value.length
-  const result = searchMatches.value[searchIndex.value]
-  const node = findEditableNodeById(result.id)
-  if (!node) return
-  setNodeSelection(result.id)
-  node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
-  rememberPreviewPosition()
+  locateNode(searchMatches.value[searchIndex.value].id)
 }
 
-const currentThemePreset = computed(() => getThemePreset(props.theme))
+const currentThemePreset = computed(() => getThemePreset(theme.value))
 const showDarkBackgroundWarning = computed(
-  () => isDarkMermaidTheme(props.theme) && props.background !== 'theme',
+  () => isDarkMermaidTheme(theme.value) && background.value !== 'theme',
 )
 const isMindmapDiagram = computed(() => isMindmapSource(props.activeDiagramCode))
-const displayedLayout = computed(() => {
-  if (isMindmapDiagram.value) return props.layout === 'tree' || props.layout === 'radial' ? props.layout : 'source'
-  return props.layout === 'horizontal' || props.layout === 'vertical' ? props.layout : 'source'
+const isFlowchart = computed(() => isFlowchartSource(props.activeDiagramCode))
+const supportsNodes = computed(() => isFlowchart.value || isMindmapDiagram.value)
+const layoutChoices = computed(() => isMindmapDiagram.value
+  ? { source: '跟随代码', radial: '放射状', tree: '树状' }
+  : { source: '跟随代码', horizontal: '横版', vertical: '竖版' })
+const displayedLayout = computed({
+  get: () => layout.value in layoutChoices.value ? layout.value : 'source',
+  set: (next: DiagramLayout) => { layout.value = next },
 })
 const mindmapNodeOptions = computed(() => {
   if (!isMindmapDiagram.value) return []
   return getMindmapNodeStructure(props.activeDiagramCode)
 })
+const contextIndex = computed(() => getMindmapNodeIndexFromDomId(contextMenu.value?.nodeId ?? '') ?? -1)
 const moveTargetOptions = computed(() => {
-  const moving = movingNode.value
-  if (!moving) return []
-  const structure = mindmapNodeOptions.value
-  const target = structure[moving.nodeIndex]
-  if (!target) return []
-  return structure.filter(
-    (candidate) =>
-      candidate.index !== moving.nodeIndex &&
-      candidate.index !== target.parentIndex &&
-      !(candidate.index > moving.nodeIndex && candidate.index < moving.nodeIndex + target.subtreeSize),
-  )
+  const nodes = mindmapNodeOptions.value
+  const target = nodes[movingNode.value?.nodeIndex ?? contextIndex.value]
+  return target ? nodes.filter(candidate => canMoveMindmapNode(target, candidate.index)) : []
 })
-const canMoveContextMindmapNode = computed(() => {
-  const nodeId = contextMenu.value?.nodeId
-  const nodeIndex = nodeId ? getMindmapNodeIndexFromDomId(nodeId) : null
-  if (!isMindmapDiagram.value || nodeIndex === null || nodeIndex === 0) return false
-  const selected = mindmapNodeOptions.value[nodeIndex]
-  if (!selected) return false
-  return mindmapNodeOptions.value.some(
-    (candidate) =>
-      candidate.index !== nodeIndex &&
-      candidate.index !== selected.parentIndex &&
-      !(candidate.index > nodeIndex && candidate.index < nodeIndex + selected.subtreeSize),
-  )
-})
+const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length > 0)
 
-const canExport = computed(
-  () => Boolean(props.svgMarkup) && !props.errorMessage && !props.isRendering && !props.isExporting,
-)
+const svgMarkup = computed(() => props.preview?.svg ?? '')
+const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
+const canExport = computed(() => previewReady.value && !props.isExporting)
 const canExportAll = computed(() => props.diagramCount > 1 && !props.isExporting)
-const canUseConnectionMode = computed(
-  () => Boolean(props.svgMarkup) && !props.isRendering && !props.errorMessage && isFlowchartSource(props.activeDiagramCode),
-)
-const canUseSortMode = computed(
-  () => Boolean(props.svgMarkup) && !props.isRendering && !props.errorMessage && (isMindmapDiagram.value || isFlowchartSource(props.activeDiagramCode)),
-)
 
 const baseSizeLabel = computed(() => {
-  if (!props.dimensions) return '等待预览'
-  return `${Math.ceil(props.dimensions.width)} × ${Math.ceil(props.dimensions.height)}`
+  if (!props.preview) return '等待预览'
+  return `${Math.ceil(props.preview.dimensions.width)} × ${Math.ceil(props.preview.dimensions.height)}`
 })
 
 const pngSizeError = computed(() => {
-  if (!props.dimensions) return ''
-  try { calculateCanvasSize(props.dimensions, props.pngScale, props.pngPadding); return '' }
+  if (!props.preview) return ''
+  try { calculateCanvasSize(props.preview.dimensions, pngScale.value, pngPadding.value); return '' }
   catch (error) { return error instanceof Error ? error.message : '导出尺寸超出限制。' }
 })
 
 const outputSizeLabel = computed(() => {
-  if (!props.dimensions) return ''
-  const width = Math.ceil((props.dimensions.width + props.pngPadding * 2) * props.pngScale)
-  const height = Math.ceil((props.dimensions.height + props.pngPadding * 2) * props.pngScale)
+  if (!props.preview) return ''
+  const width = Math.ceil((props.preview.dimensions.width + pngPadding.value * 2) * pngScale.value)
+  const height = Math.ceil((props.preview.dimensions.height + pngPadding.value * 2) * pngScale.value)
   return `${width} × ${height} px`
 })
 
@@ -398,18 +364,35 @@ const previewZoomPercent = computed(() =>
   typeof previewZoom.value === 'number' ? Math.round(previewZoom.value * 100) : 0,
 )
 
+// With a percentage SVG height, every Mermaid text measurement can
+// relayout the entire previous diagram in Chrome. Resolve it once per resize.
+watch(diagramElement, (element, _, cleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => {
+    element.style.setProperty('--fit-height', entry.contentRect.height + 'px')
+    // Tab can open the editor before the new SVG receives its fitted height.
+    syncInlineNodeEditorPosition()
+  })
+  observer.observe(element)
+  cleanup(() => observer.disconnect())
+})
+
 const diagramStyle = computed(() => {
-  if (!props.dimensions || previewZoom.value === 'fit') return undefined
+  if (!props.preview) return
+  if (previewZoom.value === 'fit') return {
+    maxWidth: `${props.preview.dimensions.width}px`,
+    maxHeight: `${props.preview.dimensions.height}px`,
+  }
 
   return {
-    width: `${Math.max(1, props.dimensions.width * previewZoom.value)}px`,
-    height: `${Math.max(1, props.dimensions.height * previewZoom.value)}px`,
+    width: `${Math.max(1, props.preview.dimensions.width * previewZoom.value)}px`,
+    height: `${Math.max(1, props.preview.dimensions.height * previewZoom.value)}px`,
   }
 })
 
 const edgeDragLine = computed(() => {
-  const drag = edgeDrag.value
-  if (!drag?.active) return null
+  const drag = nodeDrag.value
+  if (!drag?.active || drag.mode !== 'edge') return null
 
   const sourceRect = drag.sourceNode.getBoundingClientRect()
   const targetRect = drag.targetNode?.getBoundingClientRect()
@@ -431,26 +414,6 @@ const inlineNodeEditorStyle = computed(() => {
     height: `${editor.height}px`,
   }
 })
-
-function updateTheme(event: Event) {
-  emit('update:theme', (event.target as HTMLSelectElement).value as MermaidTheme)
-}
-
-function updateLayout(event: Event) {
-  emit('update:layout', (event.target as HTMLSelectElement).value as DiagramLayout)
-}
-
-function updateBackground(event: Event) {
-  emit('update:background', (event.target as HTMLSelectElement).value as ExportBackground)
-}
-
-function updatePngScale(event: Event) {
-  emit('update:pngScale', Number((event.target as HTMLSelectElement).value) as PngScale)
-}
-
-function updatePngPadding(event: Event) {
-  emit('update:pngPadding', Number((event.target as HTMLSelectElement).value) as PngPadding)
-}
 
 function updatePreviewZoom(event: Event) {
   const value = (event.target as HTMLSelectElement).value
@@ -489,25 +452,30 @@ function restorePreviewPosition() {
   stage.scrollTop = previewScrollPosition.top
 }
 
-function findEditableNodeById(nodeId: string): SVGGElement | null {
-  const nodes = diagramElement.value?.querySelectorAll<SVGGElement>(
-    'g.node.is-node-editable[data-id], g.rough-node.is-node-editable[data-id]',
-  ) ?? []
-  return Array.from(nodes).find((node) => node.dataset.id === nodeId) ?? null
+function findEditableNodeById(id: string) {
+  return editableNodes.value.get(id)?.element
 }
 
 function getInlineNodeEditorPosition(nodeId: string) {
   const node = findEditableNodeById(nodeId)
   const stage = previewStage.value
-  if (!node || !stage) return null
+  const paper = diagramElement.value?.parentElement
+  if (!node || !stage || !paper) return null
 
-  const nodeRect = node.getBoundingClientRect()
-  const stageRect = stage.getBoundingClientRect()
+  const rect = node.getBoundingClientRect()
+  const bounds = paper.getBoundingClientRect()
+  const width = Math.min(stage.clientWidth - 8, Math.max(80, rect.width))
+  const height = Math.min(stage.clientHeight - 8, Math.max(32, rect.height))
+  const x = rect.left + rect.width / 2
+  const y = rect.top + rect.height / 2
+  // The minimum editing size can exceed a tiny fitted node. Keep the field
+  // inside the drawing, without pinning it to the screen while panning.
   return {
-    left: nodeRect.left - stageRect.left + stage.scrollLeft,
-    top: nodeRect.top - stageRect.top + stage.scrollTop,
-    width: Math.max(80, nodeRect.width),
-    height: Math.max(32, nodeRect.height),
+    onRight: x >= innerWidth / 2,
+    left: Math.max(4, Math.min(x - bounds.left - width / 2, bounds.width - width - 4)),
+    top: Math.max(4, Math.min(y - bounds.top - height / 2, bounds.height - height - 4)),
+    width,
+    height,
   }
 }
 
@@ -519,37 +487,23 @@ function syncInlineNodeEditorPosition() {
   inlineEditingNode.value = { ...editor, ...position }
 }
 
-function restorePendingNodeFocus() {
-  const nodeId = pendingNodeFocusId
-  if (!nodeId || inlineEditingNode.value) return
-  const fallbackNodeId = pendingNodeFocusFallbackId
-  const node =
-    findEditableNodeById(nodeId) ??
-    (fallbackNodeId && fallbackNodeId !== nodeId
-      ? findEditableNodeById(fallbackNodeId)
-      : null)
-  pendingNodeFocusId = null
-  pendingNodeFocusFallbackId = null
-  if (node) {
-    node.focus({ preventScroll: true })
-    return
-  }
-  previewStage.value?.focus({ preventScroll: true })
-}
-
 function schedulePendingNodeFocusRestore() {
-  const nodeId = pendingNodeFocusId
-  if (!nodeId) return
-  void nextTick().then(() => {
-    window.requestAnimationFrame(() => {
-      if (pendingNodeFocusId === nodeId) restorePendingNodeFocus()
-    })
-  })
+  const request = pendingNode
+  if (!request) return
+  void nextTick(() => window.requestAnimationFrame(() => {
+    if (request !== pendingNode || inlineEditingNode.value || !isDiagramInteractionCurrent()) return
+    pendingNode = undefined
+    const fallback = request.insertion?.parent
+    const node = findEditableNodeById(request.id) ?? (fallback && findEditableNodeById(fallback))
+    if (!node) return previewStage.value?.focus({ preventScroll: true })
+    if (!selectedNodeIds.size) setNodeSelection(node.dataset.id!)
+    node.focus({ preventScroll: true })
+    if (request.insertion) node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }))
 }
 
-function setPendingNodeFocus(nodeId: string, fallbackNodeId: string | null = null) {
-  pendingNodeFocusId = nodeId
-  pendingNodeFocusFallbackId = fallbackNodeId
+function setPendingNodeFocus(id: string) {
+  pendingNode = { id }
 }
 
 function handlePreviewScroll() {
@@ -560,7 +514,7 @@ function handlePreviewScroll() {
 
 function getPaintedDiagramRect() {
   const element = diagramElement.value
-  const dimensions = props.dimensions
+  const dimensions = props.preview?.dimensions
   if (!element || !dimensions || dimensions.width <= 0 || dimensions.height <= 0) return null
 
   const box = element.getBoundingClientRect()
@@ -600,7 +554,7 @@ async function setPreviewZoomAt(nextZoom: number, clientX: number, clientY: numb
 }
 
 function handlePreviewWheel(event: WheelEvent) {
-  if (!event.ctrlKey || !props.svgMarkup || !props.dimensions) return
+  if (!event.ctrlKey || !props.preview) return
 
   const paintedRect = getPaintedDiagramRect()
   const stage = previewStage.value
@@ -610,7 +564,7 @@ function handlePreviewWheel(event: WheelEvent) {
   const currentZoom =
     typeof previewZoom.value === 'number'
       ? previewZoom.value
-      : paintedRect.width / props.dimensions.width
+      : paintedRect.width / props.preview.dimensions.width
   const nextZoom = getNextPreviewZoom(
     currentZoom,
     event.deltaY,
@@ -628,9 +582,9 @@ function handlePreviewPointerDown(event: PointerEvent) {
   const node = getEditableNode(target)
   const isInteractiveTarget = target instanceof Element && target.closest('a, button, input, select, textarea')
   if (
-    connectionMode.value &&
+    dragMode.value &&
     stage &&
-    props.svgMarkup &&
+    props.preview &&
     isDiagramInteractionCurrent() &&
     event.pointerType === 'mouse' &&
     event.button === 0 &&
@@ -638,22 +592,7 @@ function handlePreviewPointerDown(event: PointerEvent) {
     node &&
     !isInteractiveTarget
   ) {
-    startEdgeDrag(event, node)
-    return
-  }
-
-  if (
-    sortMode.value &&
-    stage &&
-    props.svgMarkup &&
-    isDiagramInteractionCurrent() &&
-    event.pointerType === 'mouse' &&
-    event.button === 0 &&
-    event.isPrimary &&
-    node &&
-    !isInteractiveTarget
-  ) {
-    startSortDrag(event, node)
+    startNodeDrag(event, node, dragMode.value)
     return
   }
 
@@ -675,13 +614,14 @@ function handlePreviewPointerDown(event: PointerEvent) {
 
   if (
     !stage ||
-    !props.svgMarkup ||
+    !props.preview ||
     event.pointerType !== 'mouse' ||
     event.button !== 0 ||
     !event.isPrimary ||
     !(target instanceof Element) ||
     !target.closest('.diagram-viewport') ||
     target.closest('g.node, g.rough-node') ||
+    getEditableEdge(target) ||
     target.closest('a, button, input, select, textarea') ||
     (stage.scrollWidth <= stage.clientWidth && stage.scrollHeight <= stage.clientHeight)
   ) {
@@ -701,7 +641,7 @@ function handlePreviewPointerDown(event: PointerEvent) {
 }
 
 function handlePreviewClick(event: MouseEvent) {
-  if (connectionMode.value || !(event.target instanceof Element)) return
+  if (connectionMode.value || !isDiagramInteractionCurrent() || !(event.target instanceof Element)) return
   if (suppressNextSortClick) {
     suppressNextSortClick = false
     event.preventDefault()
@@ -726,89 +666,63 @@ function handlePreviewClick(event: MouseEvent) {
   node.focus({ preventScroll: true })
 }
 
-function toggleConnectionMode() {
-  if (!canUseConnectionMode.value) return
-  connectionMode.value = !connectionMode.value
-  if (connectionMode.value) {
-    sortMode.value = false
-    cancelSortDrag()
-  } else {
-    cancelEdgeDrag()
-  }
-}
-
-function toggleSortMode() {
-  if (!canUseSortMode.value) return
-  sortMode.value = !sortMode.value
-  if (sortMode.value) {
-    connectionMode.value = false
-    cancelEdgeDrag()
-  } else {
-    cancelSortDrag()
-  }
+function toggleMode(mode: DragMode) {
+  if (!previewReady.value || (mode === 'edge' ? !isFlowchart.value : !supportsNodes.value)) return
+  cancelNodeDrag()
+  dragMode.value = dragMode.value === mode ? null : mode
 }
 
 function getEditableNode(target: EventTarget | null): SVGGElement | null {
   if (!(target instanceof Element)) return null
-  const node = target.closest<SVGGElement>(
-    'g.node.is-node-editable[data-id], g.rough-node.is-node-editable[data-id]',
-  )
-  return node && diagramElement.value?.contains(node) ? node : null
+  const node = target.closest<SVGGElement>('g.is-node-editable[data-id]')
+  return node?.dataset.id && findEditableNodeById(node.dataset.id) === node ? node : null
 }
 
-function syncSelectedNodeClasses() {
-  const nodes = diagramElement.value?.querySelectorAll<SVGGElement>(
-    'g.node.is-node-editable[data-id], g.rough-node.is-node-editable[data-id]',
-  ) ?? []
-
-  for (const node of nodes) {
-    const selected = selectedNodeIds.value.has(node.dataset.id ?? '')
-    node.classList.toggle('is-node-selected', selected)
-    node.setAttribute('aria-selected', String(selected))
-    node.setAttribute('aria-pressed', String(selected))
-  }
+function markSelected(node: SVGGElement, selected: boolean) {
+  node.classList.toggle('is-node-selected', selected)
+  node.setAttribute('aria-pressed', String(selected))
 }
 
 function clearNodeSelection() {
-  selectedNodeIds.value = new Set()
-  syncSelectedNodeClasses()
-}
-
-function setNodeSelection(nodeId: string) {
-  selectedNodeIds.value = new Set([nodeId])
-  syncSelectedNodeClasses()
-}
-
-function toggleNodeSelection(nodeId: string) {
-  const next = new Set(selectedNodeIds.value)
-  if (next.has(nodeId)) next.delete(nodeId)
-  else next.add(nodeId)
-  selectedNodeIds.value = next
-  syncSelectedNodeClasses()
-}
-
-function selectNodeForContextMenu(nodeId: string | null, toggle = false) {
-  if (!nodeId) {
-    clearNodeSelection()
-    return
+  for (const id of selectedNodeIds) {
+    const node = findEditableNodeById(id)
+    if (node) markSelected(node, false)
   }
-  if (toggle) toggleNodeSelection(nodeId)
-  else if (!selectedNodeIds.value.has(nodeId)) setNodeSelection(nodeId)
-  syncSelectedNodeClasses()
+  selectedNodeIds.clear()
 }
 
-function getMindmapLabel(source: string, nodeId: string): string | null {
+function setNodeSelection(id: string) {
+  if (selectedNodeIds.size === 1 && selectedNodeIds.has(id)) return
+  clearNodeSelection()
+  toggleNodeSelection(id)
+}
+
+function toggleNodeSelection(id: string) {
+  const node = findEditableNodeById(id)
+  if (!node) return
+  const selected = !selectedNodeIds.delete(id)
+  if (selected) selectedNodeIds.add(id)
+  markSelected(node, selected)
+}
+
+function selectNodeForContextMenu(id: string | null) {
+  if (!id) clearNodeSelection()
+  else if (!selectedNodeIds.has(id)) setNodeSelection(id)
+}
+
+function getMindmapLabel(nodeId: string): string | null {
   const nodeIndex = getMindmapNodeIndexFromDomId(nodeId)
-  return nodeIndex === null ? null : getMindmapNodeLabel(source, nodeIndex)
+  return nodeIndex === null ? null : mindmapNodeOptions.value[nodeIndex]?.label ?? null
 }
 
-function startEdgeDrag(event: PointerEvent, sourceNode: SVGGElement) {
+function startNodeDrag(event: PointerEvent, sourceNode: SVGGElement, mode: DragMode) {
   const stage = previewStage.value
   const sourceNodeId = sourceNode.dataset.id
   if (!stage || !sourceNodeId) return
 
-  cancelEdgeDrag()
-  edgeDrag.value = {
+  cancelNodeDrag()
+  nodeDrag.value = {
+    mode,
     pointerId: event.pointerId,
     sourceNodeId,
     sourceNode,
@@ -817,150 +731,64 @@ function startEdgeDrag(event: PointerEvent, sourceNode: SVGGElement) {
     clientX: event.clientX,
     clientY: event.clientY,
     active: false,
-    targetNodeId: null,
     targetNode: null,
   }
   stage.setPointerCapture(event.pointerId)
-  stage.focus({ preventScroll: true })
+  const focusTarget = mode === 'edge' ? stage : sourceNode
+  focusTarget.focus({ preventScroll: true })
 }
 
-function updateEdgeDrag(event: PointerEvent): boolean {
-  const drag = edgeDrag.value
-  const stage = previewStage.value
-  if (!drag || !stage || event.pointerId !== drag.pointerId) return false
-
+function updateNodeDrag(event: PointerEvent): boolean {
+  const drag = nodeDrag.value
+  if (!drag || event.pointerId !== drag.pointerId) return false
+  if (!drag.active && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) < 5) return true
+  drag.active = true
   drag.clientX = event.clientX
   drag.clientY = event.clientY
-  const distance = Math.hypot(
-    event.clientX - drag.startClientX,
-    event.clientY - drag.startClientY,
-  )
-  if (!drag.active && distance < 5) return true
-
-  if (!drag.active) {
-    drag.active = true
-  }
-
-  const hovered = document.elementFromPoint(event.clientX, event.clientY)
-  const hoveredNode = getEditableNode(hovered)
-  const targetNode = hoveredNode?.dataset.id === drag.sourceNodeId ? null : hoveredNode
-  updateEdgeDropTarget(targetNode)
-  drag.targetNode = targetNode
-  drag.targetNodeId = targetNode?.dataset.id ?? null
-  event.preventDefault()
-  return true
-}
-
-function updateEdgeDropTarget(nextTarget: SVGGElement | null) {
-  if (edgeDropTarget === nextTarget) return
-  edgeDropTarget?.classList.remove('is-edge-drop-target')
-  edgeDropTarget = nextTarget
-  edgeDropTarget?.classList.add('is-edge-drop-target')
-}
-
-function cancelEdgeDrag(event?: PointerEvent) {
-  const drag = edgeDrag.value
-  if (!drag || (event && event.pointerId !== drag.pointerId)) return
-  const stage = previewStage.value
-  updateEdgeDropTarget(null)
-  edgeDrag.value = null
-  if (stage?.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId)
-}
-
-function finishEdgeDrag(event: PointerEvent) {
-  const drag = edgeDrag.value
-  if (!drag || event.pointerId !== drag.pointerId) return
-  const shouldConnect = Boolean(drag.active && drag.targetNodeId)
-  const fromNodeId = drag.sourceNodeId
-  const toNodeId = drag.targetNodeId
-  if (shouldConnect && toNodeId) emit('connectNodes', fromNodeId, toNodeId)
-  if (drag.active) event.preventDefault()
-  cancelEdgeDrag(event)
-}
-
-function startSortDrag(event: PointerEvent, sourceNode: SVGGElement) {
-  const stage = previewStage.value
-  const sourceNodeId = sourceNode.dataset.id
-  if (!stage || !sourceNodeId) return
-
-  cancelSortDrag()
-  sortDrag.value = {
-    pointerId: event.pointerId,
-    sourceNodeId,
-    sourceNode,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    active: false,
-    targetNodeId: null,
-    targetNode: null,
-  }
-  stage.setPointerCapture(event.pointerId)
-  sourceNode.focus({ preventScroll: true })
-}
-
-function updateSortDrag(event: PointerEvent): boolean {
-  const drag = sortDrag.value
-  const stage = previewStage.value
-  if (!drag || !stage || event.pointerId !== drag.pointerId) return false
-
-  const distance = Math.hypot(
-    event.clientX - drag.startClientX,
-    event.clientY - drag.startClientY,
-  )
-  if (!drag.active && distance < 5) return true
-
-  if (!drag.active) drag.active = true
-
-  const hovered = document.elementFromPoint(event.clientX, event.clientY)
-  const hoveredNode = getEditableNode(hovered)
+  const hoveredNode = getEditableNode(document.elementFromPoint(event.clientX, event.clientY))
   let targetNode = hoveredNode?.dataset.id === drag.sourceNodeId ? null : hoveredNode
-  if (isMindmapDiagram.value && targetNode) {
+  if (drag.mode === 'sort' && isMindmapDiagram.value && targetNode) {
     const sourceIndex = getMindmapNodeIndexFromDomId(drag.sourceNodeId)
     const targetIndex = getMindmapNodeIndexFromDomId(targetNode.dataset.id ?? '')
     const structure = mindmapNodeOptions.value
     if (sourceIndex === null || targetIndex === null || sourceIndex === 0 || targetIndex === 0 ||
         structure[sourceIndex]?.parentIndex !== structure[targetIndex]?.parentIndex) targetNode = null
   }
-  updateSortDropTarget(targetNode)
-  drag.targetNode = targetNode
-  drag.targetNodeId = targetNode?.dataset.id ?? null
+  if (drag.targetNode !== targetNode) {
+    const highlight = 'is-' + drag.mode + '-drop-target'
+    drag.targetNode?.classList.remove(highlight)
+    targetNode?.classList.add(highlight)
+    drag.targetNode = targetNode
+  }
   event.preventDefault()
   return true
 }
 
-function updateSortDropTarget(nextTarget: SVGGElement | null) {
-  if (sortDropTarget === nextTarget) return
-  sortDropTarget?.classList.remove('is-sort-drop-target')
-  sortDropTarget = nextTarget
-  sortDropTarget?.classList.add('is-sort-drop-target')
-}
-
-function cancelSortDrag(event?: PointerEvent) {
-  const drag = sortDrag.value
+function cancelNodeDrag(event?: PointerEvent) {
+  const drag = nodeDrag.value
   if (!drag || (event && event.pointerId !== drag.pointerId)) return
+  drag.targetNode?.classList.remove('is-' + drag.mode + '-drop-target')
+  nodeDrag.value = null
   const stage = previewStage.value
-  updateSortDropTarget(null)
-  sortDrag.value = null
   if (stage?.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId)
 }
 
-function finishSortDrag(event: PointerEvent) {
-  const drag = sortDrag.value
-  if (!drag || event.pointerId !== drag.pointerId) return
-  const shouldReorder = Boolean(
-    drag.active && drag.targetNodeId && drag.targetNodeId !== drag.sourceNodeId,
-  )
-  const sourceNodeId = drag.sourceNodeId
-  const targetNodeId = drag.targetNodeId
-  if (drag.active) {
-    event.preventDefault()
-    suppressNextSortClick = true
-    window.setTimeout(() => {
-      suppressNextSortClick = false
-    }, 0)
+function handlePreviewPointerUp(event: PointerEvent) {
+  const drag = nodeDrag.value
+  if (!drag) return stopPreviewDrag(event)
+  if (event.pointerId !== drag.pointerId) return
+  const { sourceNodeId, mode, active } = drag
+  const targetNodeId = drag.targetNode?.dataset.id
+  cancelNodeDrag(event)
+  if (!active) return
+  event.preventDefault()
+  if (mode === 'edge') {
+    if (targetNodeId) emit('connectNodes', sourceNodeId, targetNodeId)
+    return
   }
-  cancelSortDrag(event)
-  if (shouldReorder && targetNodeId) {
+  suppressNextSortClick = true
+  window.setTimeout(() => { suppressNextSortClick = false }, 0)
+  if (targetNodeId) {
     if (isMindmapDiagram.value) {
       const from = getMindmapNodeIndexFromDomId(sourceNodeId)
       const to = getMindmapNodeIndexFromDomId(targetNodeId)
@@ -974,50 +802,23 @@ function finishSortDrag(event: PointerEvent) {
   }
 }
 
-function handlePreviewPointerUp(event: PointerEvent) {
-  if (edgeDrag.value) finishEdgeDrag(event)
-  else if (sortDrag.value) finishSortDrag(event)
-  else stopPreviewDrag(event)
-}
-
 function handlePreviewPointerCancel(event: PointerEvent) {
-  if (edgeDrag.value) cancelEdgeDrag(event)
-  else if (sortDrag.value) cancelSortDrag(event)
+  if (nodeDrag.value) cancelNodeDrag(event)
   else stopPreviewDrag(event)
 }
 
-function handlePreviewLostPointerCapture(event: PointerEvent) {
-  if (edgeDrag.value) cancelEdgeDrag(event)
-  else if (sortDrag.value) cancelSortDrag(event)
-  else stopPreviewDrag(event)
-}
-
-function openNodeEditor(node: SVGGElement) {
-  if (
-    !isDiagramInteractionCurrent() ||
-    connectionMode.value ||
-    sortMode.value ||
-    isDraggingPreview.value
-  ) return
-  const nodeId = node.dataset.id
-  if (!nodeId) return
-  const label = isMindmapDiagram.value
-    ? getMindmapLabel(props.activeDiagramCode, nodeId)
-    : getFlowchartNodeLabel(props.activeDiagramCode, nodeId)
-  if (label === null) return
-
-  openNodeLabelEditor(nodeId, label)
-}
-
-function openNodeLabelEditor(nodeId: string, label: string) {
+function openNodeLabelEditor(nodeId?: string | null) {
+  if (!nodeId || !isDiagramInteractionCurrent() || isDraggingPreview.value) return
+  const node = editableNodes.value.get(nodeId)
+  if (!node) return
   const position = getInlineNodeEditorPosition(nodeId)
   if (!position) return
 
   closeInlineNodeEditor(false)
   setPendingNodeFocus(nodeId)
   closeContextMenu()
-  findEditableNodeById(nodeId)?.classList.add('is-inline-editing')
-  inlineEditingNode.value = { nodeId, label, ...position }
+  node.element.classList.add('is-inline-editing')
+  inlineEditingNode.value = { nodeId, label: node.label, ...position }
   void nextTick().then(() => {
     syncInlineNodeEditorPosition()
     inlineNodeEditorInput.value?.focus()
@@ -1028,25 +829,8 @@ function openNodeLabelEditor(nodeId: string, label: string) {
 function closeInlineNodeEditor(restoreFocus = true) {
   const nodeId = inlineEditingNode.value?.nodeId
   if (nodeId) findEditableNodeById(nodeId)?.classList.remove('is-inline-editing')
-  if (inlineEditorBlurTimer !== undefined) {
-    window.clearTimeout(inlineEditorBlurTimer)
-    inlineEditorBlurTimer = undefined
-  }
   inlineEditingNode.value = null
-  inlineNodeEditorPending.value = false
   if (restoreFocus) schedulePendingNodeFocusRestore()
-}
-
-function handleInlineNodeEditorBlur() {
-  const nodeId = inlineEditingNode.value?.nodeId
-  if (!nodeId) return
-  if (inlineEditorBlurTimer !== undefined) window.clearTimeout(inlineEditorBlurTimer)
-  inlineEditorBlurTimer = window.setTimeout(() => {
-    inlineEditorBlurTimer = undefined
-    if (inlineEditingNode.value?.nodeId !== nodeId) return
-    if (document.activeElement === inlineNodeEditorInput.value) return
-    void saveInlineNodeLabel()
-  }, 0)
 }
 
 function handleInlineNodeEditorKeydown(event: KeyboardEvent) {
@@ -1061,50 +845,32 @@ function handleInlineNodeEditorKeydown(event: KeyboardEvent) {
 
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
-    void saveInlineNodeLabel()
+    saveInlineNodeLabel()
   }
 }
 
-async function saveInlineNodeLabel() {
+// Blur runs before a thumbnail click. Commit against this block synchronously,
+// and leave focus with the control the user just chose.
+function saveInlineNodeLabel(restoreFocus = true) {
   const editor = inlineEditingNode.value
-  if (!editor || inlineNodeEditorPending.value) return
+  if (!editor) return true
   const label = editor.label.trim()
-  if (!label) {
+  if (!label && restoreFocus) return false
+  if (label && label !== editableNodes.value.get(editor.nodeId)?.label &&
+      (!isDiagramInteractionCurrent() || !props.editNodeLabel(editor.nodeId, label))) {
     inlineNodeEditorInput.value?.focus()
-    return
+    return false
   }
-
-  const currentLabel = isMindmapDiagram.value
-    ? getMindmapLabel(props.activeDiagramCode, editor.nodeId)
-    : getFlowchartNodeLabel(props.activeDiagramCode, editor.nodeId)
-  if (currentLabel === label) {
-    closeInlineNodeEditor()
-    return
-  }
-
-  const previousCode = props.activeDiagramCode
-  inlineNodeEditorPending.value = true
-  emit('editNodeLabel', editor.nodeId, label)
-
-  await nextTick()
-  inlineNodeEditorPending.value = false
-  if (props.activeDiagramCode !== previousCode) {
-    closeInlineNodeEditor()
-  } else {
-    inlineNodeEditorInput.value?.focus()
-  }
+  if (!restoreFocus) cancelPendingFocus()
+  closeInlineNodeEditor(restoreFocus)
+  return true
 }
 
 const foldedBranches = computed(() => isMindmapDiagram.value ? getMindmapFoldedCounts(props.activeDiagramCode) : new Map<number, number>())
-const contextFoldedCount = computed(() => {
-  const id = contextMenu.value?.nodeId
-  const index = id ? getMindmapNodeIndexFromDomId(id) : null
-  return index !== null ? foldedBranches.value.get(index) ?? 0 : 0
-})
-const canFoldContextNode = computed(() => {
-  const index = getMindmapNodeIndexFromDomId(contextMenu.value?.nodeId ?? '')
-  return index !== null && (contextFoldedCount.value > 0 || (mindmapNodeOptions.value[index]?.subtreeSize ?? 0) > 1)
-})
+const contextFoldedCount = computed(() => foldedBranches.value.get(contextIndex.value) ?? 0)
+const canFoldContextNode = computed(() =>
+  contextFoldedCount.value > 0 || (mindmapNodeOptions.value[contextIndex.value]?.subtreeSize ?? 0) > 1,
+)
 function toggleContextBranch() {
   const id = contextMenu.value?.nodeId
   if (!id || !canFoldContextNode.value) return
@@ -1114,23 +880,14 @@ function toggleContextBranch() {
   emit('toggleBranch', id)
 }
 
-function canShiftMindmapNode(direction: -1 | 1) {
-  const index = getMindmapNodeIndexFromDomId(contextMenu.value?.nodeId ?? '')
-  if (index === null || index <= 0) return false
-  const structure = mindmapNodeOptions.value
-  if (!structure[index]) return false
-  const siblings = structure.filter(item => item.parentIndex === structure[index].parentIndex)
-  const position = siblings.findIndex(item => item.index === index)
-  return Boolean(siblings[position + direction])
+function contextSibling(direction: -1 | 1) {
+  return mindmapSibling(mindmapNodeOptions.value, contextIndex.value, direction)
 }
 function shiftContextNode(direction: -1 | 1) {
   const nodeId = contextMenu.value?.nodeId
-  if (!nodeId || !canShiftMindmapNode(direction)) return
-  const index = getMindmapNodeIndexFromDomId(nodeId)!
-  const structure = mindmapNodeOptions.value
-  const siblings = structure.filter(item => item.parentIndex === structure[index].parentIndex)
-  const neighbor = siblings[siblings.findIndex(item => item.index === index) + direction]
-  setPendingNodeFocus(`node_${direction === -1 ? neighbor.index : index + neighbor.subtreeSize}`)
+  const neighbor = contextSibling(direction)
+  if (!nodeId || !neighbor) return
+  setPendingNodeFocus(`node_${direction === -1 ? neighbor.index : contextIndex.value + neighbor.subtreeSize}`)
   closeContextMenu()
   clearNodeSelection()
   emit('shiftNode', nodeId, direction)
@@ -1139,7 +896,7 @@ function shiftContextNode(direction: -1 | 1) {
 function openNodeAnnotation() {
   const id = contextMenu.value?.nodeId
   if (!id || !isDiagramInteractionCurrent()) return
-  const label = isMindmapDiagram.value ? getMindmapLabel(props.activeDiagramCode, id) : getFlowchartNodeLabel(props.activeDiagramCode, id)
+  const label = editableNodes.value.get(id)?.label
   const value = isMindmapDiagram.value ? readMindmapNodeAnnotation(props.activeDiagramCode, id) : readFlowchartNodeAnnotation(props.activeDiagramCode, id)
   setPendingNodeFocus(id)
   closeContextMenu()
@@ -1157,10 +914,8 @@ function openNodeAppearance() {
 function openNodeInspector() {
   const nodeId = contextMenu.value?.nodeId
   if (!nodeId) return
-  const label = isMindmapDiagram.value
-    ? getMindmapLabel(props.activeDiagramCode, nodeId)
-    : getFlowchartNodeLabel(props.activeDiagramCode, nodeId)
-  if (label === null) return
+  const label = editableNodes.value.get(nodeId)?.label
+  if (label === undefined) return
   setPendingNodeFocus(nodeId)
   closeContextMenu()
   editingNode.value = { mode: 'view', nodeId, label }
@@ -1170,43 +925,38 @@ function openNodeInspector() {
   })
 }
 
-function openEdgeLabelEditor(edge: FlowchartEdge) {
-  const targets = diagramElement.value?.querySelectorAll<SVGElement>('.is-edge-label-editable, path.is-edge-editable') ?? []
-  const matches = [...targets].filter(el => el.dataset.fromNodeId === edge.fromNodeId && el.dataset.toNodeId === edge.toNodeId && Number(el.dataset.edgeOccurrence ?? 0) === (edge.occurrence ?? 0))
-  const anchor = matches.find(el => el.classList.contains('is-edge-label-editable')) ?? matches[0]
+function openEdgeLabelEditor(target = getEditableEdge(contextMenu.value?.invoker ?? null)) {
+  if (!target || !isDiagramInteractionCurrent()) return
   closeContextMenu()
-  if (anchor) edgeLabelDialog.value?.open(edge, anchor)
+  edgeLabelDialog.value?.open(target.edge, target.anchor, target.element)
 }
 
 function handlePreviewDoubleClick(event: MouseEvent) {
   if (connectionMode.value || sortMode.value || !isDiagramInteractionCurrent()) return
   const node = getEditableNode(event.target)
-  if (node) { event.preventDefault(); closeContextMenu(); openNodeEditor(node); return }
-  const edge = getEditableEdge(event.target) ?? getNearestEditableEdge(event.clientX, event.clientY)
+  if (node) {
+    event.preventDefault()
+    openNodeLabelEditor(node.dataset.id)
+    return
+  }
+  const edge = edgeAtPointer(event)
   if (!edge) return
   event.preventDefault()
-  closeContextMenu()
-  openEdgeLabelEditor(edge.edge)
+  openEdgeLabelEditor(edge)
 }
 
 function closeNodeEditor() {
   nodeEditorDialog.value?.close()
-  if (!nodeEditorPending.value) schedulePendingNodeFocusRestore()
 }
 
 function handleNodeEditorClose() {
+  if (nodeEditorDialog.value?.open) return
   editingNode.value = null
-  nodeEditorPending.value = false
   schedulePendingNodeFocusRestore()
 }
 
-function openDeleteConfirmation(
-  nodeId: string,
-  label: string,
-  suffix: string,
-  nodeIds?: string[],
-) {
-  deleteConfirmation.value = { nodeId, label, suffix, nodeIds }
+function openDeleteConfirmation(nodeIds: string[], label: string, suffix: string) {
+  deleteConfirmation.value = { nodeIds, label, suffix }
   void nextTick().then(() => {
     deleteConfirmationDialog.value?.showModal()
     deleteConfirmationDialog.value
@@ -1224,48 +974,38 @@ function switchNodeInspectorToEdit() {
   const edit = editingNode.value
   if (!edit || edit.mode !== 'view') return
   closeNodeEditor()
-  openNodeLabelEditor(edit.nodeId, edit.label)
+  openNodeLabelEditor(edit.nodeId)
 }
 
-async function saveNodeLabel() {
+function saveNodeLabel() {
   const edit = editingNode.value
-  if (!edit || edit.mode === 'view' || !edit.label.trim() || nodeEditorPending.value) {
-    nodeEditorInput.value?.focus()
-    return
-  }
-
-  const previousCode = props.activeDiagramCode
-  nodeEditorPending.value = true
-  emit('insertNode', edit.shape, edit.label, edit.afterNodeId, edit.relation)
-
-  await nextTick()
-  nodeEditorPending.value = false
-  if (props.activeDiagramCode !== previousCode) closeNodeEditor()
-  else nodeEditorInput.value?.focus()
+  if (edit?.mode !== 'insert' || !edit.label.trim() || !isDiagramInteractionCurrent()) return
+  const id = props.insertNode(edit.shape, edit.label, edit.afterNodeId, edit.relation)
+  if (!id) return nodeEditorInput.value?.focus()
+  pendingNode = { id, insertion: { parent: edit.afterNodeId } }
+  closeNodeEditor()
 }
 
 function canOpenDiagramContextMenu() {
-  return (
-    Boolean(props.svgMarkup) &&
-    isDiagramInteractionCurrent() &&
-    (isFlowchartSource(props.activeDiagramCode) || isMindmapDiagram.value)
-  )
+  return supportsNodes.value && isDiagramInteractionCurrent()
 }
 
-function isDiagramInteractionCurrent(): boolean {
-  return (
-    preparedDiagramCode === props.activeDiagramCode &&
-    !props.isRendering &&
-    !props.errorMessage
-  )
+function isDiagramInteractionCurrent() {
+  return previewReady.value && preparedDiagramCode === props.activeDiagramCode
 }
 
-function openSelectedNodeMenu(event: MouseEvent) {
+function openSelectedNodeMenu(event: Event) {
   if (!canOpenDiagramContextMenu()) return
-  const id = [...selectedNodeIds.value][0]
-  if (!id || !(event.currentTarget instanceof HTMLElement)) return
+  const id = selectedNodeIds.values().next().value ?? null
+  if ((!id && !isFlowchart.value) || !(event.currentTarget instanceof HTMLElement)) return
+  if (event.currentTarget === contextMenu.value?.invoker) {
+    if (event.type === 'keydown') focusMenu()
+    else closeContextMenu(true)
+    return
+  }
   const rect = event.currentTarget.getBoundingClientRect()
-  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget)
+  const keyboard = !(event instanceof MouseEvent) || !event.detail
+  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget, keyboard)
 }
 
 async function openContextMenu(
@@ -1274,185 +1014,92 @@ async function openContextMenu(
   nodeId: string | null,
   edge: FlowchartEdge | null,
   invoker: HTMLElement | SVGElement | null,
+  enter = true,
 ) {
-  const currentRevision = ++contextMenuRevision
-  contextMenuInvoker = invoker
-  contextMenu.value = {
-    x: clientX,
-    y: clientY,
-    nodeId,
-    edge,
-    nodeIds: edge ? [] : nodeId ? [...selectedNodeIds.value] : [],
-  }
+  const current = { invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
+  contextMenu.value = current
   await nextTick()
-
-  if (currentRevision !== contextMenuRevision) return
-
   const menu = contextMenuElement.value
   const panel = previewPanel.value
-  if (!menu || !panel || !contextMenu.value) return
+  if (!menu || !panel || contextMenu.value !== current) return
+  if (menuPopover && !menu.matches(':popover-open')) {
+    const source = invoker instanceof HTMLElement ? invoker : previewStage.value
+    // TypeScript 5.9 predates the optional source parameter.
+    const popover: { showPopover(options?: { source: HTMLElement }): void } = menu
+    popover.showPopover(source ? { source } : undefined)
+  }
+  // Keep the menu inside the visible part of the preview, even in fullscreen.
+  const rect = panel.getBoundingClientRect()
+  const clamp = (point: number, start: number, end: number, size: number) =>
+    Math.max(Math.max(0, start) + 8, Math.min(point, end - size - 8))
+  menu.style.left = clamp(clientX, rect.left, Math.min(rect.right, innerWidth), menu.offsetWidth) + 'px'
+  menu.style.top = clamp(clientY, rect.top, Math.min(rect.bottom, innerHeight), menu.offsetHeight) + 'px'
+  if (enter) focusMenu()
+  else invoker?.focus({ preventScroll: true })
+}
 
-  const panelRect = panel.getBoundingClientRect()
-  const gap = 8
-  const visibleLeft = Math.max(panelRect.left, 0)
-  const visibleRight = Math.min(panelRect.right, window.innerWidth)
-  const visibleTop = Math.max(panelRect.top, 0)
-  const visibleBottom = Math.min(panelRect.bottom, window.innerHeight)
-  const x = Math.min(
-    Math.max(clientX, visibleLeft + gap),
-    Math.max(visibleLeft + gap, visibleRight - menu.offsetWidth - gap),
-  )
-  const y = Math.min(
-    Math.max(clientY, visibleTop + gap),
-    Math.max(visibleTop + gap, visibleBottom - menu.offsetHeight - gap),
-  )
-  contextMenu.value = { ...contextMenu.value, x, y }
-  await nextTick()
-  if (currentRevision !== contextMenuRevision) return
-  menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+function focusMenu() {
+  const menu = contextMenuElement.value
+  if (menu) (menu.querySelector<HTMLButtonElement>('button:enabled') ?? menu).focus({ preventScroll: true })
 }
 
 function closeContextMenu(restoreFocus = false) {
-  contextMenuRevision += 1
-  if (!contextMenu.value) return
+  const current = contextMenu.value
+  if (!current) return
   contextMenu.value = null
-  if (restoreFocus) contextMenuInvoker?.focus({ preventScroll: true })
-  contextMenuInvoker = null
+  if (menuPopover) contextMenuElement.value?.hidePopover()
+  if (restoreFocus) current.invoker?.focus({ preventScroll: true })
+}
+
+function onMenuToggle(event: Event) {
+  if ((event as ToggleEvent).newState === 'closed') contextMenu.value = null
 }
 
 function handlePreviewContextMenu(event: MouseEvent) {
   if (!canOpenDiagramContextMenu() || !(event.target instanceof Element)) return
   if (event.target.closest('a, button, input, select, textarea')) return
 
-  const editableEdge =
-    getEditableEdge(event.target) ?? getNearestEditableEdge(event.clientX, event.clientY)
-  if (editableEdge) {
-    clearNodeSelection()
+  const node = getEditableNode(event.target)
+  if (!node && event.target.closest('g.node, g.rough-node')) return
+  // macOS delivers Ctrl + primary click as a contextmenu instead of a click.
+  if (event.button === 0 && event.ctrlKey && node?.dataset.id) {
     event.preventDefault()
-    void openContextMenu(
-      event.clientX,
-      event.clientY,
-      null,
-      editableEdge.edge,
-      editableEdge.element,
-    )
+    toggleNodeSelection(node.dataset.id)
     return
   }
-
-  const editableNode = getEditableNode(event.target)
-  const anyNode = event.target.closest('g.node, g.rough-node')
-  if (anyNode && !editableNode) return
-  if (!editableNode && !event.target.closest('.diagram-viewport')) return
-
-  selectNodeForContextMenu(
-    editableNode?.dataset.id ?? null,
-    Boolean(editableNode && (event.shiftKey || event.ctrlKey || event.metaKey)),
-  )
-
+  const edge = node ? null : edgeAtPointer(event)
+  if (!node && !edge && !event.target.closest('.diagram-viewport')) return
+  const id = node?.dataset.id ?? null
+  selectNodeForContextMenu(id)
   event.preventDefault()
-  void openContextMenu(
-    event.clientX,
-    event.clientY,
-    editableNode?.dataset.id ?? null,
-    null,
-    editableNode ?? previewStage.value,
-  )
+  void openContextMenu(event.clientX, event.clientY, id, edge?.edge ?? null, node ?? edge?.element ?? previewStage.value)
 }
 
-function editContextNode() {
-  const nodeId = contextMenu.value?.nodeId
-  if (!nodeId) return
-  const label = isMindmapDiagram.value
-    ? getMindmapLabel(props.activeDiagramCode, nodeId)
-    : getFlowchartNodeLabel(props.activeDiagramCode, nodeId)
-  if (label === null) return
-  openNodeLabelEditor(nodeId, label)
-}
-
-function openInsertNodeEditor(
-  shape: FlowchartNodeShape,
-  anchorNodeId = contextMenu.value?.nodeId ?? null,
-) {
-  const afterNodeId = anchorNodeId
-  if (isMindmapDiagram.value && !afterNodeId) return
+function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child') {
+  const afterNodeId = contextMenu.value?.nodeId ?? null
+  if (isMindmapDiagram.value && (!afterNodeId || (relation === 'sibling' && afterNodeId === 'node_0'))) return
   if (afterNodeId) setPendingNodeFocus(afterNodeId)
   closeContextMenu()
-  editingNode.value = {
-    mode: 'insert',
-    afterNodeId,
-    shape,
-    label: '新节点',
-    relation: 'child',
-  }
-  void nextTick().then(() => {
+  const label = relation === 'child' ? '新节点' : '新同级节点'
+  editingNode.value = { mode: 'insert', afterNodeId, shape, label, relation }
+  void nextTick(() => {
     nodeEditorDialog.value?.showModal()
-    nodeEditorInput.value?.focus()
     nodeEditorInput.value?.select()
   })
 }
 
-function openInsertSiblingEditor(anchorNodeId = contextMenu.value?.nodeId) {
-  const afterNodeId = anchorNodeId
-  if (!afterNodeId || !isMindmapDiagram.value || afterNodeId === 'node_0') return
-  setPendingNodeFocus(afterNodeId)
-  closeContextMenu()
-  editingNode.value = {
-    mode: 'insert',
-    afterNodeId,
-    shape: 'rectangle',
-    label: '新同级节点',
-    relation: 'sibling',
-  }
-  void nextTick().then(() => {
-    nodeEditorDialog.value?.showModal()
-    nodeEditorInput.value?.focus()
-    nodeEditorInput.value?.select()
-  })
-}
-
-function createKeyboardNode(
-  nodeId: string,
-  relation: 'child' | 'sibling',
-  editAfterCreate = false,
-) {
-  if (!isDiagramInteractionCurrent() || connectionMode.value) return
-
-  let nextNodeId = nodeId
-  if (isMindmapDiagram.value) {
-    const nodeIndex = getMindmapNodeIndexFromDomId(nodeId)
-    const node = nodeIndex === null
-      ? undefined
-      : getMindmapNodeStructure(props.activeDiagramCode)[nodeIndex]
-    nextNodeId = node && nodeIndex !== null
-      ? `node_${nodeIndex + node.subtreeSize + (relation === 'child' ? foldedBranches.value.get(nodeIndex) ?? 0 : 0)}`
-      : nodeId
-  } else if (isFlowchartSource(props.activeDiagramCode)) {
-    nextNodeId = getNextFlowchartNodeId(props.activeDiagramCode)
-  } else {
-    return
-  }
-
-  pendingInlineEditNodeId = editAfterCreate ? nextNodeId : null
-  setPendingNodeFocus(nextNodeId, nodeId)
-  emit('insertNode', 'rectangle', '新节点', nodeId, relation)
+function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling', edit = false) {
+  const inserted = props.insertNode('rectangle', '新节点', nodeId, relation)
+  if (inserted) pendingNode = { id: inserted, insertion: { parent: nodeId, edit } }
 }
 
 function openMoveNodeDialog() {
   const nodeId = contextMenu.value?.nodeId
-  const nodeIndex = nodeId ? getMindmapNodeIndexFromDomId(nodeId) : null
-  if (!nodeId || nodeIndex === null || nodeIndex === 0 || !isMindmapDiagram.value) return
-  const structure = getMindmapNodeStructure(props.activeDiagramCode)
-  const selected = structure[nodeIndex]
-  if (!selected) return
-  const options = structure.filter(
-    (candidate) =>
-      candidate.index !== nodeIndex &&
-      candidate.index !== selected.parentIndex &&
-      !(candidate.index > nodeIndex && candidate.index < nodeIndex + selected.subtreeSize),
-  )
-  if (!options.length) return
-  closeContextMenu()
-  movingNode.value = { nodeId, nodeIndex, targetIndex: options[0].index }
+  const nodeIndex = contextIndex.value
+  const first = moveTargetOptions.value[0]
+  if (!nodeId || !first) return
+  closeContextMenu(true)
+  movingNode.value = { nodeId, nodeIndex, targetIndex: first.index }
   void nextTick().then(() => {
     moveNodeDialog.value?.showModal()
     moveNodeSelect.value?.focus()
@@ -1474,7 +1121,8 @@ function confirmMoveNode() {
   const branch = structure[moving.nodeIndex]
   if (target && branch) {
     const end = target.index + target.subtreeSize
-    setPendingNodeFocus(`node_${end > branch.index ? end - branch.subtreeSize : end}`)
+    const restored = foldedBranches.value.get(target.index) ?? 0
+    setPendingNodeFocus(`node_${end + restored - (end > branch.index ? branch.subtreeSize : 0)}`)
     clearNodeSelection()
   }
   closeMoveNodeDialog()
@@ -1484,33 +1132,30 @@ function confirmMoveNode() {
 function deleteContextNode() {
   const nodeId = contextMenu.value?.nodeId
   if (!nodeId) return
-  const label = isMindmapDiagram.value
-    ? getMindmapLabel(props.activeDiagramCode, nodeId) ?? nodeId
-    : getFlowchartNodeLabel(props.activeDiagramCode, nodeId) ?? nodeId
+  const label = editableNodes.value.get(nodeId)?.label ?? nodeId
   const nodeIndex = isMindmapDiagram.value ? getMindmapNodeIndexFromDomId(nodeId) : null
   const subtreeSize = nodeIndex === null
     ? 1
-    : (getMindmapNodeStructure(props.activeDiagramCode)[nodeIndex]?.subtreeSize ?? 1)
+    : (mindmapNodeOptions.value[nodeIndex]?.subtreeSize ?? 1)
   const containsFoldedBranch = nodeIndex !== null && [...foldedBranches.value.keys()].some(index => index >= nodeIndex && index < nodeIndex + subtreeSize)
   const suffix = isMindmapDiagram.value
     ? containsFoldedBranch ? '及其全部下级内容（包括折叠分支）' : subtreeSize > 1
       ? `及其 ${subtreeSize - 1} 个下级节点`
       : ''
     : '及其相关连线'
-  closeContextMenu()
-  openDeleteConfirmation(nodeId, label, suffix)
+  closeContextMenu(true)
+  openDeleteConfirmation([nodeId], label, suffix)
 }
 
 function deleteSelectedNodes() {
   const ids = contextMenu.value?.nodeIds ?? []
   if (ids.length < 2 || !canDeleteSelectedNodes.value) return
 
-  closeContextMenu()
+  closeContextMenu(true)
   openDeleteConfirmation(
-    '',
+    ids,
     `已选 ${ids.length} 个节点`,
     isMindmapDiagram.value ? '；选中父节点时会连同其整棵子树' : '及其相关连线',
-    ids,
   )
 }
 
@@ -1518,12 +1163,8 @@ function confirmDeleteNode() {
   const confirmation = deleteConfirmation.value
   if (!confirmation) return
   closeDeleteConfirmation()
-  if (confirmation.nodeIds) {
-    clearNodeSelection()
-    emit('deleteNodes', confirmation.nodeIds)
-  } else {
-    emit('deleteNode', confirmation.nodeId)
-  }
+  clearNodeSelection()
+  emit('deleteNodes', confirmation.nodeIds)
 }
 
 function deleteContextEdge() {
@@ -1545,9 +1186,9 @@ function handleContextMenuKeydown(event: KeyboardEvent) {
     return
   }
 
-  const items = Array.from(
-    menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
-  )
+  if (event.key === 'Tab') return closeContextMenu(true)
+  if (nativeFocusGroup) return
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled'))
   if (!items.length) return
   const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
   let nextIndex: number | null = null
@@ -1570,25 +1211,17 @@ function handleContextMenuFocusout(event: FocusEvent) {
   }
 }
 
-function getInsertMenuLabel(option: { value: FlowchartNodeShape; label: string }): string {
-  if (!isMindmapDiagram.value) return `后接${option.label}`
-  return `插入${option.label.replace(/节点$/, '')}子节点`
-}
-
 function handleDocumentPointerDown(event: PointerEvent) {
-  if (contextMenu.value && !contextMenuElement.value?.contains(event.target as Node)) {
+  if (!previewPanel.value?.contains(event.target as Node)) cancelPendingFocus()
+  if (contextMenu.value && !contextMenuElement.value?.contains(event.target as Node) &&
+      !contextMenu.value.invoker?.contains(event.target as Node)) {
     closeContextMenu()
   }
 }
 
-function dismissContextMenu() {
-  closeContextMenu()
-}
-
 function dismissPreviewTransientState() {
-  dismissContextMenu()
-  cancelEdgeDrag()
-  cancelSortDrag()
+  closeContextMenu()
+  cancelNodeDrag()
   closeDeleteConfirmation()
   closeMoveNodeDialog()
 }
@@ -1602,21 +1235,17 @@ function prepareEditableNodes() {
       ? getMindmapNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id)
       : getFlowchartNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id),
   }))
-  const editableNodeIds: string[] = []
-  const searchItems: Array<{ id: string; label: string }> = []
-  const mindmapLabels = new Map(mindmapNodeOptions.value.map(item => [`node_${item.index}`, item.label]))
-
+  const prepared = new Map<string, EditableNode>()
+  const ids = indexFlowchartNodes(candidates.flatMap(({ nodeId }) => nodeId ? [nodeId] : []))
+  const ranges = mindmap ? null : flowchartLabelRanges(props.activeDiagramCode, new Set(ids.keys()))
   for (const { node, nodeId } of candidates) {
-    if (
-      !nodeId ||
-      node.closest('a') ||
-      (!mindmap && !isEditableFlowchartNodeId(nodeId))
-    ) continue
+    if (!nodeId || !ids.get(nodeId) || node.closest('a') || (!mindmap && !isEditableFlowchartNodeId(nodeId))) continue
     const label = mindmap
-      ? mindmapLabels.get(nodeId) ?? null
-      : getFlowchartNodeLabel(props.activeDiagramCode, nodeId)
+      ? getMindmapLabel(nodeId)
+      : ranges?.get(nodeId)?.label ?? null
     if (label === null) continue
-    searchItems.push({ id: nodeId, label })
+    prepared.set(nodeId, { id: nodeId, label, element: node })
+    markSelected(node, selectedNodeIds.has(nodeId))
     node.dataset.id = nodeId
     node.classList.add('is-node-editable')
     node.setAttribute('tabindex', '0')
@@ -1636,176 +1265,18 @@ function prepareEditableNodes() {
       'aria-label',
       `节点：${label.replace(/\s+/g, ' ') || nodeId}；${keyboardHint}${sortHint}；按 Shift/Ctrl/Cmd+点击多选，按 Cmd/Ctrl+退格删除选中节点，按 Shift+F10 打开菜单`,
     )
-    editableNodeIds.push(nodeId)
   }
-
-  searchableNodes.value = searchItems
-  const editableNodeIdSet = new Set(editableNodeIds)
-  selectedNodeIds.value = new Set(
-    [...selectedNodeIds.value].filter((nodeId) => editableNodeIdSet.has(nodeId)),
-  )
-  syncSelectedNodeClasses()
-
-  if (!mindmap) {
-    prepareEditableEdges(editableNodeIds)
+  editableNodes.value = prepared
+  for (const id of selectedNodeIds) if (!prepared.has(id)) selectedNodeIds.delete(id)
+  if (!mindmap && diagramElement.value) {
+    for (const id of ids.keys()) if (!prepared.has(id)) ids.set(id, false)
+    prepareEditableEdges(diagramElement.value, ids)
   }
   preparedDiagramCode = props.activeDiagramCode
 }
 
-function prepareEditableEdges(nodeIds: string[]) {
-  const diagram = diagramElement.value
-  diagram?.querySelectorAll('.edge-hit-area').forEach((element) => element.remove())
-  const paths = diagram?.querySelectorAll<SVGPathElement>('path.flowchart-link[id]') ?? []
-  const entries = Array.from(paths, (path) => ({
-    path,
-    edge: getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, nodeIds),
-  })).filter((entry): entry is { path: SVGPathElement; edge: FlowchartEdge } => Boolean(entry.edge))
-  const parallelCounts = new Map<string, number>()
-  const seenCounts = new Map<string, number>()
-
-  for (const { edge } of entries) {
-    const key = `${edge.fromNodeId}\u0000${edge.toNodeId}`
-    parallelCounts.set(key, (parallelCounts.get(key) ?? 0) + 1)
-  }
-
-  for (const { path, edge } of entries) {
-    const key = `${edge.fromNodeId}\u0000${edge.toNodeId}`
-    const occurrence = seenCounts.get(key) ?? 0
-    const parallelCount = parallelCounts.get(key) ?? 1
-    seenCounts.set(key, occurrence + 1)
-
-    path.dataset.fromNodeId = edge.fromNodeId
-    path.dataset.toNodeId = edge.toNodeId
-    path.dataset.edgeOccurrence = String(occurrence)
-    path.dataset.parallelCount = String(parallelCount)
-    path.classList.add('is-edge-editable')
-
-    const hitArea = path.cloneNode(false) as SVGPathElement
-    hitArea.removeAttribute('id')
-    hitArea.removeAttribute('style')
-    hitArea.removeAttribute('marker-start')
-    hitArea.removeAttribute('marker-end')
-    hitArea.setAttribute('class', 'edge-hit-area')
-    hitArea.setAttribute('fill', 'none')
-    hitArea.setAttribute('stroke', 'transparent')
-    hitArea.setAttribute('stroke-width', '16')
-    hitArea.setAttribute('pointer-events', 'stroke')
-    hitArea.dataset.fromNodeId = edge.fromNodeId
-    hitArea.dataset.toNodeId = edge.toNodeId
-    hitArea.dataset.edgeOccurrence = String(occurrence)
-    hitArea.dataset.parallelCount = String(parallelCount)
-    hitArea.setAttribute('tabindex', '0')
-    hitArea.setAttribute('role', 'button')
-    hitArea.setAttribute(
-      'aria-label',
-      `连线：${edge.fromNodeId} 到 ${edge.toNodeId}${parallelCount > 1 ? `；第 ${occurrence + 1} 条同向连线` : ''}；双击编辑文字；按 Shift+F10 打开连线菜单`,
-    )
-    path.after(hitArea)
-    // Mermaid labels reference their path via data-id (including parallel edges).
-    for (const label of diagram?.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id]') ?? []) {
-      if (label.dataset.id !== path.dataset.id && label.dataset.id !== path.id) continue
-      const target = label.closest<SVGGElement>('g.edgeLabel') ?? label
-      Object.assign(target.dataset, hitArea.dataset)
-      target.classList.add('is-edge-label-editable')
-      target.setAttribute('role', 'button')
-      target.setAttribute('tabindex', '0')
-      target.setAttribute('aria-label', `编辑连接线文字：${label.textContent}`)
-    }
-  }
-}
-
-function getEditableEdge(target: EventTarget | null): { element: SVGElement; edge: FlowchartEdge } | null {
-  if (!(target instanceof Element)) return null
-  const element = target.closest<SVGElement>(
-    'g.is-edge-label-editable, path.is-edge-editable[data-from-node-id][data-to-node-id], path.edge-hit-area[data-from-node-id][data-to-node-id]',
-  )
-  const fromNodeId = element?.dataset.fromNodeId
-  const toNodeId = element?.dataset.toNodeId
-  if (!element || !fromNodeId || !toNodeId || !diagramElement.value?.contains(element)) return null
-  const occurrence = Number(element.dataset.edgeOccurrence ?? 0)
-  const parallelCount = Number(element.dataset.parallelCount ?? 1)
-  return {
-    element,
-    edge: {
-      fromNodeId,
-      toNodeId,
-      occurrence: Number.isSafeInteger(occurrence) && occurrence >= 0 ? occurrence : 0,
-      parallelCount: Number.isSafeInteger(parallelCount) && parallelCount > 0 ? parallelCount : 1,
-    },
-  }
-}
-
-function getNearestEditableEdge(
-  clientX: number,
-  clientY: number,
-): { element: SVGElement; edge: FlowchartEdge } | null {
-  const paths = diagramElement.value?.querySelectorAll<SVGPathElement>(
-    'path.is-edge-editable[data-from-node-id][data-to-node-id]',
-  ) ?? []
-  let nearest: { element: SVGElement; edge: FlowchartEdge; distance: number } | null = null
-
-  for (const path of paths) {
-    const rect = path.getBoundingClientRect()
-    const hitPadding = 10
-    if (
-      clientX < rect.left - hitPadding ||
-      clientX > rect.right + hitPadding ||
-      clientY < rect.top - hitPadding ||
-      clientY > rect.bottom + hitPadding
-    ) continue
-
-    const direct = getEditableEdge(path)
-    const matrix = path.getScreenCTM()
-    const length = path.getTotalLength()
-    if (!direct || !matrix || !Number.isFinite(length)) continue
-
-    const sampleCount = Math.max(8, Math.min(64, Math.ceil(length / 8)))
-    const start = path.getPointAtLength(0)
-    let previous = new DOMPoint(start.x, start.y).matrixTransform(matrix)
-    let distance = Number.POSITIVE_INFINITY
-    for (let index = 1; index <= sampleCount; index += 1) {
-      const local = path.getPointAtLength((length * index) / sampleCount)
-      const current = new DOMPoint(local.x, local.y).matrixTransform(matrix)
-      distance = Math.min(
-        distance,
-        distanceToLineSegment(clientX, clientY, previous.x, previous.y, current.x, current.y),
-      )
-      previous = current
-    }
-
-    const invoker =
-      path.nextElementSibling instanceof SVGPathElement &&
-      path.nextElementSibling.classList.contains('edge-hit-area')
-        ? path.nextElementSibling
-        : path
-    if (!nearest || distance < nearest.distance) nearest = { element: invoker, edge: direct.edge, distance }
-  }
-
-  return nearest && nearest.distance <= 10
-    ? { element: nearest.element, edge: nearest.edge }
-    : null
-}
-
-function distanceToLineSegment(
-  pointX: number,
-  pointY: number,
-  startX: number,
-  startY: number,
-  endX: number,
-  endY: number,
-): number {
-  const deltaX = endX - startX
-  const deltaY = endY - startY
-  const lengthSquared = deltaX * deltaX + deltaY * deltaY
-  const ratio = lengthSquared === 0
-    ? 0
-    : Math.max(0, Math.min(1, ((pointX - startX) * deltaX + (pointY - startY) * deltaY) / lengthSquared))
-  return Math.hypot(pointX - (startX + ratio * deltaX), pointY - (startY + ratio * deltaY))
-}
-
 function handlePreviewPointerMove(event: PointerEvent) {
-  if (updateEdgeDrag(event)) return
-  if (updateSortDrag(event)) return
+  if (updateNodeDrag(event)) return
   const stage = previewStage.value
   const drag = previewDragState
   if (!stage || !drag || event.pointerId !== drag.pointerId) return
@@ -1837,106 +1308,70 @@ function cancelPendingZoomAnchor() {
 async function toggleFullscreen() {
   const panel = previewPanel.value
   if (!panel || fullscreenBusy.value) return
-
   if (fallbackFullscreenActive.value) {
-    stopFullscreenHeaderTimer()
-    exitFallbackFullscreen()
+    fallbackFullscreenActive.value = false
     return
   }
-
-  if (document.fullscreenElement === panel) {
-    fullscreenBusy.value = true
-    try {
-      await document.exitFullscreen()
-    } catch {
-      // 浏览器退出失败时仍保留当前全屏状态。
-    } finally {
-      fullscreenBusy.value = false
-    }
-    return
-  }
-
   if (document.fullscreenEnabled && panel.requestFullscreen) {
+    const entering = document.fullscreenElement !== panel
     fullscreenBusy.value = true
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
-      await panel.requestFullscreen()
-      startFullscreenHeaderTimer()
+      if (entering) await panel.requestFullscreen()
       return
     } catch {
-      // 嵌入式浏览器可能禁止原生全屏，下面自动使用沉浸模式。
+      if (!entering) return
     } finally {
       fullscreenBusy.value = false
     }
   }
-
-  enterFallbackFullscreen()
-}
-
-function enterFallbackFullscreen() {
-  if (fallbackFullscreenActive.value) return
-  previousBodyOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
-  startFullscreenHeaderTimer()
   fallbackFullscreenActive.value = true
-  window.addEventListener('keydown', handleFallbackFullscreenKeydown)
-  resetPreviewAfterLayout(true)
-}
-
-function exitFallbackFullscreen() {
-  if (!fallbackFullscreenActive.value) return
-  fallbackFullscreenActive.value = false
-  stopFullscreenHeaderTimer()
-  document.body.style.overflow = previousBodyOverflow
-  window.removeEventListener('keydown', handleFallbackFullscreenKeydown)
-  resetPreviewAfterLayout(false)
 }
 
 function handleFallbackFullscreenKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !previewPanel.value?.querySelector('dialog[open]') && !contextMenu.value) {
-    exitFallbackFullscreen()
+  if (event.key === 'Escape' && !event.defaultPrevented && !previewPanel.value?.querySelector('dialog[open]') && !contextMenu.value) {
+    fallbackFullscreenActive.value = false
   }
 }
+
+watch(fallbackFullscreenActive, (active, _, cleanup) => {
+  if (!active) return
+  const previous = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+  window.addEventListener('keydown', handleFallbackFullscreenKeydown)
+  cleanup(() => {
+    document.body.style.overflow = previous
+    window.removeEventListener('keydown', handleFallbackFullscreenKeydown)
+  })
+})
 
 function syncFullscreenState() {
-  closeContextMenu()
-  const wasFullscreen = nativeFullscreenActive.value
   nativeFullscreenActive.value = document.fullscreenElement === previewPanel.value
-  if (nativeFullscreenActive.value) {
-    startFullscreenHeaderTimer()
-  } else {
-    stopFullscreenHeaderTimer()
-  }
-
-  if (nativeFullscreenActive.value) resetPreviewAfterLayout(true)
-  else if (wasFullscreen) resetPreviewAfterLayout(false)
 }
+
+watch(isFullscreen, (active) => {
+  closeContextMenu()
+  startFullscreenHeaderTimer()
+  resetPreviewAfterLayout(active)
+})
 
 function stopFullscreenHeaderTimer() {
   window.clearTimeout(fullscreenHeaderTimer)
-  fullscreenHeaderTimer = undefined
   fullscreenHeaderHidden.value = false
 }
 
 function startFullscreenHeaderTimer() {
-  window.clearTimeout(fullscreenHeaderTimer)
-  fullscreenHeaderHidden.value = false
+  stopFullscreenHeaderTimer()
   if (!isFullscreen.value) return
   fullscreenHeaderTimer = window.setTimeout(() => {
-    fullscreenHeaderHidden.value = true
-    fullscreenHeaderTimer = undefined
+    // A focused form field must stay visible even while the pointer is idle.
+    if (!document.activeElement?.closest('.preview-header, .settings-bar')) fullscreenHeaderHidden.value = true
   }, 5_000)
-}
-
-function handleFullscreenHeaderPointerMove() {
-  if (!isFullscreen.value) return
-  startFullscreenHeaderTimer()
 }
 
 function resetPreviewAfterLayout(focusStage: boolean) {
   stopPreviewDrag()
-  cancelEdgeDrag()
-  cancelSortDrag()
+  cancelNodeDrag()
   cancelPendingZoomAnchor()
   nextTick(() => {
     window.requestAnimationFrame(() => {
@@ -1945,6 +1380,22 @@ function resetPreviewAfterLayout(focusStage: boolean) {
       else fullscreenButton.value?.focus({ preventScroll: true })
     })
   })
+}
+
+function hasModifier(event: KeyboardEvent) {
+  return event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+}
+// The original SVG can disappear before keyup. Ignore held Tab across the
+// document and the new inline editor until the physical key is released.
+function guardHeldTab(event: KeyboardEvent) {
+  if (event.key !== 'Tab') return
+  if (event.type === 'keyup' || !event.repeat || hasModifier(event) || isComposingKey(event)) return releaseTabGuard()
+  event.preventDefault()
+  event.stopPropagation()
+}
+function releaseTabGuard() {
+  window.removeEventListener('keydown', guardHeldTab, true)
+  window.removeEventListener('keyup', guardHeldTab, true)
 }
 
 function handlePreviewKeydown(event: KeyboardEvent) {
@@ -1956,34 +1407,28 @@ function handlePreviewKeydown(event: KeyboardEvent) {
     (event.metaKey || event.ctrlKey) &&
     !event.altKey &&
     event.key === 'Backspace' &&
-    selectedNodeIds.value.size > 0 &&
+    selectedNodeIds.size > 0 &&
     isDiagramInteractionCurrent()
   ) {
-    const nodeIds = [...selectedNodeIds.value]
+    const nodeIds = [...selectedNodeIds]
     event.preventDefault()
     event.stopPropagation()
     closeContextMenu()
     clearNodeSelection()
-    if (nodeIds.length === 1) emit('deleteNode', nodeIds[0])
-    else emit('deleteNodes', nodeIds)
+    emit('deleteNodes', nodeIds)
     return
   }
 
-  if (event.key === 'Escape' && edgeDrag.value) {
+  if (event.key === 'Escape' && nodeDrag.value) {
     event.preventDefault()
-    cancelEdgeDrag()
+    cancelNodeDrag()
     return
   }
 
-  if (event.key === 'Escape' && sortDrag.value) {
-    event.preventDefault()
-    cancelSortDrag()
-    return
-  }
-
-  if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && isDiagramInteractionCurrent()) {
+  if ((event.key === 'Tab' || event.key === 'Enter') && (hasModifier(event) || event.repeat)) return
+  if (event.key === 'Enter' && isDiagramInteractionCurrent()) {
     const edge = getEditableEdge(event.target)
-    if (edge) { event.preventDefault(); openEdgeLabelEditor(edge.edge); return }
+    if (edge) { event.preventDefault(); openEdgeLabelEditor(edge); return }
   }
 
   if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
@@ -2024,8 +1469,10 @@ function handlePreviewKeydown(event: KeyboardEvent) {
   if (node && !connectionMode.value && isDiagramInteractionCurrent()) {
     const nodeId = node.dataset.id
     if (!nodeId) return
-    if (event.key === 'Tab' && !event.shiftKey) {
+    if (event.key === 'Tab') {
       event.preventDefault()
+      window.addEventListener('keydown', guardHeldTab, true)
+      window.addEventListener('keyup', guardHeldTab, true)
       createKeyboardNode(nodeId, 'child', true)
       return
     }
@@ -2087,50 +1534,43 @@ function handlePreviewKeydown(event: KeyboardEvent) {
 }
 
 watch(
-  () => props.svgMarkup,
+  svgMarkup,
   async (nextSvg, previousSvg) => {
     closeContextMenu()
+    edgeLabelDialog.value?.close()
     closeInlineNodeEditor(false)
     stopPreviewDrag()
-    cancelEdgeDrag()
-    cancelSortDrag()
+    cancelNodeDrag()
     closeDeleteConfirmation()
     closeMoveNodeDialog()
     cancelPendingZoomAnchor()
     await nextTick()
     prepareEditableNodes()
     if (nextSvg && previousSvg) restorePreviewPosition()
-    if (historyFocusRequested) {
-      historyFocusRequested = false
-      pendingNodeFocusId = null
+    if (historyNodeAnchor !== undefined) {
+      pendingNode = undefined
       const targetId = historyNodeAnchor ? resolveHistoryNode(historyNodeAnchor, searchableNodes.value) : null
-      historyNodeAnchor = null
+      historyNodeAnchor = undefined
       if (targetId) { setNodeSelection(targetId); setPendingNodeFocus(targetId) }
       else previewStage.value?.focus({ preventScroll: true })
     }
-    const inlineEditNodeId = pendingInlineEditNodeId
-    pendingInlineEditNodeId = null
-    if (inlineEditNodeId) {
-      const label = isMindmapDiagram.value
-        ? getMindmapLabel(props.activeDiagramCode, inlineEditNodeId)
-        : getFlowchartNodeLabel(props.activeDiagramCode, inlineEditNodeId)
-      if (label !== null && findEditableNodeById(inlineEditNodeId)) {
-        openNodeLabelEditor(inlineEditNodeId, label)
-      }
-    }
+    if (pendingNode?.insertion?.edit) openNodeLabelEditor(pendingNode.id)
     schedulePendingNodeFocusRestore()
   },
   { flush: 'post' },
 )
 
-watch(() => props.activeDiagramCode, () => {
+watch(() => props.activeDiagramIndex, () => {
+  cancelPendingFocus()
+  searchIndex.value = -1
+  edgeLabelDialog.value?.close()
+})
+watch(() => props.errorMessage, error => { if (error) cancelPendingFocus() })
+watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => {
   dismissPreviewTransientState()
   closeInlineNodeEditor(false)
   clearNodeSelection()
-  if (!isFlowchartSource(props.activeDiagramCode)) {
-    connectionMode.value = false
-    if (!isMindmapDiagram.value) sortMode.value = false
-  }
+  if (!supportsNodes.value || (connectionMode.value && !isFlowchart.value)) dragMode.value = null
 })
 
 function handleWindowResize() {
@@ -2139,8 +1579,9 @@ function handleWindowResize() {
 }
 
 function handleWindowBlur() {
+  releaseTabGuard()
   dismissPreviewTransientState()
-  if (inlineEditingNode.value) void saveInlineNodeLabel()
+  saveInlineNodeLabel(false)
 }
 
 onMounted(() => {
@@ -2154,10 +1595,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  releaseTabGuard()
   closeInlineNodeEditor(false)
   stopPreviewDrag()
-  cancelEdgeDrag()
-  cancelSortDrag()
+  cancelNodeDrag()
   closeDeleteConfirmation()
   closeMoveNodeDialog()
   cancelPendingZoomAnchor()
@@ -2168,10 +1609,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', handleWindowResize)
   window.removeEventListener('blur', handleWindowBlur)
   stopFullscreenHeaderTimer()
-  if (fallbackFullscreenActive.value) {
-    document.body.style.overflow = previousBodyOverflow
-    window.removeEventListener('keydown', handleFallbackFullscreenKeydown)
-  }
 })
 </script>
 
@@ -2182,99 +1619,43 @@ onBeforeUnmount(() => {
     :class="{
       'is-fallback-fullscreen': fallbackFullscreenActive,
       'is-fullscreen-header-hidden': isFullscreen && fullscreenHeaderHidden,
+      'is-editing-right': inlineEditingNode?.onRight,
     }"
     aria-labelledby="preview-title"
   >
-    <Teleport defer to="#app-shortcut-host">
-      <details class="shortcut-help shortcut-help--app-header">
-        <summary>⌨ 快捷键</summary>
-        <div class="shortcut-help__panel">
-          <p class="shortcut-help__title">画布快捷键</p>
-          <dl>
-            <div>
-              <dt>双击节点</dt>
-              <dd>在画布内编辑文字</dd>
-            </div>
-            <div>
-              <dt>Tab</dt>
-              <dd>创建下一级节点并进入编辑</dd>
-            </div>
-            <div>
-              <dt>Enter</dt>
-              <dd>创建同级节点（脑图根节点例外）</dd>
-            </div>
-            <div>
-              <dt>Shift/Ctrl/Cmd + 点击</dt>
-              <dd>多选或取消选择节点</dd>
-            </div>
-            <div>
-              <dt>Cmd/Ctrl + 退格</dt>
-              <dd>删除选中节点</dd>
-            </div>
-            <div>
-              <dt>右键 / Shift+F10</dt>
-              <dd>打开节点、连线或批量菜单</dd>
-            </div>
-            <div>
-              <dt>Esc</dt>
-              <dd>取消编辑、关闭菜单或取消连线</dd>
-            </div>
-            <div>
-              <dt>Cmd/Ctrl + Z</dt>
-              <dd>撤销；Cmd/Ctrl + Shift + Z 重做</dd>
-            </div>
-            <div>
-              <dt>方向键 / PageUp / PageDown</dt>
-              <dd>移动画布视图</dd>
-            </div>
-            <div>
-              <dt>Ctrl + 滚轮</dt>
-              <dd>围绕指针缩放画布</dd>
-            </div>
-            <div>
-              <dt>排序模式</dt>
-              <dd>拖动节点到同级节点前方调整顺序，脑图分支整体移动</dd>
-            </div>
-          </dl>
-        </div>
-      </details>
-    </Teleport>
-
-    <header class="panel-header preview-header" @pointermove="handleFullscreenHeaderPointerMove">
+    <header class="panel-header preview-header" @pointermove="startFullscreenHeaderTimer"
+      @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
       <div class="panel-title-wrap">
         <span class="panel-icon panel-icon--blue"><ImageIcon :size="18" /></span>
-        <div>
-          <h2 id="preview-title" class="panel-title">图片预览</h2>
-          <p class="panel-subtitle">实时渲染 · 原始尺寸 {{ baseSizeLabel }}</p>
-        </div>
+        <h2 id="preview-title" class="panel-title" :title="baseSizeLabel">图片预览</h2>
       </div>
 
       <div class="export-actions">
         <button
-          v-if="isMindmapDiagram || isFlowchartSource(activeDiagramCode)"
+          v-if="supportsNodes"
           class="button button--secondary sort-mode-button"
           type="button"
-          :disabled="!canUseSortMode"
+          :disabled="!previewReady"
           :aria-pressed="sortMode"
           :title="sortMode ? '关闭排序模式' : '拖动节点到同级节点前方调整顺序；可用撤销恢复'"
-          @click="toggleSortMode"
+          @click="toggleMode('sort')"
         >
           <ArrowDownUp :size="16" />
           {{ sortMode ? '退出排序模式' : '排序模式' }}
         </button>
         <button
-          v-if="!isMindmapDiagram"
+          v-if="isFlowchart"
           class="button button--secondary connection-mode-button"
           type="button"
-          :disabled="!canUseConnectionMode"
+          :disabled="!previewReady"
           :aria-pressed="connectionMode"
           :title="connectionMode ? '关闭连接模式，避免误操作' : '从起点拖到终点建立连线，箭头指向松开位置；连线后 Mermaid 会自动排版'"
-          @click="toggleConnectionMode"
+          @click="toggleMode('edge')"
         >
           <Waypoints :size="16" />
           {{ connectionMode ? '退出连接模式' : '连接模式' }}
         </button>
-        <span v-else class="diagram-kind-label" aria-label="脑图层级编辑模式">
+        <span v-else-if="isMindmapDiagram" class="diagram-kind-label" aria-label="脑图层级编辑模式">
           <Waypoints :size="16" aria-hidden="true" />
           脑图层级编辑
         </span>
@@ -2301,10 +1682,8 @@ onBeforeUnmount(() => {
           <FileDown v-else :size="16" />
           导出 SVG
         </button>
-        <PngExportPreview :svg="svgMarkup" :dimensions="dimensions" :scale="pngScale" :padding="pngPadding"
-          :background-color="backgroundColor" :disabled="!canExport"
-          @update:scale="emit('update:pngScale', $event)"
-          @update:padding="emit('update:pngPadding', $event)" />
+        <PngExportPreview :svg="preview?.exportSvg ?? ''" :dimensions="preview?.dimensions ?? null"
+          v-model:scale="pngScale" v-model:padding="pngPadding" :background-color="backgroundColor" :disabled="!canExport" />
         <button
           v-if="diagramCount > 1"
           class="button button--secondary"
@@ -2320,8 +1699,8 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="settings-bar">
-      <label class="select-control theme-control">
+    <div class="settings-bar" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
+      <label class="select-control">
         <span>图表主题</span>
         <span class="theme-picker" :title="currentThemePreset.description">
           <span class="theme-palette" aria-hidden="true">
@@ -2331,63 +1710,50 @@ onBeforeUnmount(() => {
               :style="{ backgroundColor: color }"
             />
           </span>
-          <select
-            aria-label="图表主题"
-            :value="theme"
-            @change="updateTheme"
-          >
-            <optgroup
-              v-for="group in themeGroups"
-              :key="group.id"
-              :label="group.label"
-            >
-              <option
-                v-for="preset in group.themes"
-                :key="preset.id"
-                :value="preset.id"
-              >
-                {{ preset.name }}
-              </option>
+          <select v-model="theme" aria-label="图表主题">
+            <optgroup v-for="group in themeGroups" :key="group.id" :label="group.label">
+              <option v-for="preset in group.themes" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
             </optgroup>
           </select>
         </span>
       </label>
 
-      <label class="select-control">
+      <label v-if="supportsNodes" class="select-control">
         <span>排版</span>
-        <select :aria-label="isMindmapDiagram ? '脑图布局' : '流程图排版'" :value="displayedLayout" @change="updateLayout">
-          <template v-if="isMindmapDiagram">
-            <option value="source">跟随代码</option>
-            <option value="radial">放射状</option>
-            <option value="tree">树状</option>
-          </template>
-          <template v-else>
-            <option value="source">跟随代码</option>
-            <option value="horizontal">横版</option>
-            <option value="vertical">竖版</option>
-          </template>
+        <select v-model="displayedLayout" :aria-label="isMindmapDiagram ? '脑图布局' : '流程图排版'">
+          <option v-for="(name, id) in layoutChoices" :key="id" :value="id">{{ name }}</option>
         </select>
       </label>
 
-      <button v-if="isMindmapDiagram || isFlowchartSource(activeDiagramCode)" type="button"
+      <button v-if="supportsNodes" type="button"
         class="reset-view-button" :aria-expanded="appearancePanelOpen" aria-controls="diagram-appearance-panel"
         @click="appearancePanelOpen = !appearancePanelOpen">图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
 
-      <button v-if="selectedNodeIds.size" type="button" class="reset-view-button" :disabled="isRendering || Boolean(errorMessage)"
-        @click="openSelectedNodeMenu">节点操作{{ selectedNodeIds.size > 1 ? `（${selectedNodeIds.size}）` : '' }}</button>
+      <button v-if="supportsNodes" type="button" class="reset-view-button node-actions"
+        :disabled="!previewReady || (isMindmapDiagram && !selectedNodeIds.size)"
+        :title="selectedNodeIds.size ? '操作选中的节点' : isMindmapDiagram ? '请先选中一个脑图节点' : '在画布上插入独立节点'"
+        :aria-label="selectedNodeIds.size > 1 ? '节点操作（' + selectedNodeIds.size + '）' : nodeAction"
+        aria-haspopup="menu" :aria-expanded="selectedMenuOpen" v-bind="menuCommand"
+        @pointerdown="selectedMenuOpen && $event.preventDefault()" @click.prevent="openSelectedNodeMenu"
+        @focusout="selectedMenuOpen && handleContextMenuFocusout($event)" @keydown.down.prevent="openSelectedNodeMenu"
+        @keydown.esc="selectedMenuOpen && closeContextMenu(true)">
+        {{ nodeAction }}
+        <span v-if="selectedNodeIds.size > 1" class="node-count" aria-hidden="true">{{ selectedNodeIds.size }}</span>
+        <ChevronDown v-else :size="14" aria-hidden="true" />
+      </button>
 
       <button v-if="isMindmapDiagram" type="button" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
 
       <label class="select-control">
         <span>图片背景</span>
-        <select aria-label="图片背景" :value="background" @change="updateBackground">
+        <select aria-label="图片背景" v-model="background">
           <option value="theme">跟随主题</option>
           <option value="white">纯白色</option>
           <option value="transparent">透明</option>
         </select>
       </label>
 
-      <label class="select-control select-control--preview-zoom">
+      <label class="select-control">
         <span>预览缩放</span>
         <select
           aria-label="预览缩放"
@@ -2398,10 +1764,7 @@ onBeforeUnmount(() => {
           <option v-if="isCustomPreviewZoom" :value="previewZoom">
             当前 {{ previewZoomPercent }}%
           </option>
-          <option :value="0.5">50%</option>
-          <option :value="0.75">75%</option>
-          <option :value="1">100%</option>
-          <option :value="1.25">125%</option>
+          <option v-for="zoom in PRESET_PREVIEW_ZOOMS" :key="zoom" :value="zoom">{{ zoom * 100 }}%</option>
         </select>
       </label>
 
@@ -2414,7 +1777,7 @@ onBeforeUnmount(() => {
         回到左上角
       </button>
 
-      <div v-if="isMindmapDiagram || isFlowchartSource(activeDiagramCode)" class="node-search" role="search">
+      <div v-if="supportsNodes" class="node-search" role="search">
         <input v-model="nodeSearch" type="search" aria-label="查找当前展开的节点" :placeholder="foldedBranches.size ? '查找展开节点' : '查找节点'"
           @keydown="handleSearchKeydown" />
         <template v-if="nodeSearch.trim()">
@@ -2426,7 +1789,7 @@ onBeforeUnmount(() => {
 
       <span v-if="outputSizeLabel" class="output-size">
         <Sparkles :size="14" />
-        PNG 将导出为 {{ outputSizeLabel }}
+        PNG {{ outputSizeLabel }}
       </span>
 
       <span v-if="foldedBranches.size" class="fold-notice">
@@ -2443,17 +1806,16 @@ onBeforeUnmount(() => {
 
     </div>
 
-    <DiagramAppearancePanel v-show="appearancePanelOpen && (isMindmapDiagram || isFlowchartSource(activeDiagramCode))"
-      id="diagram-appearance-panel" :model-value="nodeSizing" :mindmap="isMindmapDiagram"
-      @update:model-value="emit('update:nodeSizing', $event)" />
+    <DiagramAppearancePanel v-show="appearancePanelOpen && supportsNodes"
+      id="diagram-appearance-panel" v-model="nodeSizing" :mindmap="isMindmapDiagram" />
 
-    <span id="preview-scroll-help" class="sr-only">
-      可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。聚焦节点后可用 Tab 新建下级并编辑、Enter 新建同级，详细说明见页面顶部快捷键菜单。
+    <span id="preview-scroll-help" class="visually-hidden">
+      可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。<template v-if="supportsNodes">聚焦节点后可用 Tab 新建下级并编辑、Enter 新建同级，详细说明见页面顶部快捷键菜单。</template>
     </span>
 
     <div class="preview-body">
       <MindmapOutline v-if="outlineOpen && isMindmapDiagram" id="mindmap-outline" :nodes="mindmapNodeOptions" :folded="foldedBranches" :selected-id="selectedNodeIds.size === 1 ? [...selectedNodeIds][0] : null"
-        :disabled="isRendering || Boolean(errorMessage)" @locate="locateOutlineNode" @toggle="toggleOutlineBranch" @close="outlineOpen = false" />
+        :disabled="isRendering || Boolean(errorMessage)" @locate="locateNode" @toggle="toggleOutlineBranch" @close="outlineOpen = false" />
     <div
       ref="previewStage"
       class="preview-stage"
@@ -2461,8 +1823,8 @@ onBeforeUnmount(() => {
         'is-transparent': backgroundColor === 'transparent',
         'is-pannable': Boolean(svgMarkup),
         'is-dragging': isDraggingPreview,
-        'is-edge-dragging': Boolean(edgeDrag?.active),
-        'is-sort-dragging': Boolean(sortDrag?.active),
+        'is-edge-dragging': nodeDrag?.active && nodeDrag.mode === 'edge',
+        'is-sort-dragging': nodeDrag?.active && nodeDrag.mode === 'sort',
         'is-connect-mode': connectionMode,
         'is-sort-mode': sortMode,
       }"
@@ -2476,7 +1838,7 @@ onBeforeUnmount(() => {
       @pointermove="handlePreviewPointerMove"
       @pointerup="handlePreviewPointerUp"
       @pointercancel="handlePreviewPointerCancel"
-      @lostpointercapture="handlePreviewLostPointerCapture"
+      @lostpointercapture="handlePreviewPointerCancel"
       @click="handlePreviewClick"
       @dblclick="handlePreviewDoubleClick"
       @contextmenu="handlePreviewContextMenu"
@@ -2500,9 +1862,8 @@ onBeforeUnmount(() => {
         aria-label="节点文字（内联编辑）"
         maxlength="5000"
         rows="1"
-        :disabled="inlineNodeEditorPending"
         @keydown="handleInlineNodeEditorKeydown"
-        @blur="handleInlineNodeEditorBlur"
+        @blur="saveInlineNodeLabel(false)"
         @pointerdown.stop
         @click.stop
         @dblclick.stop
@@ -2556,187 +1917,88 @@ onBeforeUnmount(() => {
     <div
       v-if="contextMenu"
       ref="contextMenuElement"
+      id="diagram-menu"
       class="diagram-context-menu"
-      role="menu"
-      :aria-label="
-        contextMenu.edge
-          ? '连线操作'
-          : contextMenu.nodeIds.length > 1
-            ? '批量节点操作'
-          : contextMenu.nodeId
-            ? isMindmapDiagram
-              ? '脑图节点操作'
-              : '节点操作'
-            : isMindmapDiagram
-              ? '脑图操作'
-              : '画布操作'
-      "
-      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+      :popover="menuPopover ? 'auto' : undefined"
+      tabindex="-1"
+      @beforetoggle="onMenuToggle"
       @contextmenu.prevent
       @keydown="handleContextMenuKeydown"
       @focusout="handleContextMenuFocusout"
     >
-      <p class="diagram-context-menu__title">
-        {{
-          contextMenu.edge
-            ? '连线操作'
-            : contextMenu.nodeIds.length > 1
-              ? `已选 ${contextMenu.nodeIds.length} 个节点`
-            : contextMenu.nodeId
-              ? isMindmapDiagram
-                ? '脑图节点操作'
-                : '节点操作'
-              : isMindmapDiagram
-                ? '脑图操作'
-                : '插入独立节点'
-        }}
-      </p>
-      <template v-if="contextMenu.edge">
-        <button class="diagram-context-menu__item" type="button" role="menuitem"
-          @click="openEdgeLabelEditor(contextMenu.edge)"><span aria-hidden="true">✎</span><span>编辑连接线文字</span></button>
-        <button
-          class="diagram-context-menu__item diagram-context-menu__item--danger"
-          type="button"
-          role="menuitem"
-          @click="deleteContextEdge"
-        >
-          <Trash2 :size="15" aria-hidden="true" />
-          删除这条连线
-        </button>
-        <p class="diagram-context-menu__hint">
-          {{ contextMenu.edge.fromNodeId }} → {{ contextMenu.edge.toNodeId }}
-          <template v-if="(contextMenu.edge.parallelCount ?? 1) > 1">
-            · 第 {{ (contextMenu.edge.occurrence ?? 0) + 1 }}/{{ contextMenu.edge.parallelCount }} 条同向连线
+      <div role="menu" :focusgroup="nativeFocusGroup ? 'menu nomemory' : undefined" :aria-label="menuTitle">
+        <p class="diagram-context-menu__title">
+          {{ contextMenu.nodeIds.length > 1 ? '已选 ' + contextMenu.nodeIds.length + ' 个节点'
+             : !contextMenu.nodeId && !contextMenu.edge && !isMindmapDiagram ? '插入独立节点' : menuTitle }}
+        </p>
+        <template v-if="contextMenu.edge">
+          <DiagramMenuItem symbol="✎" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
+          <DiagramMenuItem :icon="Trash2" danger @click="deleteContextEdge">删除这条连线</DiagramMenuItem>
+          <p class="diagram-context-menu__hint">
+            {{ contextMenu.edge.fromNodeId }} → {{ contextMenu.edge.toNodeId }}
+            <template v-if="(contextMenu.edge.parallelCount ?? 1) > 1">
+              · 第 {{ (contextMenu.edge.occurrence ?? 0) + 1 }}/{{ contextMenu.edge.parallelCount }} 条同向连线
+            </template>
+            · 删除后可撤销
+          </p>
+        </template>
+        <template v-else-if="contextMenu.nodeIds.length > 1">
+          <DiagramMenuItem v-if="!isMindmapDiagram" symbol="◧" @click="openNodeAppearance">设置选中节点外观</DiagramMenuItem>
+          <DiagramMenuItem :icon="Trash2" danger :disabled="!canDeleteSelectedNodes" @click="deleteSelectedNodes"
+            :title="canDeleteSelectedNodes ? undefined : '脑图根节点不能删除，请取消根节点选择'">
+            删除选中节点（{{ contextMenu.nodeIds.length }}）
+          </DiagramMenuItem>
+          <p class="diagram-context-menu__hint">
+            {{ !canDeleteSelectedNodes ? '选中集合包含脑图根节点，批量删除已禁用'
+               : isMindmapDiagram ? '选中父节点时会连同整棵子树删除，删除后可撤销'
+               : '节点及相关连线会一次删除，删除后可撤销' }}
+          </p>
+        </template>
+        <template v-else>
+          <template v-if="contextMenu.nodeId">
+            <DiagramMenuItem symbol="✎" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
+            <DiagramMenuItem v-if="!isMindmapDiagram" symbol="◧" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
+            <DiagramMenuItem symbol="✎" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
+            <DiagramMenuItem :icon="Info" @click="openNodeInspector">查看节点信息</DiagramMenuItem>
+            <hr aria-hidden="true" />
           </template>
-          · 删除后可撤销
-        </p>
-      </template>
-      <template v-else-if="contextMenu.nodeIds.length > 1">
-        <button v-if="!isMindmapDiagram" class="diagram-context-menu__item" type="button" role="menuitem" @click="openNodeAppearance">
-          <span aria-hidden="true">◧</span> 设置选中节点外观
-        </button>
-        <button
-          class="diagram-context-menu__item diagram-context-menu__item--danger"
-          type="button"
-          role="menuitem"
-          :disabled="!canDeleteSelectedNodes"
-          :title="isMindmapDiagram && contextMenu.nodeIds.includes('node_0') ? '脑图根节点不能删除，请取消根节点选择' : undefined"
-          @click="deleteSelectedNodes"
-        >
-          <Trash2 :size="15" aria-hidden="true" />
-          删除选中节点（{{ contextMenu.nodeIds.length }}）
-        </button>
-        <p class="diagram-context-menu__hint">
-          {{
-            isMindmapDiagram && contextMenu.nodeIds.includes('node_0')
-              ? '选中集合包含脑图根节点，批量删除已禁用'
-              : isMindmapDiagram
-                ? '选中父节点时会连同整棵子树删除；删除后可撤销'
-                : '节点及相关连线会一次删除；删除后可撤销'
-          }}
-        </p>
-      </template>
-      <template v-else>
-        <button v-if="contextMenu.nodeId" class="diagram-context-menu__item" type="button" role="menuitem" @click="openNodeAnnotation"><span aria-hidden="true">✎</span> 备注与链接</button>
-        <button v-if="contextMenu.nodeId && !isMindmapDiagram" class="diagram-context-menu__item" type="button" role="menuitem" @click="openNodeAppearance">
-          <span aria-hidden="true">◧</span> 设置节点外观
-        </button>
-        <button
-          v-if="contextMenu.nodeId"
-          class="diagram-context-menu__item"
-          type="button"
-          role="menuitem"
-          @click="editContextNode"
-        >
-          <span aria-hidden="true">✎</span>
-          编辑节点文字
-        </button>
-        <button
-          v-if="contextMenu.nodeId"
-          class="diagram-context-menu__item"
-          type="button"
-          role="menuitem"
-          @click="openNodeInspector"
-        >
-          <Info :size="15" aria-hidden="true" />
-          查看节点信息
-        </button>
-        <div v-if="contextMenu.nodeId" class="diagram-context-menu__separator" role="separator" />
-        <template v-if="isMindmapDiagram && contextMenu.nodeId">
-          <button class="diagram-context-menu__item" type="button" role="menuitem" :disabled="!canFoldContextNode" @click="toggleContextBranch"><span aria-hidden="true">{{ contextFoldedCount ? '+' : '−' }}</span>{{ contextFoldedCount ? `展开分支（${contextFoldedCount} 个节点）` : '折叠下级分支' }}</button>
-          <button class="diagram-context-menu__item" type="button" role="menuitem" :disabled="!canShiftMindmapNode(-1)" @click="shiftContextNode(-1)"><span aria-hidden="true">↑</span> 分支上移</button>
-          <button class="diagram-context-menu__item" type="button" role="menuitem" :disabled="!canShiftMindmapNode(1)" @click="shiftContextNode(1)"><span aria-hidden="true">↓</span> 分支下移</button>
-          <button
-            class="diagram-context-menu__item"
-            type="button"
-            role="menuitem"
-            @click="openInsertNodeEditor('rectangle')"
-          >
-            <ListPlus :size="15" aria-hidden="true" />
-            新增子节点
-          </button>
-          <button
-            v-if="contextMenu.nodeId !== 'node_0'"
-            class="diagram-context-menu__item"
-            type="button"
-            role="menuitem"
-            @click="openInsertSiblingEditor()"
-          >
-            <ListPlus :size="15" aria-hidden="true" />
-            新增同级节点
-          </button>
-          <button
-            v-if="contextMenu.nodeId !== 'node_0'"
-            class="diagram-context-menu__item"
-            type="button"
-            role="menuitem"
-            :disabled="!canMoveContextMindmapNode"
-            :title="canMoveContextMindmapNode ? '选择另一个节点作为新父节点' : '当前没有可移动到的其他父节点'"
-            @click="openMoveNodeDialog"
-          >
-            <MoveRight :size="15" aria-hidden="true" />
-            移动到其他父节点…
-          </button>
+          <template v-if="isMindmapDiagram && contextMenu.nodeId">
+            <DiagramMenuItem :symbol="contextFoldedCount ? '+' : '−'" :disabled="!canFoldContextNode" @click="toggleContextBranch">
+              {{ contextFoldedCount ? '展开分支（' + contextFoldedCount + ' 个节点）' : '折叠下级分支' }}
+            </DiagramMenuItem>
+            <DiagramMenuItem symbol="↑" :disabled="!contextSibling(-1)" @click="shiftContextNode(-1)">分支上移</DiagramMenuItem>
+            <DiagramMenuItem symbol="↓" :disabled="!contextSibling(1)" @click="shiftContextNode(1)">分支下移</DiagramMenuItem>
+            <DiagramMenuItem :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">新增子节点</DiagramMenuItem>
+            <template v-if="contextMenu.nodeId !== 'node_0'">
+              <DiagramMenuItem :icon="ListPlus" @click="openInsertNodeEditor('rectangle', 'sibling')">新增同级节点</DiagramMenuItem>
+              <DiagramMenuItem :icon="MoveRight" :disabled="!canMoveContextMindmapNode" @click="openMoveNodeDialog"
+                :title="canMoveContextMindmapNode ? '选择另一个节点作为新父节点' : '当前没有可移动到的其他父节点'">
+                移动到其他父节点…
+              </DiagramMenuItem>
+            </template>
+          </template>
+          <template v-else-if="!isMindmapDiagram">
+            <DiagramMenuItem v-for="option in nodeShapeOptions" :key="option.value" @click="openInsertNodeEditor(option.value)">
+              <span class="node-shape-icon" :class="'node-shape-icon--' + option.value" aria-hidden="true" />
+              {{ contextMenu.nodeId ? '后接' : '插入' }}{{ option.label }}
+            </DiagramMenuItem>
+          </template>
+          <template v-if="contextMenu.nodeId">
+            <hr aria-hidden="true" />
+            <DiagramMenuItem :icon="Trash2" danger :disabled="isMindmapDiagram && contextMenu.nodeId === 'node_0'"
+              :title="isMindmapDiagram && contextMenu.nodeId === 'node_0' ? '脑图根节点不能删除' : undefined" @click="deleteContextNode">
+              {{ isMindmapDiagram ? '删除节点及子树' : '删除节点及连线' }}
+            </DiagramMenuItem>
+            <p class="diagram-context-menu__hint">
+              {{ !isMindmapDiagram ? '新节点会自动连接到当前节点'
+                : contextMenu.nodeId === 'node_0' ? '根节点受保护，可继续新增子节点' : '结构变化会保留整棵子树，并可撤销' }}
+            </p>
+          </template>
+          <p v-else class="diagram-context-menu__hint">
+            {{ isMindmapDiagram ? '请先右键一个节点，再插入子节点' : '位置由 Mermaid 自动排版' }}
+          </p>
         </template>
-        <template v-else-if="!isMindmapDiagram">
-          <button
-            v-for="option in nodeShapeOptions"
-            :key="option.value"
-            class="diagram-context-menu__item"
-            type="button"
-            role="menuitem"
-            @click="openInsertNodeEditor(option.value)"
-          >
-            <span class="node-shape-icon" :class="`node-shape-icon--${option.value}`" aria-hidden="true" />
-            {{ contextMenu.nodeId ? getInsertMenuLabel(option) : `插入${option.label}` }}
-          </button>
-        </template>
-        <div v-if="contextMenu.nodeId" class="diagram-context-menu__separator" role="separator" />
-        <button
-          v-if="contextMenu.nodeId"
-          class="diagram-context-menu__item diagram-context-menu__item--danger"
-          type="button"
-          role="menuitem"
-          :disabled="isMindmapDiagram && contextMenu.nodeId === 'node_0'"
-          :title="isMindmapDiagram && contextMenu.nodeId === 'node_0' ? '脑图根节点不能删除' : undefined"
-          @click="deleteContextNode"
-        >
-          <Trash2 :size="15" aria-hidden="true" />
-          {{ isMindmapDiagram ? '删除节点及子树' : '删除节点及连线' }}
-        </button>
-        <p v-if="contextMenu.nodeId" class="diagram-context-menu__hint">
-          {{
-            isMindmapDiagram
-              ? contextMenu.nodeId === 'node_0'
-                ? '根节点受保护；可继续新增子节点'
-                : '结构变化会保留整棵子树，并可撤销'
-              : '新节点会自动连接到当前节点'
-          }}
-        </p>
-        <p v-else class="diagram-context-menu__hint">
-          {{ isMindmapDiagram ? '请先右键一个节点，再插入子节点' : '位置由 Mermaid 自动排版' }}
-        </p>
-      </template>
+      </div>
     </div>
 
     <EdgeLabelDialog ref="edgeLabelDialog" :source="activeDiagramCode" @apply="(edge, label) => emit('editEdgeLabel', edge, label)" />
@@ -2793,38 +2055,15 @@ onBeforeUnmount(() => {
           </select>
         </label>
         <div class="node-edit-actions">
-          <button
-            v-if="editingNode.mode !== 'view'"
-            class="button button--secondary"
-            type="button"
-            @click="closeNodeEditor"
-          >
-            取消
+          <button class="button button--secondary" type="button" @click="closeNodeEditor">
+            {{ editingNode.mode === 'view' ? '关闭' : '取消' }}
           </button>
-          <button
-            v-if="editingNode.mode !== 'view'"
-            class="button button--primary"
-            type="submit"
-            :disabled="!canSaveNodeLabel || nodeEditorPending"
-          >
-            {{
-              nodeEditorPending
-                ? '正在应用…'
-                : isMindmapDiagram
-                  ? editingNode.relation === 'sibling'
-                    ? '插入同级节点并重绘'
-                    : '插入子节点并重绘'
-                  : '插入并重绘'
-            }}
+          <button v-if="editingNode.mode === 'view'" class="button button--primary" type="button" @click="switchNodeInspectorToEdit">
+            编辑此节点
           </button>
-          <template v-else>
-            <button class="button button--secondary" type="button" @click="closeNodeEditor">
-              关闭
-            </button>
-            <button class="button button--primary" type="button" @click="switchNodeInspectorToEdit">
-              编辑此节点
-            </button>
-          </template>
+          <button v-else class="button button--primary" type="submit" :disabled="!canSaveNodeLabel">
+            {{ !isMindmapDiagram ? '插入并重绘' : editingNode.relation === 'sibling' ? '插入同级节点并重绘' : '插入子节点并重绘' }}
+          </button>
         </div>
       </form>
     </dialog>
@@ -2833,7 +2072,7 @@ onBeforeUnmount(() => {
       ref="deleteConfirmationDialog"
       class="node-edit-dialog delete-confirm-dialog"
       aria-labelledby="delete-confirm-title"
-      @close="deleteConfirmation = null"
+      @close="!deleteConfirmationDialog?.open && (deleteConfirmation = null)"
     >
       <form class="node-edit-form" @submit.prevent="confirmDeleteNode">
         <div>
@@ -2858,7 +2097,7 @@ onBeforeUnmount(() => {
       ref="moveNodeDialog"
       class="node-edit-dialog"
       aria-labelledby="move-node-title"
-      @close="movingNode = null"
+      @close="!moveNodeDialog?.open && (movingNode = null)"
     >
       <form v-if="movingNode" class="node-edit-form" @submit.prevent="confirmMoveNode">
         <div>
@@ -2899,24 +2138,17 @@ onBeforeUnmount(() => {
       </form>
     </dialog>
 
+    <slot />
   </section>
 </template>
 
 <style scoped>
 .preview-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .preview-body > .preview-stage { min-width: 0; }
-@media (max-width: 760px) { .preview-body { flex-direction: column; } }
 
-.preview-panel {
-  min-width: 0;
-}
-
-.preview-panel:fullscreen,
-.preview-panel.is-fallback-fullscreen {
+.preview-panel:is(:fullscreen, .is-fallback-fullscreen) {
   width: 100vw;
   height: 100dvh;
-  min-width: 0;
-  min-height: 0;
   border: 0;
   border-radius: 0;
   background: var(--surface);
@@ -2933,42 +2165,26 @@ onBeforeUnmount(() => {
   background: #eef0f6;
 }
 
-.preview-panel:fullscreen .preview-header,
-.preview-panel:fullscreen .settings-bar,
-.preview-panel.is-fallback-fullscreen .preview-header,
-.preview-panel.is-fallback-fullscreen .settings-bar {
+.preview-panel:is(:fullscreen, .is-fallback-fullscreen) .preview-header {
   padding-inline: 22px;
-}
-
-/* 全屏预览时标题栏 10 秒无操作自动淡出；顶部透明区域仍可感应鼠标移动。 */
-.preview-panel:fullscreen .preview-header,
-.preview-panel.is-fallback-fullscreen .preview-header {
   transition: opacity 180ms ease;
 }
 
-.preview-panel.is-fullscreen-header-hidden .preview-header {
+.preview-panel.is-fullscreen-header-hidden :is(.preview-header, .settings-bar) {
   position: absolute;
+  inset-inline: 0;
+  opacity: 0;
+}
+
+.preview-panel.is-fullscreen-header-hidden .preview-header {
   inset: 0 0 auto;
   z-index: 5;
-  box-sizing: border-box;
-  width: 100%;
   height: 48px;
-  opacity: 0;
-  pointer-events: auto;
 }
 
 .preview-panel.is-fullscreen-header-hidden .settings-bar {
-  position: absolute;
   top: 48px;
-  right: 0;
-  left: 0;
   z-index: 4;
-  box-sizing: border-box;
-  width: 100%;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  opacity: 0;
   pointer-events: none;
 }
 
@@ -2977,17 +2193,32 @@ onBeforeUnmount(() => {
 }
 
 .fold-notice { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
+/* Reserve the same space before, during and after Tab, so the controls
+   cannot wrap to a different row as selection is cleared and restored. */
+.node-actions { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-inline-size: 100px; }
+.node-actions:disabled { opacity: .55; cursor: default; }
+.node-count { min-inline-size: 18px; padding-inline: 2px; border-radius: 5px; font-size: 10px; line-height: 18px; background: #ebeaff; color: var(--primary-strong); }
 .node-search { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11px; }
 .node-search input { width: 130px; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; font: 12px var(--font-sans); }
 
-.preview-panel:fullscreen .preview-stage,
-.preview-panel.is-fallback-fullscreen .preview-stage {
-  min-height: 0;
-}
-
 .preview-header {
   min-height: 48px;
-  padding: 5px 12px;
+  gap: 8px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.preview-header .panel-title-wrap { flex: none; gap: 7px; }
+.export-actions > :is(.button, .diagram-kind-label) { flex: none; white-space: nowrap; }
+
+@container (width < 800px) {
+  .export-actions > :is(.button, .diagram-kind-label) {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .select-control, .reset-view-button { white-space: nowrap; }
+  .node-search input { width: 110px; }
 }
 
 .preview-header .panel-icon {
@@ -2995,21 +2226,14 @@ onBeforeUnmount(() => {
   height: 30px;
 }
 
-.preview-header .panel-subtitle {
-  display: none;
-}
-
 .export-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  align-items: center;
   min-width: 0;
   overflow-x: auto;
   margin-left: auto;
   scrollbar-width: none;
-}
-
-.export-actions::-webkit-scrollbar {
-  display: none;
 }
 
 .button {
@@ -3017,8 +2241,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 0 13px;
+  min-height: 34px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 9px;
   font: 650 13px/1 var(--font-sans);
@@ -3083,12 +2307,26 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 9px;
+  gap: 6px 8px;
   flex: 0 0 auto;
-  min-height: 52px;
-  padding: 8px 14px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--border);
   background: #fbfbfd;
+}
+
+.preview-panel:is(:fullscreen, .is-fallback-fullscreen) .settings-bar {
+  flex: 0 0 44px;
+  flex-wrap: nowrap;
+  padding: 6px 22px;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.preview-panel:is(:fullscreen, .is-fallback-fullscreen) .settings-bar > * {
+  flex: none;
+  width: auto;
 }
 
 .select-control {
@@ -3102,32 +2340,18 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.select-control input {
-  width: 76px;
+.select-control select, .reset-view-button {
   height: 30px;
-  box-sizing: border-box;
-  padding: 0 7px;
+  padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  color: var(--text-secondary);
-  background: var(--surface);
-  font: 600 12px var(--font-sans);
-}
-
-.select-control select {
-  height: 30px;
-  padding: 0 26px 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  outline: none;
   color: var(--text-secondary);
   background: var(--surface);
   font: 600 12px/1 var(--font-sans);
   cursor: pointer;
 }
 
-.select-control select:hover,
-.select-control select:focus {
+.select-control select:is(:hover, :focus) {
   border-color: #bbb6f6;
 }
 
@@ -3138,13 +2362,13 @@ onBeforeUnmount(() => {
 }
 
 .theme-picker select {
-  min-width: 142px;
-  padding-left: 54px;
+  min-width: 140px;
+  padding-left: 48px;
 }
 
 .theme-palette {
   position: absolute;
-  left: 9px;
+  left: 7px;
   z-index: 1;
   display: inline-flex;
   align-items: center;
@@ -3160,40 +2384,35 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgb(28 35 59 / 10%);
 }
 
-.output-size {
+.output-size, .theme-warning {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
-  color: #5756c9;
   font-size: 11.5px;
   font-weight: 650;
+}
+
+.output-size {
+  min-inline-size: 145px;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  color: #5756c9;
   white-space: nowrap;
 }
 
 .theme-warning {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   width: 100%;
   color: #9a4f08;
-  font-size: 11.5px;
-  font-weight: 650;
 }
 
 .reset-view-button {
-  flex: 0 0 auto;
-  height: 30px;
-  padding: 0 9px;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  font: 600 12px/1 var(--font-sans);
-  cursor: pointer;
+  flex: none;
+  padding-inline: 9px;
 }
 
-.reset-view-button:hover,
+.reset-view-button:hover:not(:disabled),
 .reset-view-button:focus-visible {
   color: var(--primary-strong);
   border-color: #bbb6f6;
@@ -3204,11 +2423,8 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: scroll;
-  scrollbar-color: #7c80ad #e9ebf2;
+  scroll-padding: 12px;
   scrollbar-gutter: stable both-edges;
-  scrollbar-width: auto;
-  overscroll-behavior: contain;
   background: #ffffff;
 }
 
@@ -3216,76 +2432,30 @@ onBeforeUnmount(() => {
   cursor: grab;
 }
 
-.preview-stage.is-dragging,
-.preview-stage.is-dragging .diagram-viewport {
+.preview-stage.is-sort-mode .diagram :deep(g.is-node-editable) {
+  cursor: grab;
+}
+
+.preview-stage:is(.is-dragging, .is-sort-dragging),
+.preview-stage:is(.is-dragging, .is-sort-dragging) .diagram-viewport,
+.preview-stage.is-sort-dragging .diagram :deep(g.is-node-editable) {
   cursor: grabbing;
   user-select: none;
 }
 
 .preview-stage.is-edge-dragging,
-.preview-stage.is-edge-dragging .diagram-viewport {
+.preview-stage.is-edge-dragging .diagram-viewport,
+.preview-stage.is-edge-dragging .diagram :deep(g.is-node-editable) {
   cursor: crosshair;
   user-select: none;
 }
 
-.preview-stage.is-sort-mode .diagram :deep(g.node.is-node-editable),
-.preview-stage.is-sort-mode .diagram :deep(g.rough-node.is-node-editable) {
-  cursor: grab;
-}
-
-.preview-stage.is-sort-dragging,
-.preview-stage.is-sort-dragging .diagram-viewport,
-.preview-stage.is-sort-dragging .diagram :deep(g.node.is-node-editable),
-.preview-stage.is-sort-dragging .diagram :deep(g.rough-node.is-node-editable) {
-  cursor: grabbing;
-  user-select: none;
-}
-
-.preview-stage.is-edge-dragging .diagram :deep(g.node.is-node-editable),
-.preview-stage.is-edge-dragging .diagram :deep(g.rough-node.is-node-editable) {
-  cursor: crosshair;
-}
-
-.preview-stage::-webkit-scrollbar {
-  width: 14px;
-  height: 14px;
-}
-
-.preview-stage::-webkit-scrollbar-track {
-  background: #e9ebf2;
-}
-
-.preview-stage::-webkit-scrollbar-thumb {
-  min-width: 46px;
-  min-height: 46px;
-  border: 3px solid #e9ebf2;
-  border-radius: 999px;
-  background: #7c80ad;
-}
-
-.preview-stage::-webkit-scrollbar-thumb:hover {
-  background: #626795;
-}
-
-.preview-stage::-webkit-scrollbar-corner {
-  background: #e9ebf2;
-}
-
-.preview-stage.is-transparent {
-  background-color: #fff;
-  background-image: linear-gradient(45deg, #e9eaf0 25%, transparent 25%),
-    linear-gradient(-45deg, #e9eaf0 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #e9eaf0 75%),
-    linear-gradient(-45deg, transparent 75%, #e9eaf0 75%);
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-  background-size: 16px 16px;
-}
+.preview-stage.is-transparent { --grid-color: #e9eaf0; }
 
 .diagram-viewport {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   width: max-content;
   min-width: 100%;
   min-height: 100%;
@@ -3296,7 +2466,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   min-width: 0;
-  padding: 24px;
+  padding: 16px;
 }
 
 .diagram {
@@ -3310,7 +2480,11 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-.diagram :deep(svg) {
+.diagram-viewport.is-fit .diagram :deep(> svg) {
+  height: var(--fit-height, 100%) !important;
+}
+
+.diagram :deep(> svg) {
   display: block;
   width: 100% !important;
   height: 100% !important;
@@ -3318,31 +2492,20 @@ onBeforeUnmount(() => {
   max-height: none !important;
 }
 
-.diagram :deep(g.node.is-node-editable),
-.diagram :deep(g.rough-node.is-node-editable) {
+.diagram :deep(g.is-node-editable) {
   cursor: pointer;
   user-select: none;
-  -webkit-user-select: none;
 }
 
-.diagram :deep(g.node.is-node-editable text),
-.diagram :deep(g.rough-node.is-node-editable text) {
+.diagram :deep(g.is-node-editable text) {
   user-select: none;
-  -webkit-user-select: none;
 }
 
-.preview-stage.is-connect-mode .diagram :deep(g.node.is-node-editable),
-.preview-stage.is-connect-mode .diagram :deep(g.rough-node.is-node-editable) {
+.preview-stage.is-connect-mode .diagram :deep(g.is-node-editable) {
   cursor: crosshair;
 }
 
-.connection-mode-button[aria-pressed='true'] {
-  color: var(--primary-strong);
-  border-color: #aaa5ef;
-  background: #f1f0ff;
-  box-shadow: inset 0 0 0 1px rgb(99 102 241 / 12%);
-}
-
+.connection-mode-button[aria-pressed='true'],
 .sort-mode-button[aria-pressed='true'] {
   color: var(--primary-strong);
   border-color: #aaa5ef;
@@ -3365,56 +2528,46 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.diagram :deep(g.node.is-edge-drop-target),
-.diagram :deep(g.rough-node.is-edge-drop-target) {
+.diagram :deep(g.is-edge-drop-target) {
   filter: drop-shadow(0 0 0.45rem rgb(99 102 241 / 72%));
 }
 
-.diagram :deep(g.node.is-sort-drop-target),
-.diagram :deep(g.rough-node.is-sort-drop-target) {
+.diagram :deep(g.is-sort-drop-target) {
   filter:
     drop-shadow(0 0 0.2rem #fff)
     drop-shadow(0 0 0.55rem rgb(14 165 233 / 88%));
 }
 
-.diagram :deep(g.node.is-sort-drop-target :is(rect, polygon, circle, ellipse, path)),
-.diagram :deep(g.rough-node.is-sort-drop-target :is(rect, polygon, circle, ellipse, path)) {
+.diagram :deep(g.is-sort-drop-target :is(rect, polygon, circle, ellipse, path)) {
   stroke: #0284c7 !important;
   stroke-width: 4px !important;
 }
 
-.diagram :deep(g.node.is-node-editable:focus-visible),
-.diagram :deep(g.rough-node.is-node-editable:focus-visible) {
+.diagram :deep(g.is-node-editable:focus-visible) {
   outline: 3px solid rgb(99 102 241 / 58%);
   outline-offset: 4px;
 }
 
 .diagram :deep(.is-branch-folded) { outline: 1px dashed #6366f1; outline-offset: 4px; }
 
-.diagram :deep(g.node.is-node-selected),
-.diagram :deep(g.rough-node.is-node-selected) {
+.diagram :deep(g.is-node-selected) {
   filter:
     drop-shadow(0 0 2px #fff)
     drop-shadow(0 0 8px rgb(67 56 202 / 95%));
 }
 
-.diagram :deep(g.node.is-node-selected :is(rect, polygon, circle, ellipse, path)),
-.diagram :deep(g.rough-node.is-node-selected :is(rect, polygon, circle, ellipse, path)) {
+.diagram :deep(g.is-node-selected :is(rect, polygon, circle, ellipse, path)) {
   stroke: #4338ca !important;
   stroke-width: 4px !important;
 }
 
-.diagram :deep(g.node.is-inline-editing text),
-.diagram :deep(g.node.is-inline-editing foreignObject),
-.diagram :deep(g.rough-node.is-inline-editing text),
-.diagram :deep(g.rough-node.is-inline-editing foreignObject) {
+.diagram :deep(g.is-inline-editing :is(text, foreignObject)) {
   visibility: hidden;
 }
 
 .inline-node-editor {
   position: absolute;
   z-index: 4;
-  box-sizing: border-box;
   min-width: 80px;
   min-height: 32px;
   margin: 0;
@@ -3435,20 +2588,19 @@ onBeforeUnmount(() => {
   border-color: #4f46e5;
 }
 
-.inline-node-editor:disabled {
-  cursor: progress;
-  opacity: 0.8;
-}
-
 .diagram :deep(path.edge-hit-area) {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 20px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
   cursor: context-menu;
+  outline: none;
 }
 
-.diagram :deep(path.edge-hit-area:hover),
-.diagram :deep(path.edge-hit-area:focus-visible) {
-  stroke: rgb(99 102 241 / 58%);
-  stroke-width: 10;
-  outline: none;
+.diagram :deep(path.edge-hit-area:is(:hover, :focus-visible)) {
+  stroke: rgb(99 102 241 / 22%);
 }
 
 .edge-drag-overlay {
@@ -3474,7 +2626,8 @@ onBeforeUnmount(() => {
 .diagram-context-menu {
   position: fixed;
   z-index: 1200;
-  display: grid;
+  inset: auto;
+  margin: 0;
   width: 224px;
   max-height: calc(100dvh - 16px);
   padding: 6px;
@@ -3501,7 +2654,8 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-.diagram-context-menu__separator {
+.diagram-context-menu hr {
+  border: 0;
   height: 1px;
   margin: 5px 4px;
   background: var(--border);
@@ -3525,8 +2679,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.diagram-context-menu__item:hover,
-.diagram-context-menu__item:focus-visible {
+.diagram-context-menu__item:enabled:is(:hover, :focus-visible) {
   color: var(--primary-strong);
   background: #f2f1ff;
 }
@@ -3535,8 +2688,7 @@ onBeforeUnmount(() => {
   color: #b2384f;
 }
 
-.diagram-context-menu__item--danger:hover,
-.diagram-context-menu__item--danger:focus-visible {
+.diagram-context-menu__item--danger:enabled:is(:hover, :focus-visible) {
   color: #9b243c;
   background: #fff0f2;
 }
@@ -3547,14 +2699,7 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-.diagram-context-menu__item:disabled:hover,
-.diagram-context-menu__item:disabled:focus-visible {
-  color: var(--text-faint);
-  background: transparent;
-}
-
 .node-shape-icon {
-  box-sizing: border-box;
   display: block;
   width: 15px;
   height: 12px;
@@ -3614,21 +2759,24 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.node-edit-form textarea {
-  box-sizing: border-box;
+.node-edit-form :is(textarea, select) {
   width: 100%;
-  min-height: 118px;
-  padding: 11px 12px;
-  resize: vertical;
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   outline: none;
   background: #fbfbfd;
-  font: 500 13px/1.55 var(--font-sans);
+  font: 500 13px var(--font-sans);
 }
 
-.node-edit-form textarea:focus {
+.node-edit-form textarea {
+  min-height: 118px;
+  padding: 11px 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.node-edit-form :is(textarea, select):focus {
   border-color: #8b87ed;
   box-shadow: 0 0 0 3px rgb(99 102 241 / 12%);
 }
@@ -3647,21 +2795,8 @@ onBeforeUnmount(() => {
 }
 
 .node-edit-field select {
-  box-sizing: border-box;
-  width: 100%;
   min-height: 40px;
   padding: 0 11px;
-  color: var(--text-primary);
-  border: 1px solid var(--border-strong);
-  border-radius: 9px;
-  outline: none;
-  background: #fbfbfd;
-  font: 500 13px var(--font-sans);
-}
-
-.node-edit-field select:focus {
-  border-color: #8b87ed;
-  box-shadow: 0 0 0 3px rgb(99 102 241 / 12%);
 }
 
 .node-edit-actions {
@@ -3742,213 +2877,6 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.shortcut-help {
-  position: relative;
-  flex: 0 0 auto;
-  color: var(--text-secondary);
-}
-
-.shortcut-help--app-header .shortcut-help__panel {
-  top: calc(100% + 8px);
-  bottom: auto;
-}
-
-.shortcut-help summary {
-  min-height: 24px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  outline: none;
-  background: var(--surface);
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  list-style: none;
-}
-
-.shortcut-help summary::-webkit-details-marker {
-  display: none;
-}
-
-.shortcut-help summary::after {
-  display: inline-block;
-  margin-left: 5px;
-  content: '⌄';
-  color: var(--text-faint);
-  transition: transform 150ms ease;
-}
-
-.shortcut-help[open] summary::after {
-  transform: rotate(180deg);
-}
-
-.shortcut-help summary:hover,
-.shortcut-help summary:focus-visible {
-  color: var(--primary-strong);
-  border-color: #aaa5ef;
-  background: #f7f6ff;
-}
-
-.shortcut-help__panel {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  z-index: 6;
-  width: min(390px, calc(100vw - 28px));
-  max-height: min(510px, 70vh);
-  padding: 10px 12px;
-  overflow-y: auto;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 98%);
-  box-shadow: 0 12px 30px rgb(25 31 58 / 18%);
-  font-size: 11px;
-}
-
-.shortcut-help__title {
-  margin: 0 0 7px;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 750;
-}
-
-.shortcut-help__panel dl {
-  display: grid;
-  gap: 5px;
-  margin: 0;
-}
-
-.shortcut-help__panel dl > div {
-  display: grid;
-  grid-template-columns: minmax(132px, auto) 1fr;
-  gap: 10px;
-  align-items: baseline;
-}
-
-.shortcut-help__panel dt {
-  color: var(--primary-strong);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.shortcut-help__panel dd {
-  margin: 0;
-  color: var(--text-faint);
-  line-height: 1.35;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-@media (max-width: 1220px) {
-  .select-control:not(.appearance-control) > span:first-child {
-    display: none;
-  }
-
-  .output-size {
-    width: 100%;
-    margin-left: 0;
-  }
-}
-
-@media (max-width: 960px) {
-  .preview-stage {
-    min-height: 360px;
-  }
-}
-
-@media (max-width: 640px) {
-  .preview-panel:fullscreen .panel-subtitle,
-  .preview-panel:fullscreen .output-size,
-  .preview-panel.is-fallback-fullscreen .panel-subtitle,
-  .preview-panel.is-fallback-fullscreen .output-size {
-    display: none;
-  }
-
-  .preview-header {
-    flex-wrap: wrap;
-  }
-
-  .export-actions {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .button {
-    flex: 1;
-    min-width: max-content;
-  }
-
-  .settings-bar {
-    gap: 6px;
-  }
-
-  .select-control {
-    flex: 1 0 110px;
-    min-width: 110px;
-  }
-
-  .select-control select {
-    width: 100%;
-  }
-
-}
-
-/* 全屏工具栏始终保持单行；窄屏通过横向滚动访问全部设置。 */
-.preview-panel:fullscreen .settings-bar,
-.preview-panel.is-fallback-fullscreen .settings-bar {
-  flex: 0 0 44px;
-  flex-wrap: nowrap;
-  width: 100%;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  padding-block: 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-inline: contain;
-  white-space: nowrap;
-  scrollbar-width: thin;
-}
-
-.preview-panel:fullscreen .select-control,
-.preview-panel:fullscreen .output-size,
-.preview-panel:fullscreen .theme-warning,
-.preview-panel.is-fallback-fullscreen .select-control,
-.preview-panel.is-fallback-fullscreen .output-size,
-.preview-panel.is-fallback-fullscreen .theme-warning {
-  flex: 0 0 auto;
-}
-
-.preview-panel:fullscreen .select-control select,
-.preview-panel.is-fallback-fullscreen .select-control select {
-  width: auto;
-}
-
-.preview-panel:fullscreen .output-size,
-.preview-panel:fullscreen .theme-warning,
-.preview-panel.is-fallback-fullscreen .output-size,
-.preview-panel.is-fallback-fullscreen .theme-warning {
-  width: auto;
-}
-
-.preview-panel:fullscreen .theme-warning,
-.preview-panel.is-fallback-fullscreen .theme-warning {
-  white-space: nowrap;
-}
-</style>
-
-<style scoped>
 .diagram :deep(.is-edge-label-editable) { cursor: text; pointer-events: all; }
 .diagram :deep(.is-edge-label-editable:hover) { filter: brightness(.88); }
 </style>

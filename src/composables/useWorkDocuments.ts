@@ -1,222 +1,281 @@
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_DOCUMENTS, createWorkDocument,
-  importWorkDocument, parseLibrary, saveLibrary, serializeWorkDocument,
+import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
+import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, MAX_DOCUMENTS, createWorkDocument,
+  importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
+import { documentTemplates } from '../data/examples'
 import { saveBlob } from '../utils/exportDiagram'
 
 export function useWorkDocuments(
   props: { content: DocumentContent; disabled: boolean },
   emit: { (event: 'load', document: WorkDocument): void; (event: 'saved', value: boolean): void },
 ) {
-const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
-const active = computed(() => library.value.documents.find(item => item.id === library.value.activeId))
-const status = ref('正在读取文档…')
-const fileInput = ref<HTMLInputElement | null>(null)
-const importing = ref(false)
-let timer: number | undefined
-let ready = false
-let disposed = false
-let storageConflict = ''
-let expectedStored: string | null = null
-let savedSuccessfully = false
+  const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
+  const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
+  const active = computed(() => findDocument(library.value.activeId))
+  const status = ref('正在读取文档…')
+  const fileInput = ref<HTMLInputElement | null>(null)
+  const importing = ref(false)
+  const pending = ref(0)
+  const writing = computed(() => pending.value > 0)
+  let timer: number | undefined
+  let ready = false
+  let disposed = false
+  let storageConflict = ''
+  let expectedStored: string | null = null
+  let savedSuccessfully = false
+  let validSnapshot = false
 
-function capture() {
-  if (!active.value) return
-  const next = JSON.parse(JSON.stringify(props.content)) as DocumentContent
-  if (active.value.code !== next.code || JSON.stringify(active.value.settings) !== JSON.stringify(next.settings)) {
-    Object.assign(active.value, next, { updatedAt: new Date().toISOString() })
+  const conflictMessage = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
+
+  function capture() {
+    const current = active.value
+    const { code, settings } = props.content
+    if (!current || (current.code === code && JSON.stringify(current.settings) === JSON.stringify(settings))) return false
+    // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
+    // never encode the whole source string on each keystroke.
+    current.code = code
+    current.settings = { ...settings, nodeSizing: { ...settings.nodeSizing } }
+    current.updatedAt = new Date().toISOString()
+    return true
   }
-}
-function persist() {
-  window.clearTimeout(timer)
-  try {
-    if (!storageConflict && localStorage.getItem(LIBRARY_KEY) !== expectedStored) {
-      storageConflict = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
+
+  function activate(document: WorkDocument) {
+    library.value.activeId = document.id
+    emit('load', structuredClone(toRaw(document)))
+  }
+
+  // Read, verify, back up and publish under one origin-wide lock. Build each
+  // edit after acquiring it so typing while waiting cannot lose a change.
+  // Queue this tab's work only. A waiting tab may still see the old value
+  // while Chrome propagates a large localStorage write across processes.
+  let tail = Promise.resolve()
+  function write<T>(action: () => T) {
+    if (!window.navigator?.locks) return action()
+    const result = tail.then(() => window.navigator.locks.request(LIBRARY_KEY, { ifAvailable: true }, lock => {
+      if (disposed) return false
+      if (!lock) {
+        markConflict()
+        return false
+      }
+      return action()
+    })).catch(() => {
+      savedSuccessfully = false
+      emit('saved', false)
+      status.value = '无法保存文档，请先导出当前内容备份。'
+      return false
+    })
+    tail = result.then(() => {})
+    return result
+  }
+  function edit<Args extends unknown[]>(action: (...args: Args) => boolean | undefined) {
+    return (...args: Args) => {
+      if (importing.value || props.disabled) return false
+      if (!window.navigator?.locks) return action(...args)
+      pending.value++
+      return Promise.resolve(write(() => action(...args))).finally(() => { pending.value-- })
     }
-    if (storageConflict) throw new Error(storageConflict)
-    saveLibrary(localStorage, library.value)
-    expectedStored = JSON.stringify(library.value)
-    savedSuccessfully = true
-    emit('saved', true)
-    status.value = '文档与出图设置已保存到此浏览器'
-  } catch (error) {
+  }
+
+  function persist(next = library.value, purgeTrash = false) {
+    window.clearTimeout(timer)
+    try {
+      if (storageConflict) throw new LibraryConflict()
+      expectedStored = saveLibrary(localStorage, next, { source: expectedStored, valid: validSnapshot, purgeTrash })
+      validSnapshot = true
+      savedSuccessfully = true
+      emit('saved', true)
+      status.value = '文档与出图设置已保存到此浏览器'
+    } catch (error) {
+      savedSuccessfully = false
+      emit('saved', false)
+      if (error instanceof LibraryConflict) storageConflict ||= conflictMessage
+      status.value = storageConflict || '本地保存失败，当前内容仍在内存中，请导出文档备份。'
+    }
+    return savedSuccessfully
+  }
+  // Publish structural edits only after the browser accepts the snapshot.
+  function commit(patch: Partial<DocumentLibrary>, purgeTrash = false) {
+    capture()
+    // If running from the backup, secure a good primary before pruning it.
+    if (purgeTrash && !validSnapshot && !persist()) return false
+    const next = { ...library.value, ...patch }
+    if (!persist(next, purgeTrash)) return false
+    const switching = next.activeId !== library.value.activeId
+    library.value = next
+    if (switching) activate(active.value!)
+    return true
+  }
+  function selectDocument(id: string) {
+    if (!findDocument(id)) return false
+    return id === library.value.activeId || commit({ activeId: id })
+  }
+  function addDocument(document: WorkDocument, trash = library.value.trash) {
+    if (library.value.documents.length >= MAX_DOCUMENTS) {
+      status.value = `最多保存 ${MAX_DOCUMENTS} 份文档，请先移除不用的文档。`
+      return false
+    }
+    return commit({ documents: [...library.value.documents, document], activeId: document.id, trash })
+  }
+  function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap') {
+    const template = documentTemplates.find(item => item.id === templateId)
+    if (!template || !title.trim()) return false
+    return addDocument(createWorkDocument({
+      settings: { ...props.content.settings, layout: 'source',
+        theme: template.id === 'mindmap' ? 'business-blue' : props.content.settings.theme },
+      code: template.code,
+    }, title))
+  }
+  function duplicate(id = library.value.activeId) {
+    capture()
+    const document = findDocument(id)
+    if (!document) return false
+    if (document.code.length > MAX_SOURCE_LENGTH) {
+      status.value = '源码超过文档大小上限，请导出源码后拆分。'
+      return false
+    }
+    const base = document.title.replace(/ 副本(?: \d+)?$/, '')
+    return addDocument(createWorkDocument(document, availableTitle(library.value.documents, base, ' 副本')))
+  }
+  function rename(id: string, title: string) {
+    const document = findDocument(id)
+    if (!document || !title.trim()) return false
+    capture()
+    const next = documentTitle(title)
+    return document.title === next || commit({ documents: library.value.documents.map(item =>
+      item.id === id ? { ...toRaw(item), title: next, updatedAt: new Date().toISOString() } : item) })
+  }
+  function exportDocument(id = library.value.activeId) {
+    capture()
+    const document = findDocument(id) ?? library.value.trash?.find(item => item.id === id)
+    if (!document) return
+    const name = document.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
+    if (document.code.length > MAX_SOURCE_LENGTH) {
+      saveBlob(new Blob([document.code], {type: 'text/plain;charset=utf-8'}), name + '.txt')
+      status.value = '源码超过文档大小上限，已单独导出源码，不包含出图设置。'
+      return
+    }
+    saveBlob(new Blob([serializeWorkDocument(document)], { type: 'application/json' }), `${name}.mermaid-studio.json`)
+  }
+  async function importDocument(event: Event) {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    importing.value = true
+    try {
+      if (file.size > MAX_DOCUMENT_FILE_BYTES) throw new Error('文档超过 31 MiB，请拆分后导入。')
+      const document = importWorkDocument(await file.text())
+      if (!disposed) return await write(() => addDocument(document))
+    } catch (error) {
+      if (!disposed) status.value = error instanceof SyntaxError ? '文件不是有效 JSON，请选择导出的可编辑文档。' : error instanceof Error ? error.message : '导入失败。'
+    } finally { importing.value = false; input.value = '' }
+  }
+  function removeDocument(id = library.value.activeId) {
+    const document = findDocument(id)
+    if (!document) return
+    const { documents, activeId, trash = [] } = library.value
+    if (trash.length >= MAX_DOCUMENTS) { status.value = '回收站已满，请先恢复或清空回收站。'; return false }
+    const items = documents.filter(item => item.id !== id)
+    if (!items.length) items.push(createWorkDocument({ ...props.content, code: '' }))
+    const next = items[Math.min(documents.indexOf(document), items.length - 1)]
+    return commit({ documents: items, trash: [...trash, document], activeId: id === activeId ? next.id : activeId })
+  }
+  function restoreDocument(id: string) {
+    const trash = library.value.trash ?? []
+    const document = trash.find(item => item.id === id)
+    return !!document && addDocument(document, trash.filter(item => item.id !== id))
+  }
+  function emptyTrash(id?: string) {
+    const trash = library.value.trash ?? []
+    if (id !== undefined && !trash.some(item => item.id === id)) return false
+    return commit({ trash: id === undefined ? [] : trash.filter(item => item.id !== id) }, true)
+  }
+
+  function recoverBackup() {
+    try {
+      const source = localStorage.getItem(BACKUP_KEY)
+      if (!source) throw new Error('尚无可恢复备份。')
+      const backup = parseBackup(source)
+      const document = backup.documents.find(item => item.id === library.value.activeId)
+      if (!document) throw new Error('上一次备份不包含当前文档。')
+      return addDocument(createWorkDocument(document, availableTitle(library.value.documents, document.title, ' 恢复副本')))
+    } catch (error) { status.value = error instanceof Error ? error.message : '备份读取失败。' }
+  }
+  function handleStorage(event: StorageEvent) {
+    if (event.key !== LIBRARY_KEY && event.key !== null) return
+    if (event.newValue === expectedStored) return
+    markConflict()
+  }
+  function markConflict() {
+    storageConflict = conflictMessage
+    savedSuccessfully = false
+    window.clearTimeout(timer)
+    emit('saved', false)
+    status.value = conflictMessage
+  }
+  function flush() {
+    if (ready && (capture() || !savedSuccessfully)) persist()
+  }
+  function beforeLeave(event: BeforeUnloadEvent) {
+    flush()
+    if (writing.value || !savedSuccessfully) { event.preventDefault(); event.returnValue = '' }
+  }
+  watch(() => props.content, () => {
+    if (!ready || !capture()) return
     savedSuccessfully = false
     emit('saved', false)
-    status.value = storageConflict && error instanceof Error ? error.message : '本地保存失败，当前内容仍在内存中，请导出文档备份。'
-  }
-}
-function syncCurrent() { capture(); persist() }
-function selectDocument(id: string) {
-  if (props.disabled || importing.value || id === library.value.activeId) return
-  const document = library.value.documents.find(item => item.id === id)
-  if (!document) return
-  capture()
-  library.value.activeId = id
-  emit('load', JSON.parse(JSON.stringify(document)))
-  persist()
-}
-function addDocument(document: WorkDocument) {
-  if (library.value.documents.length >= MAX_DOCUMENTS) {
-    status.value = `最多保存 ${MAX_DOCUMENTS} 份文档，请保留文件备份。`
-    return
-  }
-  capture()
-  library.value.documents.push(document)
-  library.value.activeId = document.id
-  emit('load', JSON.parse(JSON.stringify(document)))
-  persist()
-}
-function newDocument() {
-  addDocument(createWorkDocument({
-    ...props.content,
-    // Keep the UI in "follow code" mode; the code itself selects the tree layout.
-    settings: { ...props.content.settings, theme: 'business-blue', layout: 'source' },
-    code: `\`\`\`mermaid
----
-config:
-  layout: dagre
----
-mindmap
-  root((中心主题))
-    分支一
-    分支二
-\`\`\``,
-  }, '新脑图'))
-}
-function duplicate() {
-  addDocument(createWorkDocument(props.content, `${active.value?.title || '文档'} 副本`))
-}
-function rename(event: Event) {
-  if (!active.value) return
-  const input = event.target as HTMLInputElement
-  active.value.title = input.value.trim().slice(0, 80) || '未命名文档'
-  active.value.updatedAt = new Date().toISOString()
-  input.value = active.value.title
-  syncCurrent()
-}
-function exportDocument() {
-  capture()
-  if (!active.value) return
-  const name = active.value.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
-  saveBlob(new Blob([serializeWorkDocument(active.value)], { type: 'application/json' }), `${name}.mermaid-studio.json`)
-}
-async function importDocument(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  importing.value = true
-  try {
-    if (file.size > MAX_DOCUMENT_FILE_BYTES) throw new Error('文档超过 5 MB，请拆分后导入。')
-    const document = importWorkDocument(await file.text())
-    if (!disposed) addDocument(document)
-  } catch (error) {
-    if (!disposed) status.value = error instanceof SyntaxError ? '文件不是有效 JSON，请选择导出的可编辑文档。' : error instanceof Error ? error.message : '导入失败。'
-  } finally { importing.value = false; input.value = '' }
-}
-function removeCurrent() {
-  if (props.disabled || importing.value || !active.value) return
-  const trash = library.value.trash ??= []
-  if (trash.length >= MAX_DOCUMENTS) { status.value = '回收站已满，请先恢复或清空回收站。'; return }
-  capture()
-  const removed = active.value
-  const remaining = library.value.documents.filter(document => document.id !== removed.id)
-  if (!remaining.length) remaining.push(createWorkDocument({ ...props.content, code: '' }, '未命名文档'))
-  trash.push(JSON.parse(JSON.stringify(removed)))
-  library.value.documents = remaining
-  library.value.activeId = remaining[0].id
-  emit('load', JSON.parse(JSON.stringify(remaining[0])))
-  persist()
-}
-function restoreDocument(id: string) {
-  if (props.disabled || importing.value) return
-  const document = library.value.trash?.find(item => item.id === id)
-  if (!document) return
-  if (library.value.documents.length >= MAX_DOCUMENTS) { status.value = '文档列表已满，请先将不用的文档移到回收站。'; return }
-  capture()
-  library.value.trash = library.value.trash!.filter(item => item.id !== id)
-  library.value.documents.push(document)
-  library.value.activeId = id
-  emit('load', JSON.parse(JSON.stringify(document)))
-  persist()
-}
-function emptyTrash() {
-  if (props.disabled || importing.value) return
-  library.value.trash = []
-  persist()
-}
+    if (storageConflict) { status.value = storageConflict; return }
+    status.value = '正在保存…'
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => write(() => persist()), 600)
+  }, { deep: true })
 
-function recoverBackup() {
-  try {
-    const source = localStorage.getItem(BACKUP_KEY)
-    if (!source) throw new Error('尚无可恢复备份。')
-    const backup = parseLibrary(source)
-    const document = backup.documents.find(item => item.id === library.value.activeId)
-    if (!document) throw new Error('上一次备份不包含当前文档。')
-    addDocument(createWorkDocument(document, `${document.title} 恢复副本`))
-  } catch (error) { status.value = error instanceof Error ? error.message : '备份读取失败。' }
-}
-function handleStorage(event: StorageEvent) {
-  if (event.key !== LIBRARY_KEY || event.newValue === JSON.stringify(library.value)) return
-  storageConflict = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
-  window.clearTimeout(timer)
-  emit('saved', false)
-  status.value = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
-}
-function flush() { if (ready) syncCurrent() }
-function beforeLeave(event: BeforeUnloadEvent) {
-  flush()
-  if (!savedSuccessfully) { event.preventDefault(); event.returnValue = '' }
-}
-watch(() => props.content, () => {
-  if (!ready) return
-  capture()
-  emit('saved', false)
-  status.value = '正在保存…'
-  window.clearTimeout(timer)
-  timer = window.setTimeout(persist, 600)
-}, { deep: true })
-
-onMounted(() => {
-  let loaded: DocumentLibrary | null = null
-  let recovered = false
-  try {
-    const source = localStorage.getItem(LIBRARY_KEY)
-    expectedStored = source
-    if (source) {
-      try { loaded = parseLibrary(source) }
-      catch {
-        const backup = localStorage.getItem(BACKUP_KEY)
-        if (backup) { loaded = parseLibrary(backup); recovered = true }
-        else { storageConflict = '本地文档损坏或不可读取，请先导出当前文档备份；原始存储未覆盖。' }
+  onMounted(() => {
+    let loaded: DocumentLibrary | null = null
+    let recovered = false
+    try {
+      expectedStored = localStorage.getItem(LIBRARY_KEY)
+      if (expectedStored !== null) {
+        try { loaded = parseLibrary(expectedStored) } catch { /* Try the backup below. */ }
       }
+      if (!loaded) {
+        const backup = localStorage.getItem(BACKUP_KEY)
+        if (backup !== null) {
+          loaded = parseBackup(backup)
+          recovered = true
+        } else if (expectedStored !== null) throw new Error('损坏的文档库')
+      }
+    } catch { storageConflict = '本地文档损坏或不可读取，请先导出当前文档备份；原始存储未覆盖。' }
+    if (loaded) {
+      library.value = loaded
+      activate(active.value!)
+      validSnapshot = !recovered
+      savedSuccessfully = !recovered
+      emit('saved', !recovered)
+      status.value = recovered ? '已从上一次有效备份恢复，请导出文档留存。' : '文档与出图设置已保存到此浏览器'
+    } else {
+      const document = createWorkDocument(props.content, '我的图表')
+      library.value = { version: 1, activeId: document.id, documents: [document] }
+      activate(document)
+      if (storageConflict) status.value = storageConflict
+      else void write(() => persist())
     }
-  } catch { storageConflict = '本地文档损坏或不可读取，请先导出当前文档备份；原始存储未覆盖。' }
-  if (loaded) {
-    library.value = loaded
-    emit('load', JSON.parse(JSON.stringify(active.value!)))
-    savedSuccessfully = !recovered
-    emit('saved', !recovered)
-    status.value = recovered ? '已从上一次有效备份恢复，请导出文档留存。' : '文档与出图设置已保存到此浏览器'
-  } else {
-    const document = createWorkDocument(props.content, '我的图表')
-    library.value = { version: 1, activeId: document.id, documents: [document] }
-    emit('load', JSON.parse(JSON.stringify(document)))
-    persist()
-  }
-  ready = true
-  window.addEventListener('pagehide', flush)
-  window.addEventListener('beforeunload', beforeLeave)
-  window.addEventListener('storage', handleStorage)
-})
-onBeforeUnmount(() => {
-  disposed = true
-  flush()
-  window.clearTimeout(timer)
-  window.removeEventListener('pagehide', flush)
-  window.removeEventListener('beforeunload', beforeLeave)
-  window.removeEventListener('storage', handleStorage)
-})
+    ready = true
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('beforeunload', beforeLeave)
+    window.addEventListener('storage', handleStorage)
+  })
+  onBeforeUnmount(() => {
+    disposed = true
+    flush()
+    window.clearTimeout(timer)
+    window.removeEventListener('pagehide', flush)
+    window.removeEventListener('beforeunload', beforeLeave)
+    window.removeEventListener('storage', handleStorage)
+  })
 
-return { library, active, status, fileInput, importing, selectDocument, newDocument, duplicate,
-  rename, exportDocument, importDocument, recoverBackup, removeCurrent, restoreDocument, emptyTrash }
+  const remove = edit(removeDocument)
+  return { library, active, status, fileInput, importing, writing, exportDocument, importDocument,
+    selectDocument: edit(selectDocument), newDocument: edit(newDocument), duplicate: edit(duplicate),
+    rename: edit(rename), recoverBackup: edit(recoverBackup), removeDocument: remove, removeCurrent: remove,
+    restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }

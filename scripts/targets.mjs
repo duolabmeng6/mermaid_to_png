@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict'
+import { studio } from './studio.mjs'
+
+await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg, shot }) => {
+  const zoom = page.getByLabel('预览缩放', { exact: true })
+  const menu = page.getByRole('menu')
+  const dismiss = () => page.keyboard.press('Escape')
+  const label = page.getByLabel('连接线文字', { exact: true })
+  const edges = page.locator('.diagram path.edge-hit-area')
+  const expectSelected = async (ids) => {
+    const expected = ids.toSorted()
+    const read = (selector) =>
+      nodes.evaluateAll(
+        (items, selector) =>
+          items
+            .filter((n) => n.matches(selector))
+            .map((n) => n.dataset.id)
+            .sort(),
+        selector,
+      )
+    assert.deepEqual(await read('.is-node-selected'), expected)
+    assert.deepEqual(await read('[aria-pressed=true]'), expected)
+  }
+  const focus = async (locator) => {
+    await page.waitForFunction((el) => document.activeElement === el, await locator.elementHandle())
+    const [stage, box] = await Promise.all([
+      page.locator('.preview-stage').boundingBox(),
+      locator.boundingBox(),
+    ])
+    assert.ok(
+      box.x >= stage.x &&
+        box.y >= stage.y &&
+        box.x + box.width <= stage.x + stage.width + 1 &&
+        box.y + box.height <= stage.y + stage.height + 1,
+      JSON.stringify({ stage, box }),
+    )
+  }
+  const wide = 'flowchart TD\n' + Array.from({ length: 26 }, (_, i) => 'Root --> X' + i).join('\n')
+  await zoom.selectOption('1')
+  for (const direction of ['TD', 'LR', 'BT', 'RL']) {
+    await load(wide.replace('TD', direction))
+    await page.getByRole('button', { name: '回到左上角' }).click()
+    await page.getByRole('button', { name: '插入节点', exact: true }).click()
+    await menu.getByRole('menuitem').filter({ hasText: '插入矩形节点' }).click()
+    await page.getByRole('button', { name: '插入并重绘', exact: true }).click()
+    const created = node('newNode1')
+    await created.waitFor()
+    await focus(created)
+    await expectSelected(['newNode1'])
+  }
+  await zoom.selectOption('fit')
+  await load(wide)
+  await node('Root').click({ button: 'right' })
+  assert.ok((await menu.innerText()).includes('编辑节点文字'), await menu.innerText())
+  await expectSelected(['Root'])
+  await shot('small-node-menu')
+  await dismiss()
+  await node('X1').click({ modifiers: ['Shift'] })
+  await node('X2').click({ modifiers: ['Control'] })
+  await expectSelected(['Root', 'X1', 'X2'])
+  await node('X1').click({ button: 'right' })
+  assert.ok((await menu.innerText()).includes('已选 3 个节点'))
+  await dismiss()
+  await node('X2').click({ modifiers: ['Shift'] })
+  await expectSelected(['Root', 'X1'])
+  await page.locator('.diagram-viewport').click({ position: { x: 8, y: 8 } })
+  await expectSelected([])
+  await zoom.selectOption('1')
+  await node('X1').click()
+  await page.keyboard.press('Enter')
+  const sibling = node('newNode1')
+  await sibling.waitFor()
+  await ready()
+  await focus(sibling)
+  await expectSelected(['newNode1'])
+  await page.keyboard.press('Tab')
+  await inline.waitFor()
+  await focus(inline)
+  await dismiss()
+  await focus(node('newNode2'))
+  await expectSelected(['newNode2'])
+  await page.keyboard.press('Control+Backspace')
+  await node('newNode2').waitFor({ state: 'detached' })
+  assert.ok(!(await editor.inputValue()).includes('newNode2'))
+  await zoom.selectOption('fit')
+  // Fitted extreme nodes are narrower than a usable editor. Editing them
+  // must neither crop the input nor introduce scrollbars into a fitted scene.
+  for (const direction of ['TD', 'BT', 'LR', 'RL']) {
+    const graph =
+      'flowchart ' +
+      direction +
+      '\n' +
+      Array.from({ length: 26 }, (_, i) => 'R --> N' + i + '[乙]').join('\n')
+    for (const id of ['N0', 'N25']) {
+      await load(graph)
+      await node(id).click()
+      await page.keyboard.press('Tab')
+      await inline.waitFor()
+      await focus(inline)
+      const contained = await page
+        .locator('.preview-stage')
+        .evaluate(
+          (stage) => stage.scrollWidth <= stage.clientWidth && stage.scrollHeight <= stage.clientHeight,
+        )
+      assert.ok(contained, direction + ' ' + id)
+      if (direction === 'TD' && id === 'N0') await shot('tab-fitted-edge')
+      await dismiss()
+    }
+  }
+  await zoom.selectOption('1')
+  for (const count of [3, 4, 5, 7]) {
+    const graph = Array.from({ length: count }, (_, i) => 'R --> N' + i).join('\n')
+    await load('flowchart TD\n' + graph + '\nN' + (count - 1) + ' --> P1 --> P2 --> P3')
+    await node('P3').click()
+    await page.keyboard.press('Tab')
+    await inline.waitFor()
+    await focus(inline)
+    const visible = await page.locator('.toast').evaluate(async (toast) => {
+      await Promise.all(toast.getAnimations().map((effect) => effect.finished))
+      const box = toast.getBoundingClientRect()
+      const field = document.querySelector('.inline-node-editor').getBoundingClientRect()
+      return (
+        (!('popover' in toast) || toast.matches(':popover-open')) &&
+        box.width > 0 &&
+        (box.right <= field.left ||
+          box.left >= field.right ||
+          box.bottom <= field.top ||
+          box.top >= field.bottom)
+      )
+    })
+    assert.ok(visible, 'Tab confirmation overlaps the new label')
+    await dismiss()
+  }
+  await zoom.selectOption('fit')
+  await load('flowchart TD\nA[源] --> B[目标]')
+  assert.equal(await edges.count(), 1)
+  const point = (index = 0) =>
+    edges.nth(index).evaluate((path) => {
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM())
+      return [p.x, p.y]
+    })
+  for (const scale of ['fit', '0.5', '1', '1.25']) {
+    await zoom.selectOption(scale)
+    await ready()
+    const [x, y] = await point()
+    await page.mouse.dblclick(x + 9, y)
+    await label.waitFor()
+    const box = await label.boundingBox()
+    assert.ok(
+      Math.abs(box.x + box.width / 2 - x) < 3 && box.y <= y && box.y + box.height >= y,
+      JSON.stringify({ box, x, y }),
+    )
+    await dismiss()
+    await focus(edges.first())
+    await page.mouse.click(x + 12, y, { button: 'right' })
+    assert.ok((await menu.innerText()).includes('插入独立节点'))
+    await dismiss()
+    await page.mouse.click(x - 9, y, { button: 'right' })
+    assert.ok((await menu.innerText()).includes('A → B'))
+    await dismiss()
+    await edges.first().press('Shift+F10')
+    await menu.getByRole('menuitem').filter({ hasText: '编辑连接线文字' }).click()
+    await label.waitFor()
+    await dismiss()
+  }
+  await zoom.selectOption('0.5')
+  const parallel = 'flowchart TD\nA --> B\nA -->|中| B\nA -.-> C\nA -->|最后| B'
+  await load(parallel)
+  assert.equal(await edges.count(), 4)
+  for (const [i, text] of ['', '中', '', '最后'].entries()) {
+    await edges.nth(i).press('Enter')
+    assert.equal(await label.inputValue(), text)
+    await dismiss()
+  }
+  const [x, y] = await point(0)
+  await page.mouse.dblclick(x, y)
+  assert.equal(await label.inputValue(), '')
+  await label.fill('新增')
+  await label.press('Enter')
+  await ready()
+  const result = await editor.inputValue()
+  assert.ok(result.includes('新增') && result.endsWith(parallel.slice(parallel.indexOf('A -->|中'))), result)
+  await edges.nth(1).press('Shift+F10')
+  await menu.getByRole('menuitem').filter({ hasText: '删除这条连线' }).click()
+  await ready()
+  assert.equal(await editor.inputValue(), result.replace('A -->|中| B\n', ''))
+  await page.getByTitle('撤回（Cmd/Ctrl+Z）').click()
+  await ready()
+  assert.equal(await editor.inputValue(), result)
+  const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+  const { readFile } = await import('node:fs/promises')
+  assert.doesNotMatch(
+    await readFile(await file.path(), 'utf8'),
+    /edge-hit-area|is-edge-editable|is-node-selected|is-node-editable/,
+  )
+  console.log('Small node, keyboard focus, selection and edge targeting OK')
+})

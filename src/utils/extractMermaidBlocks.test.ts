@@ -1,5 +1,6 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { extractMermaidBlocks } from './extractMermaidBlocks'
+import { extractMermaidBlocks, retainedDiagramIndex } from './extractMermaidBlocks'
 
 describe('extractMermaidBlocks', () => {
   it('将纯 Mermaid 源码回退为单张图', () => {
@@ -45,9 +46,7 @@ describe('extractMermaidBlocks', () => {
   it('没有标题时保留空标题，并忽略空 Mermaid 块', () => {
     const source = ['```mermaid', '   ', '```', '```mermaid', 'graph TD', '```'].join('\n')
 
-    expect(extractMermaidBlocks(source)).toMatchObject([
-      { title: null, code: 'graph TD', startLine: 5 },
-    ])
+    expect(extractMermaidBlocks(source)).toMatchObject([{ title: null, code: 'graph TD', startLine: 5 }])
   })
 
   it('未闭合的 Mermaid 围栏不提取', () => {
@@ -71,14 +70,7 @@ describe('extractMermaidBlocks', () => {
   })
 
   it('不会把普通代码围栏里的标题当作 Mermaid 标题', () => {
-    const source = [
-      '```md',
-      '# 伪标题',
-      '```',
-      '```mermaid',
-      'graph TD',
-      '```',
-    ].join('\n')
+    const source = ['```md', '# 伪标题', '```', '```mermaid', 'graph TD', '```'].join('\n')
 
     expect(extractMermaidBlocks(source)[0]?.title).toBeNull()
   })
@@ -90,4 +82,174 @@ describe('extractMermaidBlocks', () => {
     expect(block.code).toBe('flowchart LR\n  A --> B')
     expect(source.slice(block.startOffset, block.endOffset)).toBe('flowchart LR\r\n  A --> B')
   })
+})
+
+const eol = fc.constantFrom('\n', '\r', '\r\n')
+
+it('纯图表前的 YAML 保留在源码内，Markdown 的分隔线和空配置不会成为图', async () => {
+  await fc.assert(
+    fc.property(
+      eol,
+      fc.integer({ min: 0, max: 4 }),
+      fc.constantFrom('flowchart TD', 'mindmap', 'sequenceDiagram'),
+      (newline, blanks, header) => {
+        const lines = ['---', 'config:', '  layout: dagre', '---']
+        const prefix = '\uFEFF' + newline.repeat(blanks)
+        const yaml = lines.join(newline) + newline
+        const source = prefix + yaml + header + newline
+        expect(extractMermaidBlocks(source)).toEqual([
+          {
+            title: null,
+            code: [...lines, header].join('\n'),
+            startLine: blanks + 1,
+            startOffset: prefix.length,
+            endOffset: source.length - newline.length,
+          },
+        ])
+        for (const rest of ['', '# 说明', '- 列表', '---'])
+          expect(extractMermaidBlocks(prefix + yaml + rest)).toEqual([])
+      },
+    ),
+  )
+})
+
+it('混合换行和不同长度的围栏按开闭配对，仅提取完整图，标题和偏移来自原文', async () => {
+  const fence = fc.record({
+    repeat: fc.integer({ min: 3, max: 8 }),
+    tilde: fc.boolean(),
+    isDiagram: fc.boolean(),
+    before: eol,
+    inside: eol,
+    after: eol,
+    blanks: fc.nat(5),
+  })
+  await fc.assert(
+    fc.property(fc.array(fence, { maxLength: 20 }), (entries) => {
+      let doc = ''
+      const expected = []
+      for (const [i, { repeat, tilde, isDiagram, before, inside, after, blanks }] of entries.entries()) {
+        const marker = (tilde ? '~' : String.fromCharCode(96)).repeat(repeat)
+        const language = isDiagram ? 'mErMaId' : 'js'
+        doc +=
+          '  ### 标题 ' +
+          i +
+          ' ###' +
+          before +
+          marker +
+          ' ' +
+          language +
+          '  ' +
+          inside +
+          inside.repeat(blanks) +
+          '  '
+        const code = 'graph TD' + inside + ' A --> B' + i
+        if (isDiagram)
+          expected.push({
+            title: '标题 ' + i,
+            code: code.replace(inside, '\n'),
+            startLine: doc.split(/\r\n?|\n/).length,
+            startOffset: doc.length,
+            endOffset: doc.length + code.length,
+          })
+        doc += code + '  ' + after + ' ' + marker + marker + ' ' + before
+      }
+      expect(extractMermaidBlocks(doc + '~~~mermaid\nflowchart TD')).toEqual(expected)
+    }),
+  )
+})
+
+it('图块前后大量空白字符不会改变原始位置', () => {
+  const spaces = ' '.repeat(100_000)
+  const prefix = '~~~mermaid\n' + spaces + '\n' + spaces
+  const code = 'graph LR\n' + spaces + 'A --> B'
+  expect(extractMermaidBlocks(prefix + code + spaces + '\n~~~')).toEqual([
+    {
+      title: null,
+      code,
+      startLine: 3,
+      startOffset: prefix.length,
+      endOffset: prefix.length + code.length,
+    },
+  ])
+})
+
+const diagrams = (ids: number[], sameTitle = false, sameCode = false) =>
+  extractMermaidBlocks(
+    ids
+      .map(
+        (id) =>
+          '# 主题 ' +
+          (sameTitle ? '' : id) +
+          '\n~~~mermaid\nflowchart TD\nP --> B[图' +
+          (sameCode ? '' : id) +
+          ']\n~~~\n',
+      )
+      .join(''),
+  )
+
+it('对任意图块插入、删除和重排，跟随可唯一识别的当前图块，删除当前项时索引仍然合法', async () => {
+  await fc.assert(
+    fc.property(
+      fc.uniqueArray(fc.nat(1000), { minLength: 2, maxLength: 16 }),
+      fc.nat(),
+      fc.nat(),
+      fc.boolean(),
+      (ids, offset, where, sameTitle) => {
+        const index = offset % ids.length
+        const selected = ids[index]
+        const others = ids
+          .filter((id) => id !== selected)
+          .reverse()
+          .slice(where % ids.length)
+        const reordered = [1100, ...others, 1200]
+        reordered.splice(where % (reordered.length + 1), 0, selected)
+        const blocks = (list: number[]) => diagrams(list, sameTitle, !sameTitle)
+        const first = blocks(ids)
+        const second = blocks(reordered)
+        const next = retainedDiagramIndex(first, second, index)
+        expect(reordered[next]).toBe(selected)
+        expect(retainedDiagramIndex(second, first, next)).toBe(index)
+        expect(retainedDiagramIndex(first, blocks(others), index)).toBe(
+          Math.min(index, Math.max(0, others.length - 1)),
+        )
+      },
+    ),
+  )
+})
+
+it('同名同内容的图中修改任意一张时不会跳到其他副本，可逆向撤销', async () => {
+  await fc.assert(
+    fc.property(fc.integer({ min: 2, max: 30 }), fc.nat(), (count, offset) => {
+      const ids = Array(count).fill(1)
+      const index = offset % count
+      const before = diagrams(ids)
+      ids[index] = 2
+      const next = diagrams(ids)
+      expect(retainedDiagramIndex(before, next, index)).toBe(index)
+      expect(retainedDiagramIndex(next, before, index)).toBe(index)
+    }),
+  )
+})
+
+it('以图类型单词开头的普通说明不应吞掉后面的 Markdown 图块', async () => {
+  await fc.assert(
+    fc.property(
+      eol,
+      fc.constantFrom('graph', 'flowchart', 'flowchart-elk', 'mindmap', 'classDiagram', 'sequenceDiagram'),
+      fc.nat(9),
+      (e, type, n) => {
+        const prefix = [type + ' discussion ' + n, '# 正文', '~~~mermaid', ''].join(e)
+        const code = 'flowchart TD' + e + 'A --> B'
+        expect(extractMermaidBlocks(prefix + code + e + '~~~')).toEqual([
+          {
+            title: '正文',
+            code: 'flowchart TD\nA --> B',
+            startLine: 4,
+            startOffset: prefix.length,
+            endOffset: prefix.length + code.length,
+          },
+        ])
+      },
+    ),
+  )
 })

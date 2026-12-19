@@ -1,15 +1,5 @@
 export type MermaidTheme =
-  | 'default'
-  | 'base'
-  | 'neutral'
-  | 'forest'
-  | 'dark'
-  | 'neo'
-  | 'neo-dark'
-  | 'redux'
-  | 'redux-dark'
-  | 'redux-color'
-  | 'redux-dark-color'
+  | MermaidBuiltInTheme
   | 'business-blue'
   | 'twilight-violet'
   | 'mint-green'
@@ -41,9 +31,10 @@ export interface MermaidThemePreset {
 
 export type ExportBackground = 'theme' | 'white' | 'transparent'
 
-export type PngScale = 1 | 2 | 3 | 4
-
-export type PngPadding = 0 | 16 | 32 | 48 | 64
+export const pngScales = [1, 2, 3, 4] as const
+export const pngPaddings = [0, 16, 32, 48, 64] as const
+export type PngScale = typeof pngScales[number]
+export type PngPadding = typeof pngPaddings[number]
 
 export interface DiagramDimensions {
   x: number

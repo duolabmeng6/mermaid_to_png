@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  dagre-d3-es@7.0.14: 649ac975dd7085da52f1cc92bd491674b0dc415c1810ba1725899d4171af7f20
+  mermaid@11.17.2: 729e8ff6460cb778086c0618fa169d60bc136953f267e71c92824f8951618bcf
+
 importers:
 
   .:
@@ -15,8 +19,8 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3
       mermaid:
-        specifier: ^11.17.2
-        version: 11.17.2
+        specifier: 11.17.2
+        version: 11.17.2(patch_hash=729e8ff6460cb778086c0618fa169d60bc136953f267e71c92824f8951618bcf)
       vue:
         specifier: ^3.5.42
         version: 3.5.42(typescript@5.9.3)
@@ -24,6 +28,15 @@ importers:
       '@vitejs/plugin-vue':
         specifier: ^6.0.8
         version: 6.0.8(vite@8.2.2)(vue@3.5.42(typescript@5.9.3))
+      dagre-d3-es:
+        specifier: 7.0.14
+        version: 7.0.14(patch_hash=649ac975dd7085da52f1cc92bd491674b0dc415c1810ba1725899d4171af7f20)
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
+      playwright-core:
+        specifier: ^1.66.1
+        version: 1.66.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -593,6 +606,10 @@ packages:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
 
+  fast-check@5.0.1:
+    resolution: {integrity: sha512-QhqzI5HwDBlYie0+RelgFvb/M8vadSaq23nAGsVU8KDYrVAog+2xMJ7OOLLhQEsCR4hjQ+UMSNMXaBBnKjZ7fA==}
+    engines: {node: '>=22.12.0'}
+
   fastdom@1.0.12:
     resolution: {integrity: sha512-LB+xjSTEbjHE1cWsxu+tN2Xqr1kpi+V9aADI7sVM5ZMaXyYGPHULQMzpJMYqOTULK/73pUkWVzzObFRBkPr+hg==}
 
@@ -762,6 +779,11 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   points-on-curve@0.2.0:
     resolution: {integrity: sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==}
 
@@ -771,6 +793,9 @@ packages:
   postcss@8.5.26:
     resolution: {integrity: sha512-u82N74LFzG8ca+dD8puPnplTXoGH4fTPpVGuIbt36G3qvNlkvfD0lEAZSxaly3KX8TS/L1A1gsCEmvKmBcVbkQ==}
     engines: {node: ^10 || ^12 || >=14}
+
+  pure-rand@8.4.2:
+    resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
 
   robust-predicates@3.0.3:
     resolution: {integrity: sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==}
@@ -1495,7 +1520,7 @@ snapshots:
       d3-transition: 3.0.1(d3-selection@3.0.0)
       d3-zoom: 3.0.0
 
-  dagre-d3-es@7.0.14:
+  dagre-d3-es@7.0.14(patch_hash=649ac975dd7085da52f1cc92bd491674b0dc415c1810ba1725899d4171af7f20):
     dependencies:
       d3: 7.9.0
       lodash-es: 4.18.1
@@ -1525,6 +1550,10 @@ snapshots:
       '@types/estree': 1.0.9
 
   expect-type@1.4.0: {}
+
+  fast-check@5.0.1:
+    dependencies:
+      pure-rand: 8.4.2
 
   fastdom@1.0.12:
     dependencies:
@@ -1618,7 +1647,7 @@ snapshots:
 
   marked@16.3.0: {}
 
-  mermaid@11.17.2:
+  mermaid@11.17.2(patch_hash=729e8ff6460cb778086c0618fa169d60bc136953f267e71c92824f8951618bcf):
     dependencies:
       '@braintree/sanitize-url': 7.1.2
       '@iconify/utils': 3.1.4
@@ -1630,7 +1659,7 @@ snapshots:
       cytoscape-fcose: 2.2.0(cytoscape@3.34.2)
       d3: 7.9.0
       d3-sankey: 0.12.3
-      dagre-d3-es: 7.0.14
+      dagre-d3-es: 7.0.14(patch_hash=649ac975dd7085da52f1cc92bd491674b0dc415c1810ba1725899d4171af7f20)
       dayjs: 1.11.23
       dompurify: 3.4.14
       es-toolkit: 1.51.0
@@ -1661,6 +1690,8 @@ snapshots:
 
   picomatch@4.0.7: {}
 
+  playwright-core@1.66.1: {}
+
   points-on-curve@0.2.0: {}
 
   points-on-path@0.2.1:
@@ -1673,6 +1704,8 @@ snapshots:
       nanoid: 3.3.18
       picocolors: 1.1.1
       source-map-js: 1.2.1
+
+  pure-rand@8.4.2: {}
 
   robust-predicates@3.0.3: {}
 

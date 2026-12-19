@@ -1,0 +1,145 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+
+const browser = await chromium.launch({ channel: 'chrome' })
+const url = process.env.STUDIO_URL || 'http://localhost:5173'
+const median = (samples) => {
+  const sorted = samples.toSorted((a, b) => a - b)
+  return (sorted[Math.floor((samples.length - 1) / 2)] + sorted[Math.floor(samples.length / 2)]) / 2
+}
+const samples = {}
+const record = (name, value) => (samples[name] ??= []).push(Math.round(value * 100) / 100)
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.addInitScript(() => {
+    // Measure from the actual click/input, excluding Playwright's actionability wait.
+    window.measureUI = (trigger, selector, expected, event = 'click') => {
+      window.measured = new Promise((resolve, reject) => {
+        const listener = (e) => {
+          if (!e.target.closest(trigger)) return
+          document.removeEventListener(event, listener, true)
+          const start = performance.now()
+          const timeout = setTimeout(() => {
+            observer.disconnect()
+            reject(Error(selector))
+          }, 15000)
+          const observer = new MutationObserver(() => {
+            const target = document.querySelector(selector)
+            if (!target || !target.textContent.includes(expected)) return
+            if (!document.querySelector('.render-status.is-valid')) return
+            clearTimeout(timeout)
+            observer.disconnect()
+            const ready = performance.now() - start
+            requestAnimationFrame(() => resolve([ready, performance.now() - start]))
+          })
+          observer.observe(document.body, {
+            attributes: true,
+            childList: true,
+            subtree: true,
+            characterData: true,
+          })
+        }
+        document.addEventListener(event, listener, true)
+      })
+    }
+  })
+  const timers = async (name, trigger, selector, expected, action, event = 'click') => {
+    await page.evaluate((args) => window.measureUI(...args), [trigger, selector, expected, event])
+    await action()
+    const [dom, frame] = await page.evaluate(() => window.measured)
+    record(name + 'DOM', dom)
+    record(name + 'RAF', frame)
+  }
+  await page.goto(url)
+  await page.locator('.diagram .is-node-editable').first().waitFor()
+  const editor = page.locator('.editor-panel textarea')
+  const block = (letter, n) =>
+    '~~~mermaid\nflowchart TD\n' +
+    Array.from(
+      { length: n },
+      (_, i) => letter + 'root --> ' + letter + i + '[' + letter + 'node' + i + ']',
+    ).join('\n') +
+    '\n~~~'
+  const feedback = await editor.inputValue()
+  const batch = Array.from({ length: 8 }, (_, i) => block('D' + i, 4)).join('\n')
+  const cards = page.locator('.thumbnail-card')
+  for (const n of [4, 40]) {
+    await editor.fill([block('A', n), block('B', n)].join('\n'))
+    await page.locator('.thumbnail-svg').nth(1).waitFor()
+    await page.locator('.diagram .is-node-editable[data-id="Aroot"]').waitFor()
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 2
+      await timers(
+        'switch' + n,
+        '.thumbnail-card',
+        '.diagram .is-node-editable[data-id="' + (j ? 'B' : 'A') + 'root"]',
+        '',
+        () => cards.nth(j).click(),
+      )
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const key = 'Typed' + i
+    await timers(
+      'paste',
+      '.editor-panel textarea',
+      '.diagram .is-node-editable[data-id="' + key + 'root"]',
+      '',
+      () => editor.fill(block(key, 6)),
+      'input',
+    )
+  }
+  const png = page.getByRole('button', { name: '导出 PNG', exact: true })
+  for (let i = 0; i < 6; i++) {
+    await timers(
+      i === 0 ? 'openPNG' : 'reopenPNG',
+      '.png-check-button',
+      '.png-preview-actions a[download]',
+      '',
+      () => png.click(),
+    )
+    await page.locator('.png-preview-dialog img').evaluate((img) => img.decode())
+    await page.keyboard.press('Escape')
+    await page.locator('.png-preview-dialog').waitFor({ state: 'hidden' })
+  }
+  await editor.fill(batch)
+  await page.locator('.thumbnail-svg').nth(7).waitFor()
+  const zipButton = page.getByRole('button', { name: '全部 ZIP', exact: true })
+  for (let i = 0; i < 4; i++) {
+    await zipButton.evaluate((el) =>
+      el.addEventListener(
+        'click',
+        () => {
+          window.start = performance.now()
+        },
+        { capture: true, once: true },
+      ),
+    )
+    const [file] = await Promise.all([page.waitForEvent('download'), zipButton.click()])
+    await file.path()
+    record(i === 0 ? 'zip8' : 'repeatZip8', await page.evaluate(() => performance.now() - window.start))
+  }
+  // Each call edits an uncached source, as in an interactive Tab session.
+  // Measure through creation of the inline editor and the next frame callback.
+  for (let i = 0; i < 7; i++) {
+    const id = 'Branch' + i
+    const source = feedback.replace(
+      'D --> B',
+      'B --> ' + id + '[新节点]\n    B --> Other[新节点]\n    D --> B',
+    )
+    await editor.fill(source)
+    const target = '.diagram .is-node-editable[data-id="' + id + '"]'
+    await page.locator(target).click()
+    await timers('tabBranch', target, '.inline-node-editor', '', () => page.keyboard.press('Tab'), 'keydown')
+    assert.ok((await editor.inputValue()).includes(id + ' --> newNode1'))
+    await page.keyboard.press('Escape')
+    await page.locator('.inline-node-editor').waitFor({ state: 'hidden' })
+  }
+  assert.deepEqual(errors, [])
+  for (const [name, timings] of Object.entries(samples))
+    console.log(name, median(timings), JSON.stringify(timings))
+} finally {
+  await browser.close()
+}

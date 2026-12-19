@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { unzipSync } from 'fflate'
+import * as fc from 'fast-check'
+import { studio } from './studio.mjs'
+
+const dimensions = (bytes) => {
+  const data = Buffer.from(bytes)
+  assert.equal(data.toString('hex', 0, 8), '89504e470d0a1a0a')
+  return [data.readUInt32BE(16), data.readUInt32BE(20)]
+}
+const pixels = (view, scale, pad) => view.map((n) => Math.ceil((n + pad * 2) * scale))
+const fits = ([width, height]) => width <= 16384 && height <= 16384 && width * height <= 64000000
+const chart = (count, dir = 'LR') =>
+  'flowchart ' + dir + '\n' + Array.from({ length: count }, (_, i) => 'N' + i + '[条]').join('-->')
+const block = (name, source) => '# ' + name + '\n~~~mermaid\n' + source + '\n~~~\n'
+const directions = fc.constantFrom('TD', 'BT', 'LR', 'RL')
+const runs = { numRuns: 6, seed: 2679, endOnFailure: true }
+await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
+  const dialog = page.locator('.png-preview-dialog[open]')
+  const png = button('导出 PNG')
+  const scales = page.getByLabel('PNG 清晰度', { exact: true })
+  const margins = page.getByLabel('PNG 四周留白', { exact: true })
+  const values = (control) =>
+    control.locator('option').evaluateAll((items) => items.map((o) => Number(o.value)))
+  const view = () =>
+    page
+      .locator('.diagram svg')
+      .first()
+      .evaluate((el) => [el.viewBox.baseVal.width, el.viewBox.baseVal.height])
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  }
+  const download = async (control) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), control.click()])
+    return readFile(await file.path())
+  }
+  const set = async (scale, pad) => {
+    await png.click()
+    await scales.selectOption(String(scale))
+    await margins.selectOption(String(pad))
+    await dialog.locator('img').waitFor()
+    await close()
+  }
+  const link = dialog.locator('a[download]')
+  let run = 0
+  await fc.assert(
+    fc.asyncProperty(fc.integer({ min: 55, max: 100 }), directions, async (count, dir) => {
+      await load(chart(3) + '\n%% ' + run++)
+      await set(4, 64)
+      await load(chart(count, dir))
+      const sizes = await view()
+      assert.ok(!fits(pixels(sizes, 4, 64)) && fits(pixels(sizes, 1, 64)))
+      await page.locator('.theme-warning').filter({ hasText: '浏览器限制' }).waitFor()
+      assert.ok(await png.isEnabled())
+      await png.click()
+      const valid = [1, 2, 3, 4].filter((k) => fits(pixels(sizes, k, 64)))
+      assert.deepEqual(await values(scales), valid)
+      const scale = valid.at(-1)
+      assert.equal(Number(await scales.inputValue()), scale)
+      assert.deepEqual(
+        await values(margins),
+        [0, 16, 32, 48, 64].filter((p) => fits(pixels(sizes, scale, p))),
+      )
+      const bytes = await download(link)
+      assert.deepEqual(dimensions(bytes), pixels(sizes, scale, 64))
+      if (run === 1) await shot('png-fallback')
+      await close()
+    }),
+    runs,
+  )
+  await load(chart(170))
+  assert.ok(!fits(pixels(await view(), 1, 0)))
+  await png.click()
+  await dialog.getByRole('alert').filter({ hasText: '改用 SVG' }).waitFor()
+  assert.equal(await link.count(), 0)
+  assert.ok(await button('复制图片').isDisabled())
+  await shot('png-too-large')
+  await close()
+  assert.match((await download(exportSvg)).toString(), /<svg/)
+  await load(chart(2))
+  await set(1, 0)
+  const zip = button('全部 ZIP')
+  const cards = page.locator('.thumbnail-card')
+  // The same chart may be shown under fresh DOM IDs. Downloaded pixels
+  // depend only on the immutable export SVG and its actual PNG settings.
+  await page.evaluate(() => {
+    window.encodes = 0
+    const native = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      window.encodes++
+      return native.apply(this, args)
+    }
+  })
+  const labels = ['甲', '乙', '甲']
+  await load(labels.map((text, i) => block('相同' + i, 'flowchart TD\nA[' + text + '] --> B')).join(''))
+  await page.locator('.thumbnail-svg').nth(2).waitFor()
+  const saved = new Map()
+  const background = page.getByLabel('图片背景', { exact: true })
+  const verifyImage = async (i, transparent, repeats) => {
+    await cards.nth(i).click()
+    await ready()
+    await background.selectOption(transparent ? 'transparent' : 'white')
+    await png.click()
+    await link.waitFor()
+    for (let n = 0; n < repeats; n++) {
+      await dialog.evaluate(async (d) => {
+        d.close()
+        document.querySelector('.png-check-button').click()
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      })
+      assert.equal(await link.count(), 1)
+      await dialog.locator('img').evaluate((el) => el.decode())
+    }
+    const bytes = await download(link)
+    const key = labels[i] + transparent
+    if (saved.has(key)) assert.deepEqual(bytes, saved.get(key))
+    else {
+      assert.ok([...saved.values()].every((previous) => !previous.equals(bytes)))
+      saved.set(key, bytes)
+    }
+    await close()
+    assert.equal(await page.evaluate(() => window.encodes), saved.size)
+  }
+  await verifyImage(0, false, 1)
+  await verifyImage(1, false, 1)
+  await verifyImage(2, false, 1)
+  const cachedZip = unzipSync(await download(zip))
+  for (const [i, label] of labels.entries())
+    assert.deepEqual(Buffer.from(cachedZip['0' + (i + 1) + '-相同' + i + '.png']), saved.get(label + false))
+  assert.equal(await page.evaluate(() => window.encodes), 2)
+  await fc.assert(fc.asyncProperty(fc.nat(2), fc.boolean(), fc.nat(3), verifyImage), {
+    seed: 91023,
+    numRuns: 8,
+    endOnFailure: true,
+  })
+  console.log('Reopened PNG, isolated DOM IDs and shared ZIP bytes OK')
+  const items = fc.array(
+    fc.record({ count: fc.integer({ min: 2, max: 6 }), dir: directions, bad: fc.boolean() }),
+    { minLength: 3, maxLength: 7 },
+  )
+  await fc.assert(
+    fc.asyncProperty(items, async (specs) => {
+      specs[0].bad = false
+      specs[1].bad = true
+      const names = specs.map((_, i) => '图块' + i)
+      const doc = specs
+        .map(({ count, dir, bad }, i) => block(names[i], bad ? 'flowchart TD\nA[' : chart(count, dir)))
+        .join('')
+      await editor.fill(doc)
+      await cards.first().click()
+      await ready()
+      const expected = new Map()
+      for (const [i, { bad }] of specs.entries()) {
+        if (bad) continue
+        await cards.nth(i).click()
+        await ready()
+        expected.set('0' + (i + 1) + '-' + names[i] + '.png', pixels(await view(), 1, 0))
+      }
+      const result = unzipSync(await download(zip))
+      assert.deepEqual(Object.keys(result), [...expected.keys(), '导出失败.txt'])
+      for (const [name, size] of expected) assert.deepEqual(dimensions(result[name]), size)
+      const report = new TextDecoder().decode(result['导出失败.txt'])
+      for (const [i, { bad }] of specs.entries()) assert.equal(report.includes(i + 1 + '. ' + names[i]), bad)
+      assert.equal(await editor.inputValue(), doc)
+    }),
+    runs,
+  )
+  // Offscreen thumbnails can be deferred. Keyboard reachability and ZIP
+  // membership must never depend on which cards have already been seen.
+  await load('flowchart TD\nGallery')
+  const gallery = (n, mark) =>
+    Array.from({ length: n }, (_, i) => block(mark + i, 'flowchart TD\nN[' + mark + i + ']')).join('')
+  await load(gallery(24, '示例'))
+  await cards.nth(4).locator('img').waitFor()
+  assert.equal(await cards.count(), 24)
+  assert.equal(await cards.last().locator('img').count(), 0)
+  const complete = unzipSync(await download(zip))
+  assert.deepEqual(
+    Object.keys(complete),
+    Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0') + '-示例' + i + '.png'),
+  )
+  Object.values(complete).forEach(dimensions)
+  await cards.first().focus()
+  for (let i = 1; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    assert.ok(await cards.nth(i).evaluate((card) => document.activeElement === card))
+  }
+  await page.keyboard.press('Enter')
+  await ready()
+  assert.equal(await page.locator('.diagram .is-node-editable').textContent(), '示例11')
+  const verifyCard = async (index, expected) => {
+    const card = cards.nth(index)
+    await card.scrollIntoViewIfNeeded()
+    const img = card.locator('img')
+    await img.waitFor()
+    const text = await img.evaluate(async (el) => {
+      await el.decode()
+      const svg = await (await fetch(el.src)).text()
+      return new DOMParser().parseFromString(svg, 'image/svg+xml').querySelector('g.node')?.textContent
+    })
+    assert.equal(text, expected)
+  }
+  await fc.assert(
+    fc.asyncProperty(fc.nat(23), async (i) => verifyCard(i, '示例' + i)),
+    { seed: 12233, numRuns: 12, endOnFailure: true },
+  )
+  await verifyCard(23, '示例23')
+  assert.equal(await cards.first().locator('img').count(), 0)
+  for (const n of [32, 3, 25, 9]) {
+    const mark = '批次' + n + '第'
+    await editor.fill(gallery(n, mark))
+    await ready()
+    await verifyCard(n - 1, mark + (n - 1))
+    await verifyCard(0, mark + '0')
+    await cards.first().click()
+  }
+  await shot('long-document')
+  console.log('On-demand thumbnails, random scrolling, keyboard and all 24 ZIP entries OK')
+  // Verify a changed editor cannot replace an already-started export batch.
+  await editor.fill(block('旧甲', chart(4)) + block('旧乙', chart(8)))
+  await ready()
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    zip.evaluate((btn) => {
+      btn.click()
+      const editor = document.querySelector('.code-input')
+      editor.value = 'flowchart TD\nU-->V'
+      editor.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    }),
+  ])
+  const snapshot = unzipSync(await readFile(await file.path()))
+  assert.deepEqual(Object.keys(snapshot), ['01-旧甲.png', '02-旧乙.png'])
+  assert.ok(dimensions(snapshot['01-旧甲.png'])[0] < dimensions(snapshot['02-旧乙.png'])[0])
+  assert.equal(await editor.inputValue(), 'flowchart TD\nU-->V')
+  await editor.fill(block('重复', chart(2)).repeat(51))
+  await zip.click()
+  await page.getByText(/一次最多打包 50 张图/).waitFor()
+  console.log(
+    'PNG size fallback, actual pixel dimensions, excessive inputs, ZIP isolation, reports and batch limits OK',
+  )
+})

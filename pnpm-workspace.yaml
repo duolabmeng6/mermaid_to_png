@@ -1,0 +1,3 @@
+patchedDependencies:
+  dagre-d3-es@7.0.14: patches/dagre-d3-es@7.0.14.patch
+  mermaid@11.17.2: patches/mermaid@11.17.2.patch

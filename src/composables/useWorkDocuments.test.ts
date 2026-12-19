@@ -1,59 +1,123 @@
+import * as fc from 'fast-check'
+import { MAX_DOCUMENTS, searchDocuments } from '../utils/workDocuments'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, defineComponent, h, nextTick, ref } from 'vue'
 import { useWorkDocuments } from './useWorkDocuments'
-import { LIBRARY_KEY, createWorkDocument, parseLibrary, type DocumentContent, type WorkDocument } from '../utils/workDocuments'
+import {
+  LIBRARY_KEY,
+  BACKUP_KEY,
+  createWorkDocument,
+  parseLibrary,
+  type DocumentContent,
+  type WorkDocument,
+} from '../utils/workDocuments'
 import { readDiagramAppearance } from '../utils/diagramAppearance'
 
 type Host = { type: string; text: string; props: Record<string, any>; children: Host[]; parent: Host | null }
 const node = (type: string): Host => ({ type, text: '', props: {}, children: [], parent: null })
 const renderer = createRenderer<Host, Host>({
   createElement: node,
-  createText: text => ({ ...node('#text'), text }),
-  createComment: text => ({ ...node('#comment'), text }),
-  setText: (node, text) => { node.text = text },
-  setElementText: (node, text) => { node.text = text; node.children = [] },
-  parentNode: node => node.parent,
-  nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1] ?? null,
-  patchProp: (node, key, _old, value) => { node.props[key] = value },
+  createText: (text) => ({ ...node('#text'), text }),
+  createComment: (text) => ({ ...node('#comment'), text }),
+  setText: (node, text) => {
+    node.text = text
+  },
+  setElementText: (node, text) => {
+    node.text = text
+    node.children = []
+  },
+  parentNode: (node) => node.parent,
+  nextSibling: (node) => node.parent?.children[node.parent.children.indexOf(node) + 1] ?? null,
+  patchProp: (node, key, _old, value) => {
+    node.props[key] = value
+  },
   insert: (node, parent, anchor) => {
     if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1)
     node.parent = parent
     const index = anchor ? parent.children.indexOf(anchor) : -1
     parent.children.splice(index < 0 ? parent.children.length : index, 0, node)
   },
-  remove: node => { if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1) },
+  remove: (node) => {
+    if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1)
+  },
 })
-const initial: DocumentContent = { code: 'mindmap\n  初始内容', settings: { theme: 'default', layout: 'source',
-  nodeSizing: readDiagramAppearance(null), background: 'theme', pngScale: 3, pngPadding: 32 } }
+const initial: DocumentContent = {
+  code: 'mindmap\n  初始内容',
+  settings: {
+    theme: 'default',
+    layout: 'source',
+    nodeSizing: readDiagramAppearance(null),
+    background: 'theme',
+    pngScale: 3,
+    pngPadding: 32,
+  },
+}
 let cleanup = () => {}
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 function find(root: Host, predicate: (node: Host) => boolean): Host | undefined {
   if (predicate(root)) return root
-  for (const child of root.children) { const match = find(child, predicate); if (match) return match }
+  for (const child of root.children) {
+    const match = find(child, predicate)
+    if (match) return match
+  }
 }
-async function setup(existing?: string) {
+async function setup(existing?: string, backup?: string) {
   vi.useFakeTimers()
-  const data = new Map<string, string>(existing ? [[LIBRARY_KEY, existing]] : [])
+  const data = new Map<string, string>()
+  if (existing !== undefined) data.set(LIBRARY_KEY, existing)
+  if (backup !== undefined) data.set(BACKUP_KEY, backup)
   const events: Record<string, (event: any) => void> = {}
-  vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } })
-  vi.stubGlobal('window', { setTimeout, clearTimeout, addEventListener: (name: string, fn: any) => { events[name] = fn }, removeEventListener: (name: string) => { delete events[name] } })
-  const content = ref<DocumentContent>(JSON.parse(JSON.stringify(initial)))
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      data.set(key, value)
+    },
+  })
+  vi.stubGlobal('window', {
+    setTimeout,
+    clearTimeout,
+    addEventListener: (name: string, fn: any) => {
+      events[name] = fn
+    },
+    removeEventListener: (name: string) => {
+      delete events[name]
+    },
+  })
+  const content = ref<DocumentContent>(structuredClone(initial))
   const loaded = ref('')
   const saved = ref(false)
   const root = node('root')
   let controls!: ReturnType<typeof useWorkDocuments>
-  const app = renderer.createApp(defineComponent({ setup: () => {
-    const documents = useWorkDocuments({ get content() { return content.value }, disabled: false },
-      ((event: string, value: WorkDocument | boolean) => {
-        if (event === 'load') {
-          const document = value as WorkDocument
-          loaded.value = document.id
-          content.value = { code: document.code, settings: document.settings }
-        } else saved.value = value as boolean
-      }) as Parameters<typeof useWorkDocuments>[1])
-    controls = documents
-    return () => h('select', { onChange: (event: { target: { value: string } }) => documents.selectDocument(event.target.value) })
-  } }))
+  const app = renderer.createApp(
+    defineComponent({
+      setup: () => {
+        const documents = useWorkDocuments(
+          {
+            get content() {
+              return content.value
+            },
+            disabled: false,
+          },
+          ((event: string, value: WorkDocument | boolean) => {
+            if (event === 'load') {
+              const document = value as WorkDocument
+              loaded.value = document.id
+              content.value = { code: document.code, settings: document.settings }
+            } else saved.value = value as boolean
+          }) as Parameters<typeof useWorkDocuments>[1],
+        )
+        controls = documents
+        return () =>
+          h('select', {
+            onChange: (event: { target: { value: string } }) => documents.selectDocument(event.target.value),
+          })
+      },
+    }),
+  )
   app.mount(root)
   cleanup = () => app.unmount()
   await nextTick()
@@ -75,11 +139,16 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
   })
   it('启动恢复完整文档，切换前保存尚未落盘的编辑，不串文档', async () => {
     const first = createWorkDocument(initial, '第一份')
-    const second = createWorkDocument({ ...initial, code: '第二份源码', settings: { ...initial.settings, theme: 'dark' } }, '第二份')
-    const { content, root, data, loaded } = await setup(JSON.stringify({ version: 1, activeId: first.id, documents: [first, second] }))
+    const second = createWorkDocument(
+      { ...initial, code: '第二份源码', settings: { ...initial.settings, theme: 'dark' } },
+      '第二份',
+    )
+    const { content, root, data, loaded } = await setup(
+      JSON.stringify({ version: 1, activeId: first.id, documents: [first, second] }),
+    )
     content.value.code = '第一份最新源码'
     await nextTick()
-    find(root, node => node.type === 'select')!.props.onChange({ target: { value: second.id } })
+    find(root, (node) => node.type === 'select')!.props.onChange({ target: { value: second.id } })
     await nextTick()
     vi.advanceTimersByTime(600)
     const library = parseLibrary(data.get(LIBRARY_KEY)!)
@@ -130,6 +199,207 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
     expect(stored.activeId).toBe(activeId)
     expect(stored.documents).toHaveLength(1)
     expect(stored.trash).toEqual([])
+    expect(parseLibrary(data.get(BACKUP_KEY)!).trash).toEqual([])
   })
+})
 
+it('随机文档操作与按 ID 保存的源码模型一致', async () => {
+  const step = fc.tuple(fc.integer({ min: 0, max: 8 }), fc.nat(), fc.string())
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { minLength: 12, maxLength: 35 }), async (steps) => {
+      const { controls: c, content, data, loaded } = await setup()
+      const live = new Map([[loaded.value, initial.code]])
+      const trash = new Map<string, string>()
+      const purged = new Set<string>()
+      try {
+        for (const [op, n, text] of steps) {
+          const id = [...live.keys()][n % live.size]
+          const deleted = [...trash.keys()][n % trash.size]
+          switch (op) {
+            case 0:
+              c.newDocument('新' + text, 'blank')
+              live.set(loaded.value, '')
+              break
+            case 1:
+              c.selectDocument(id)
+              expect(loaded.value).toBe(id)
+              break
+            case 2:
+              content.value.code = text
+              live.set(loaded.value, text)
+              break
+            case 3:
+              c.duplicate(id)
+              live.set(loaded.value, live.get(id)!)
+              break
+            case 4: {
+              c.rename(id, '改' + text + '📝'.repeat(45))
+              const docs = c.library.value.documents
+              expect(searchDocuments(docs, '改', 'title', false).some((item) => item.id === id)).toBe(true)
+              expect(encodeURIComponent(docs.find((item) => item.id === id)!.title)).toBeTruthy()
+              break
+            }
+            case 5:
+              c.removeDocument(id)
+              trash.set(id, live.get(id)!)
+              live.delete(id)
+              if (!live.size) live.set(loaded.value, '')
+              break
+            case 6:
+              if (deleted) {
+                c.restoreDocument(deleted)
+                live.set(deleted, trash.get(deleted)!)
+                trash.delete(deleted)
+              }
+              break
+            case 7:
+              if (deleted) purged.add(deleted)
+              c.emptyTrash(deleted ?? '')
+              trash.delete(deleted)
+              break
+            case 8:
+              for (const id of trash.keys()) purged.add(id)
+              c.emptyTrash()
+              trash.clear()
+              break
+          }
+          await nextTick()
+          vi.advanceTimersByTime(600)
+          const stored = parseLibrary(data.get(LIBRARY_KEY)!)
+          if (purged.size) {
+            const backup = parseLibrary(data.get(BACKUP_KEY)!)
+            for (const item of [...backup.documents, ...backup.trash!])
+              expect(purged.has(item.id)).toBe(false)
+          }
+          expect(stored.activeId).toBe(loaded.value)
+          expect(live.get(loaded.value)).toBe(content.value.code)
+          expect(stored.documents.map((d) => [d.id, d.code])).toEqual([...live])
+          expect(stored.trash!.map((d) => [d.id, d.code])).toEqual([...trash])
+        }
+      } finally {
+        cleanup()
+        cleanup = () => {}
+      }
+    }),
+    { numRuns: 55 },
+  )
+})
+
+it('本地写入失败不切走草稿，不假装完成重命名、删除或清空', async () => {
+  const { controls: c, data, content, loaded, saved } = await setup()
+  const first = loaded.value
+  c.duplicate()
+  await nextTick()
+  c.duplicate()
+  await nextTick()
+  c.removeDocument(first)
+  const before = data.get(LIBRARY_KEY)
+  const id = loaded.value
+  const title = c.active.value!.title
+  content.value.code = '还没保存'
+  await nextTick()
+  localStorage.setItem = () => {
+    throw new Error('quota')
+  }
+  expect(c.emptyTrash('')).toBe(false)
+  for (const result of [
+    c.newDocument(),
+    c.selectDocument(c.library.value.documents[0].id),
+    c.removeDocument(id),
+    c.restoreDocument(first),
+    c.rename(id, '改名'),
+    c.emptyTrash(),
+  ])
+    expect(result).toBe(false)
+  expect(saved.value).toBe(false)
+  expect(loaded.value).toBe(id)
+  expect(c.active.value).toMatchObject({ id, title, code: '还没保存' })
+  expect(c.library.value.trash![0].id).toBe(first)
+  expect(data.get(LIBRARY_KEY)).toBe(before)
+})
+
+it('双满时不丢弃最早记录，单独清理后可以恢复', async () => {
+  const docs = () => Array.from({ length: MAX_DOCUMENTS }, () => createWorkDocument(initial))
+  const documents = docs(),
+    trash = docs()
+  const { controls: c } = await setup(
+    JSON.stringify({ version: 1, documents, trash, activeId: documents[0].id }),
+  )
+  expect(c.duplicate()).toBe(false)
+  expect(c.removeCurrent()).toBe(false)
+  expect(c.restoreDocument(trash[0].id)).toBe(false)
+  expect(c.emptyTrash('')).toBe(false)
+  expect(c.emptyTrash(trash[1].id)).toBe(true)
+  expect(c.removeCurrent()).toBe(true)
+  await nextTick()
+  expect(c.restoreDocument(trash[0].id)).toBe(true)
+  expect(c.active.value!.id).toBe(trash[0].id)
+})
+
+it('主记录为空、缺失或损坏时找回备份，永久删除后再从备份启动也不能恢复已删除项', async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      fc.constantFrom(undefined, '', 'null', '{bad'),
+      fc.nat(),
+      fc.boolean(),
+      fc.integer({ min: 1, max: 8 }),
+      async (primary, k, all, n) => {
+        const current = createWorkDocument(initial, '保留')
+        const trash = Array.from({ length: n }, (_, i) =>
+          createWorkDocument({ ...initial, code: '回收' + i }),
+        )
+        const snapshot = JSON.stringify({ version: 1, activeId: current.id, documents: [current], trash })
+        const expected = all ? [] : trash.filter((_, i) => i !== k % n)
+        try {
+          const { controls: c, data, loaded, saved } = await setup(primary, snapshot)
+          expect(loaded.value).toBe(current.id)
+          expect(saved.value).toBe(false)
+          expect(c.status.value).toContain('已从上一次有效备份恢复')
+          expect(data.get(BACKUP_KEY)).toBe(snapshot)
+          expect(c.emptyTrash(all ? undefined : trash[k % n].id)).toBe(true)
+          expect(saved.value).toBe(true)
+          for (const key of [LIBRARY_KEY, BACKUP_KEY]) {
+            const library = parseLibrary(data.get(key)!)
+            expect(library.documents).toEqual([current])
+            expect(library.trash).toEqual(expected)
+          }
+          cleanup()
+          const restored = await setup('{corrupt', data.get(BACKUP_KEY))
+          expect(restored.controls.library.value.trash).toEqual(expected)
+          expect(restored.loaded.value).toBe(current.id)
+        } finally {
+          cleanup()
+          cleanup = () => {}
+        }
+      },
+    ),
+    { numRuns: 30 },
+  )
+})
+
+it('主库和备份均无效时保存和卸载都不能改写原文', async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      fc.constantFrom('', '{bad', 'null', '{"version":99}'),
+      fc.string(),
+      async (primary, extra) => {
+        const broken = '?' + extra
+        try {
+          const { controls: c, data, content, events, saved } = await setup(primary, broken)
+          content.value.code = '本地临时修改'
+          await nextTick()
+          expect(c.duplicate()).toBe(false)
+          events.pagehide({})
+          expect(saved.value).toBe(false)
+          expect(c.status.value).toContain('原始存储未覆盖')
+          expect(data.get(LIBRARY_KEY)).toBe(primary)
+          expect(data.get(BACKUP_KEY)).toBe(broken)
+        } finally {
+          cleanup()
+          cleanup = () => {}
+        }
+      },
+    ),
+    { numRuns: 20 },
+  )
 })

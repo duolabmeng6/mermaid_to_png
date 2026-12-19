@@ -29,7 +29,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="node-note-title" @close="emit('closed')">
+  <dialog ref="dialog" aria-labelledby="node-note-title" @close="!dialog?.open && emit('closed')">
     <form @submit.prevent="save">
       <h3 id="node-note-title">备注与链接</h3>
       <p class="node-title">{{ label }}</p>

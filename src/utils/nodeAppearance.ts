@@ -1,11 +1,11 @@
-import { scanMermaidSourceLines } from './mermaidSourceLines'
-import { getFlowchartNodeLabel, isEditableFlowchartNodeId, isFlowchartSource } from './editFlowchartNode'
+import { isEditableFlowchartNodeId, scanMermaidSourceLines } from './mermaidSourceLines'
+import { flowchartLabelRanges, isFlowchartSource } from './editFlowchartNode'
 
 export interface NodeAppearance { fill: string; stroke: string; color: string; strokeWidth: number; fontSize: number }
 const START = '%% mermaid-image-studio:node-appearance:v1'
 const END = '%% mermaid-image-studio:node-appearance:end'
 const colorPattern = /^#[0-9a-f]{6}$/i
-const stylePattern = /^style ([A-Za-z0-9_-]+) fill:(#[0-9a-f]{6}),stroke:(#[0-9a-f]{6}),color:(#[0-9a-f]{6}),stroke-width:([1-6])px,font-size:(\d+)px$/i
+const stylePattern = /^style (\S+) fill:(#[0-9a-f]{6}),stroke:(#[0-9a-f]{6}),color:(#[0-9a-f]{6}),stroke-width:([1-6])px,font-size:(\d+)px$/i
 
 function valid(value: NodeAppearance): boolean {
   return colorPattern.test(value.fill) && colorPattern.test(value.stroke) && colorPattern.test(value.color) &&
@@ -26,7 +26,7 @@ function readBlock(source: string): { base: string; styles: Map<string, NodeAppe
       const item = lines[cursor]
       if (!item.protected && item.content === END) break
       const match = stylePattern.exec(item.content)
-      if (!match) break
+      if (!match || !isEditableFlowchartNodeId(match[1])) break
       const value = { fill: match[2], stroke: match[3], color: match[4], strokeWidth: Number(match[5]), fontSize: Number(match[6]) }
       if (!valid(value)) break
       values.set(match[1], value)
@@ -48,8 +48,8 @@ export function readNodeAppearance(source: string, nodeId: string): NodeAppearan
 /** Preserve user-authored directives. Only replace recognized app-owned blocks outside labels and frontmatter. */
 export function updateNodeAppearance(source: string, nodeIds: string[], appearance: NodeAppearance | null): string | null {
   if (!isFlowchartSource(source) || !nodeIds.length || (appearance && !valid(appearance))) return null
-  const ids = [...new Set(nodeIds)]
-  if (ids.some(id => !isEditableFlowchartNodeId(id) || getFlowchartNodeLabel(source, id) === null)) return null
+  const ids = new Set(nodeIds)
+  if (flowchartLabelRanges(source, ids).size !== ids.size) return null
   const { base, styles, ending } = readBlock(source)
   for (const id of ids) {
     if (appearance) styles.set(id, { ...appearance })

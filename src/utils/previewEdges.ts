@@ -1,0 +1,95 @@
+import { getFlowchartEdgeFromDomId, type FlowchartEdge } from './editFlowchartNode'
+
+interface EdgeTarget {
+  edge: FlowchartEdge
+  element: SVGElement
+  anchor: SVGElement
+}
+
+// All three SVG targets share the same source occurrence. Replacing a diagram
+// releases its entries without a second scan to remove interaction metadata.
+const targets = new WeakMap<SVGElement, EdgeTarget>()
+
+export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, boolean>) {
+  const labels = new Map<string, SVGGElement>()
+  for (const label of diagram.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id]')) {
+    if (label.textContent?.trim()) labels.set(label.dataset.id!, label.closest('g.edgeLabel') ?? label)
+  }
+  const groups = new Map<string, Array<{ path: SVGPathElement; edge: FlowchartEdge }>>()
+  for (const path of diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id]')) {
+    const edge = getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, ids)
+    if (!edge) continue
+    const pair = edge.fromNodeId + '\0' + edge.toNodeId
+    const group = groups.get(pair) ?? []
+    group.push({ path, edge })
+    groups.set(pair, group)
+  }
+  for (const group of groups.values()) {
+    for (const [occurrence, { path, edge }] of group.entries()) {
+      edge.occurrence = occurrence
+      edge.parallelCount = group.length
+      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      hit.setAttribute('d', path.getAttribute('d') ?? '')
+      if (path.hasAttribute('transform')) hit.setAttribute('transform', path.getAttribute('transform')!)
+      hit.classList.add('edge-hit-area')
+      hit.setAttribute('tabindex', '0')
+      hit.setAttribute('role', 'button')
+      const count = group.length > 1 ? '；第 ' + (occurrence + 1) + ' 条同向连线' : ''
+      hit.setAttribute('aria-label', '连线：' + edge.fromNodeId + ' 到 ' + edge.toNodeId + count + '；双击编辑文字；按 Shift+F10 打开连线菜单')
+      path.classList.add('is-edge-editable')
+      path.after(hit)
+      const label = labels.get(path.dataset.id ?? '') ?? labels.get(path.id)
+      const target = { edge, element: hit, anchor: label ?? path }
+      targets.set(path, target)
+      targets.set(hit, target)
+      if (!label) continue
+      label.classList.add('is-edge-label-editable')
+      label.setAttribute('role', 'button')
+      label.setAttribute('tabindex', '0')
+      label.setAttribute('aria-label', '编辑连接线文字：' + label.textContent)
+      targets.set(label, { ...target, element: label })
+    }
+  }
+}
+
+export function getEditableEdge(target: EventTarget | null) {
+  if (!(target instanceof SVGElement)) return
+  return targets.get(target.closest<SVGElement>('g.is-edge-label-editable') ?? target)
+}
+
+/** Let the browser hit-test transformed SVG strokes. Only resolve distance if
+ * multiple 20px hit areas overlap, e.g. parallel edges on a reduced preview. */
+export function edgeAtPointer(event: MouseEvent) {
+  const direct = getEditableEdge(event.target)
+  if (!direct || !(direct.element instanceof SVGPathElement)) return direct
+  const { clientX: x, clientY: y } = event
+  const hits = document.elementsFromPoint(x, y).filter((el): el is SVGPathElement =>
+    el instanceof SVGPathElement && targets.get(el)?.element === el)
+  if (hits.length < 2) return direct
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return direct
+  context.lineCap = 'round'
+  let nearest = direct
+  let best = 10
+  for (const hit of hits) {
+    const matrix = hit.getScreenCTM()
+    if (!matrix) continue
+    const local = new DOMPoint(x, y).matrixTransform(matrix.inverse())
+    const scale = Math.hypot(matrix.a, matrix.b)
+    const path = new Path2D(hit.getAttribute('d')!)
+    const within = (radius: number) => {
+      context.lineWidth = 2 * radius / scale
+      return context.isPointInStroke(path, local.x, local.y)
+    }
+    if (!within(best)) continue
+    let low = 0
+    while (best - low > 0.125) {
+      const mid = (low + best) / 2
+      if (within(mid)) best = mid
+      else low = mid
+    }
+    nearest = targets.get(hit)!
+    if (best <= 0.125) break
+  }
+  return nearest
+}

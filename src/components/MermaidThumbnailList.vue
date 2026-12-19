@@ -1,15 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
-import { type NodeSizing, renderMermaidDiagram } from '../composables/useMermaidRenderer'
+import { computed, onBeforeUnmount, reactive, shallowRef, watch } from 'vue'
+import { type NodeSizing, renderKey, renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { MermaidTheme } from '../types/diagram'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import type { MermaidBlock } from '../utils/extractMermaidBlocks'
-
-interface ThumbnailState {
-  key: string
-  svg: string
-  status: 'loading' | 'ready' | 'error'
-}
+import { createSvgBlob } from '../utils/exportDiagram'
 
 const props = defineProps<{
   diagrams: MermaidBlock[]
@@ -25,92 +20,74 @@ const emit = defineEmits<{
   'update:activeDiagramIndex': [value: number]
 }>()
 
-const RENDER_DELAY = 320
-const thumbnails = ref<ThumbnailState[]>([])
-let revision = 0
-let controller: AbortController | undefined
-let debounceTimer: number | undefined
-let isInitialRender = true
-
-watch(
-  [() => props.diagrams, () => props.theme, () => props.layout, () => props.nodeSizing],
-  ([diagrams, theme, layout, nodeSizing]) => {
-    const keys = diagrams.map((diagram) => `${theme}\0${layout}\0${JSON.stringify(nodeSizing)}\0${diagram.code}`)
-    const previous = thumbnails.value
-    const hasChanges =
-      keys.length !== previous.length || keys.some((key, index) => previous[index]?.key !== key)
-    if (!hasChanges) return
-
-    controller?.abort()
-    controller = new AbortController()
-    const signal = controller.signal
-    const currentRevision = ++revision
-    window.clearTimeout(debounceTimer)
-    const readyCache = new Map(
-      previous
-        .filter((thumbnail) => thumbnail.status === 'ready')
-        .map((thumbnail) => [thumbnail.key, thumbnail] as const),
-    )
-    const pendingIndexes: number[] = []
-    thumbnails.value = keys.map((key, index) => {
-      const previousAtIndex = previous[index]
-      if (previousAtIndex?.key === key) {
-        if (previousAtIndex.status === 'loading') pendingIndexes.push(index)
-        return previousAtIndex
-      }
-      const cached = readyCache.get(key)
-      if (cached) return cached
-      pendingIndexes.push(index)
-      return { key, svg: '', status: 'loading' }
-    })
-    const run = () =>
-      void renderThumbnails([...diagrams], theme, layout, nodeSizing, currentRevision, pendingIndexes, signal)
-
-    if (isInitialRender) {
-      isInitialRender = false
-      run()
-    } else {
-      debounceTimer = window.setTimeout(run, RENDER_DELAY)
-    }
-  },
-  { immediate: true },
-)
-
-onBeforeUnmount(() => {
-  window.clearTimeout(debounceTimer)
-  revision += 1
-  controller?.abort()
+// One isolated image per distinct diagram. Mermaid may emit unprefixed
+// participant IDs, which would collide across inline SVGs in the same document.
+const thumbnails = reactive(new Map<string, string>())
+const keys = computed<string[]>((previous) => {
+  const { diagrams, theme, layout, nodeSizing } = props
+  const next = diagrams.map(diagram => renderKey(diagram.code, theme, layout, nodeSizing))
+  return previous?.length === next.length && next.every((key, i) => key === previous[i]) ? previous : next
 })
 
-async function renderThumbnails(
-  diagrams: MermaidBlock[],
-  theme: MermaidTheme,
-  layout: DiagramLayout,
-  nodeSizing: NodeSizing,
-  currentRevision: number,
-  indexes: number[],
-  signal: AbortSignal,
-) {
-  const renderedByKey = new Map<string, string | null>()
-  for (const index of indexes) {
-    if (signal.aborted || currentRevision !== revision) return
-    const key = `${theme}\0${layout}\0${JSON.stringify(nodeSizing)}\0${diagrams[index].code}`
-    if (!renderedByKey.has(key)) {
-      try {
-        const rendered = await renderMermaidDiagram(diagrams[index].code, theme, layout, nodeSizing, { priority: 'thumbnail', signal })
-        renderedByKey.set(key, rendered.svg)
-      } catch {
-        renderedByKey.set(key, null)
-      }
+// loading="lazy" only defers decoding an existing image. For long documents
+// defer creating the SVG itself until its card is near the scroll window.
+const list = shallowRef<HTMLOListElement>()
+const nearby = shallowRef<number[]>([])
+const eagerLimit = 8
+watch([list, () => props.diagrams.length], ([element, count], _, cleanup) => {
+  if (!element || count <= eagerLimit) return
+  const visible = new Set<number>()
+  const observer = new IntersectionObserver(entries => {
+    if (!element.isConnected) return
+    for (const { target, isIntersecting } of entries) {
+      const index = Number(target.getAttribute('data-index'))
+      if (isIntersecting) visible.add(index)
+      else visible.delete(index)
     }
-    if (currentRevision !== revision) return
+    nearby.value = [...visible]
+  }, { root: element.parentElement, rootMargin: '256px 0px' })
+  for (const item of element.children) observer.observe(item)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
-    const svg = renderedByKey.get(key)
-    thumbnails.value[index] = svg
-      ? { key, svg, status: 'ready' }
-      : { key, svg: '', status: 'error' }
+function releaseUnused(keep: Set<string>) {
+  for (const [key, url] of thumbnails) {
+    if (url && keep.has(key)) continue
+    if (url) URL.revokeObjectURL(url)
+    thumbnails.delete(key)
   }
 }
+onBeforeUnmount(() => releaseUnused(new Set()))
+
+watch([keys, nearby], ([next, visible], [previous], cleanup) => {
+  const controller = new AbortController()
+  const { signal } = controller
+  const { diagrams, theme, layout, nodeSizing } = props
+  const indices = next.length <= eagerLimit ? [...next.keys()] : visible.filter(i => i < next.length)
+  releaseUnused(new Set(indices.map(i => next[i])))
+  const render = async () => {
+    for (const index of indices) {
+      if (signal.aborted) return
+      const key = next[index]
+      if (thumbnails.has(key)) continue
+      try {
+        const result = await renderMermaidDiagram(diagrams[index].code, theme, layout, nodeSizing, {
+          priority: 'thumbnail', signal,
+        })
+        if (signal.aborted) return
+        thumbnails.set(key, URL.createObjectURL(createSvgBlob(result.svg, 'transparent')))
+      } catch {
+        if (!signal.aborted) thumbnails.set(key, '')
+      }
+    }
+  }
+  const timer = previous && previous !== next ? window.setTimeout(render, 120) : undefined
+  cleanup(() => {
+    controller.abort()
+    window.clearTimeout(timer)
+  })
+  if (timer === undefined) void render()
+}, { immediate: true })
 
 function visibleTitle(title: string | null): string {
   return title?.trim() ?? ''
@@ -124,8 +101,8 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
 
 <template>
   <aside class="thumbnail-list" aria-label="图表缩略图">
-    <ol>
-      <li v-for="(diagram, index) in diagrams" :key="`${diagram.startLine}-${index}`">
+    <ol ref="list">
+      <li v-for="(diagram, index) in diagrams" :key="index" :data-index="index">
         <button
           class="thumbnail-card"
           :class="{ 'is-active': index === activeDiagramIndex }"
@@ -140,13 +117,15 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
             :class="{ 'is-transparent': backgroundColor === 'transparent' }"
             :style="backgroundColor === 'transparent' ? undefined : { backgroundColor }"
           >
-            <span
-              v-if="thumbnails[index]?.svg"
+            <img
+              v-if="thumbnails.get(keys[index])"
               class="thumbnail-svg"
-              aria-hidden="true"
-              v-html="thumbnails[index].svg"
+              :src="thumbnails.get(keys[index])"
+              :loading="index < 5 ? 'eager' : 'lazy'"
+              alt=""
+              draggable="false"
             />
-            <span v-else-if="thumbnails[index]?.status === 'error'" class="thumbnail-status">
+            <span v-else-if="thumbnails.has(keys[index])" class="thumbnail-status">
               渲染失败
             </span>
             <span v-else class="thumbnail-status">
@@ -163,15 +142,7 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
 </template>
 
 <style scoped>
-.thumbnail-list {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  border: 1px solid rgb(220 222 231 / 95%);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 8px 30px rgb(32 39 70 / 6%), 0 1px 2px rgb(32 39 70 / 4%);
-}
+.thumbnail-list { overflow-y: auto; }
 
 ol {
   display: grid;
@@ -179,6 +150,7 @@ ol {
   margin: 0;
   padding: 8px;
   list-style: none;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .thumbnail-card {
@@ -213,40 +185,29 @@ ol {
 
 .thumbnail-preview {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   width: 100%;
-  height: 96px;
+  height: 100px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: white;
+  background-color: white;
 }
 
 .thumbnail-preview.is-transparent {
-  background-color: #fff;
-  background-image:
-    linear-gradient(45deg, #e6e7ec 25%, transparent 25%),
-    linear-gradient(-45deg, #e6e7ec 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #e6e7ec 75%),
-    linear-gradient(-45deg, transparent 75%, #e6e7ec 75%);
-  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
-  background-size: 10px 10px;
+  --grid-color: #e6e7ec;
+  --grid-size: 10px;
 }
 
 .thumbnail-svg {
-  display: grid;
-  place-items: center;
+  display: block;
+  min-width: 0;
+  min-height: 0;
   width: 100%;
   height: 100%;
   padding: 4px;
-}
-
-.thumbnail-svg :deep(svg) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
+  object-fit: contain;
 }
 
 .thumbnail-status {
@@ -263,18 +224,6 @@ ol {
   line-height: 1.35;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-@media (max-width: 960px) {
-  .thumbnail-list {
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  ol {
-    grid-auto-flow: column;
-    grid-auto-columns: 190px;
-    width: max-content;
-  }
+  overflow-wrap: anywhere;
 }
 </style>
