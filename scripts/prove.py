@@ -341,3 +341,27 @@ prove('one publisher per shared generation', [seen >= 0, current >= 0],
       Not(And(first_publish, second_publish)))
 prove('unchanged snapshot keeps next writer eligible', [seen == current, Not(changed), second_changed],
       second_publish)
+
+# davSyncState.syncPlan and useWorkDocuments.applySync, excluding explicit
+# conflict choices. Revisions stand for equality of canonical documents, not
+# device timestamps. A read-only check cannot issue a PUT.
+base, here, there, edited = Ints("dav_base dav_local dav_remote dav_current")
+allow_upload, same_target = Bools("dav_upload dav_same_target")
+equal, pull, conflict, push, pending = range(5)
+plan = If(here == there, equal, If(base == here, pull, If(base != there, conflict,
+          If(allow_upload, push, pending))))
+prove("dav divergent edits require review",
+      [here != there, here != base, there != base], plan == conflict)
+prove("dav upload protects remote edits", [plan == push],
+      And(allow_upload, there == base, here != base))
+after_pull = If(And(plan == pull, same_target, edited == here), there, edited)
+prove("dav late pull preserves local edits", [Or(edited != base, Not(same_target))],
+      after_pull == edited)
+
+# Two different clients send If-Match for a common strong ETag. Assumes the
+# server atomically checks it and assigns a different ETag on a content change.
+tag, new_tag, server = Ints("dav_etag dav_new_etag dav_server")
+won_first = tag == server
+won_second = tag == If(won_first, new_tag, server)
+prove("dav at most one conditional writer", [tag != new_tag],
+      Not(And(won_first, won_second)))

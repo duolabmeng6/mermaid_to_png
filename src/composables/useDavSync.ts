@@ -1,0 +1,349 @@
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
+import { changeDav, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument, type DavSession } from '../utils/webDav'
+import { MAX_DOCUMENTS, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
+import type { useWorkDocuments } from './useWorkDocuments'
+
+type Intent = 'check' | 'poll' | 'save' | 'auto'
+export type Resolution = 'both' | 'local' | 'remote'
+interface Conflict {
+  local: string
+  remote: WorkDocument
+  digest: string
+  etag: string
+}
+
+const localError = '请先解决本地保存问题，再同步到 WebDAV。'
+const changed = '文档又有变化，请重新检查两个版本。'
+const message = (error: unknown) => error instanceof Error ? error.message : '同步失败，请稍后重试。'
+
+function linked(account: string, name: string, digest: string, auto = false): DavLink {
+  return { account, name, digest, auto, dirty: false, syncedAt: new Date().toISOString() }
+}
+
+export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (text: string, type: 'success' | 'error') => void) {
+  const { active, library, findDocument, applySync, temporary } = docs
+  const connection = shallowRef<DavSession>()
+  const online = ref(navigator.onLine)
+  const timers = new Map<string, number>()
+  const scheduled = new Map<string, string>()
+  const jobs = shallowReactive(new Map<string, AbortController>())
+  const checking = shallowReactive(new Set<string>())
+  const tags = new Map<string, string>()
+  const queue = new Map<string, Intent>()
+  const errors = shallowReactive(new Map<string, string>())
+  const conflicts = shallowReactive(new Map<string, Conflict>())
+  const currentId = computed(() => library.value.activeId)
+  const link = computed(() => active.value?.sync)
+  const connected = computed(() => !!connection.value && (!link.value || connection.value.account === link.value.account))
+  const busy = computed(() => jobs.has(currentId.value))
+  const transferring = computed(() => busy.value && !checking.has(currentId.value))
+  const error = computed(() => errors.get(currentId.value))
+  const conflict = computed(() => conflicts.get(currentId.value))
+  let composing = false
+  let checkAfterDialog = false
+
+  function editing() {
+    return composing || !!document.querySelector('dialog[open], .inline-node-editor, .document-title input:focus')
+  }
+
+  const linkedDocuments = computed(() => {
+    const index = new Map<string, WorkDocument>()
+    for (const doc of library.value.documents) {
+      if (doc.sync && doc.sync.account === connection.value?.account) index.set(doc.sync.name, doc)
+    }
+    return index
+  })
+  const byName = (name: string) => linkedDocuments.value.get(name)
+  function cancelTimer(id: string) {
+    window.clearTimeout(timers.get(id))
+    timers.delete(id)
+  }
+  function forget(id: string) {
+    cancelTimer(id)
+    jobs.get(id)?.abort()
+    jobs.delete(id)
+    checking.delete(id)
+    tags.delete(id)
+    scheduled.delete(id)
+    queue.delete(id)
+    conflicts.delete(id)
+    errors.delete(id)
+  }
+  function reset() {
+    for (const id of [...jobs.keys(), ...timers.keys()]) forget(id)
+    errors.clear()
+    conflicts.clear()
+    tags.clear()
+    scheduled.clear()
+    checkAfterDialog = false
+  }
+
+  // One writer per document. A second explicit save during a slow PUT must
+  // send the newer snapshot once, after the first reply has been accounted for.
+  function finish(id: string, controller: AbortController) {
+    if (jobs.get(id) !== controller) return
+    jobs.delete(id)
+    checking.delete(id)
+    const next = queue.get(id)
+    queue.delete(id)
+    if (next && !conflicts.has(id)) void run(id, next)
+  }
+
+  async function bind(title: string, auto: boolean) {
+    const id = currentId.value
+    const session = connection.value
+    if (!session || link.value || busy.value || temporary.value) throw new Error(localError)
+    const name = remoteName(title, false)
+    if (byName(name)) throw new Error('本机已有文档关联这个文件，请使用其他文件名。')
+    const controller = new AbortController()
+    const { signal } = controller
+    jobs.set(id, controller)
+    let created = false
+    try {
+      if (!await docs.saveNow()) throw new Error(localError)
+      signal.throwIfAborted()
+      const sent = serializeWorkDocument(findDocument(id)!)
+      await createDav(session, name, sent, signal)
+      created = true
+      const file = await readSyncFile(session, name, signal)
+      if (serializeWorkDocument(file.document) !== sent) throw new Error(changed)
+      const next = linked(session.account, name, await fingerprint(sent), auto)
+      if (!await applySync(id, undefined, { kind: 'ack', link: next, sent }, signal)) throw new Error(localError)
+      tags.set(id, file.entry.etag)
+      notify('已关联 WebDAV，另一台电脑可以打开编辑', 'success')
+    } catch (e) {
+      throw new Error((created ? '文件已上传，但未建立同步关联。' : '') + message(e))
+    } finally { finish(id, controller) }
+  }
+
+  async function openRemote(name: string, signal: AbortSignal) {
+    const session = connection.value
+    if (!session || temporary.value) throw new Error(localError)
+    const found = byName(name)
+    if (found) {
+      if (!await docs.selectDocument(found.id)) throw new Error(localError)
+      checkAfterDialog = true
+      return
+    }
+    if (library.value.documents.length >= MAX_DOCUMENTS) throw new Error('本地文档已满，请先腾出一个位置。')
+    const file = await readSyncFile(session, name, signal)
+    const digest = await fingerprint(serializeWorkDocument(file.document))
+    signal.throwIfAborted()
+    const sync = linked(session.account, name, digest)
+    if (session !== connection.value || !await docs.importRemote({ ...file.document, sync }, signal)) throw new Error(localError)
+    tags.set(file.document.id, file.entry.etag)
+    checkAfterDialog = false
+    notify('已打开并关联，保存时会同步到 WebDAV', 'success')
+  }
+
+  async function run(id: string, intent: Intent, resolution?: Resolution) {
+    const session = connection.value
+    const initial = findDocument(id)?.sync
+    if (!initial || !session || session.account !== initial.account || !online.value || temporary.value) return false
+    const manual = intent === 'save'
+    const upload = manual || intent === 'auto'
+    if (jobs.has(id)) {
+      if (upload && queue.get(id) !== 'save') queue.set(id, intent)
+      if (manual && !await docs.saveNow()) notify(localError, 'error')
+      return false
+    }
+    const previous = { ...initial }
+    const review = conflicts.get(id)
+    if (resolution && !review) return false
+    if (review && !manual) return false
+    if (intent === 'auto' && (!previous.auto || !previous.dirty)) return false
+    if (upload) cancelTimer(id)
+    const controller = new AbortController()
+    const { signal } = controller
+    jobs.set(id, controller)
+    if (!upload) checking.add(id)
+    else errors.delete(id)
+    function ensureCurrent() {
+      signal.throwIfAborted()
+      const doc = findDocument(id)
+      if (!doc || !sameLink(doc.sync, previous)) throw new Error(changed)
+      return doc
+    }
+    function feedback(text: string) {
+      if (currentId.value === id) notify(text, 'success')
+    }
+    function compare(file: DavDocument, digest: string) {
+      const local = serializeWorkDocument(ensureCurrent())
+      conflicts.set(id, { local, remote: file.document, digest, etag: file.entry.etag })
+      if (manual && currentId.value === id) notify(resolution ? changed : '两端都有修改，请先比较版本', 'error')
+      return false
+    }
+    try {
+      if (upload && !await docs.saveNow()) throw new Error(localError)
+      // Only idle polls use a cached ETag. Explicit saves and refocusing the
+      // editor re-read the document, including on servers that reuse tags.
+      const tag = intent === 'poll' && !previous.dirty && !errors.has(id) ? tags.get(id) : undefined
+      const sent = upload ? serializeWorkDocument(ensureCurrent()) : undefined
+      const file = await readSyncFile(session, previous.name, signal, tag)
+      if (!file) return true
+      const local = sent ?? serializeWorkDocument(ensureCurrent())
+      const remote = serializeWorkDocument(file.document)
+      const [here, there] = await Promise.all([fingerprint(local), fingerprint(remote)])
+      const current = ensureCurrent()
+      const latest = serializeWorkDocument(current)
+      let plan = syncPlan(previous.digest, here, there, upload)
+      // Confirmations apply only to the two versions the user saw. A newer
+      // remote revision might even have reverted to the old baseline.
+      const needsReview = resolution
+        ? review?.local !== local || latest !== local || review.digest !== there || review.etag !== file.entry.etag
+        : plan === 'conflict' || (plan === 'pull' && latest !== local)
+      if (needsReview) return compare(file, there)
+      if (resolution) {
+        plan = resolution === 'local' ? 'push' : 'pull'
+      }
+      errors.delete(id)
+      if (plan === 'pending') {
+        conflicts.delete(id)
+        return true
+      }
+      let verified = file.entry.etag
+      if (plan === 'pull') {
+        // A slow GET may complete after the user started editing a node or
+        // typing with an IME. Never replace the source underneath that draft.
+        if (!resolution && id === currentId.value && editing()) {
+          if (manual) throw new Error('请先完成当前编辑，再同步远端更新。')
+          return false
+        }
+        if (resolution === 'both' && library.value.documents.length >= MAX_DOCUMENTS) {
+          throw new Error('本地文档已满，请先腾出一个位置再保留两份。')
+        }
+        const next = linked(session.account, previous.name, there, previous.auto)
+        if (!await applySync(id, previous, { kind: 'pull', link: next, incoming: file.document,
+          expected: local, keepBoth: resolution === 'both' }, signal)) {
+          throw new Error(docs.status.value === '已保存' ? changed : localError)
+        }
+        if (resolution === 'both') notify('已保留两个版本，当前打开的是本地副本', 'success')
+        else feedback('已载入 WebDAV 上的新版本')
+      } else {
+        if (plan === 'push') {
+          // Another computer can win between our last read and conditional
+          // PUT. Read its version for review, never retry a rejected PUT here.
+          let rejected: DavRevisionConflict | undefined
+          try { await changeDav(session, file, local, signal) }
+          catch (e) {
+            if (!(e instanceof DavRevisionConflict)) throw e
+            rejected = e
+          }
+          const written = await readSyncFile(session, previous.name, signal)
+          const observed = serializeWorkDocument(written.document)
+          if (observed !== local) {
+            if (observed === remote) throw rejected ?? new Error(changed)
+            return compare(written, await fingerprint(observed))
+          }
+          verified = written.entry.etag
+        }
+        if (plan === 'push' || previous.dirty || previous.digest !== here) {
+          const next = linked(session.account, previous.name, here, previous.auto)
+          if (!await applySync(id, previous, { kind: 'ack', link: next, sent: local }, signal)) throw new Error(localError)
+        }
+        if (manual) feedback(findDocument(id)?.sync?.dirty ? '上一版已同步，最新修改待上传' : '已保存并同步到 WebDAV')
+      }
+      tags.set(id, verified)
+      conflicts.delete(id)
+      return true
+    } catch (e) {
+      if (!signal.aborted) {
+        errors.set(id, message(e))
+        if (manual) notify('同步未完成，请查看顶部保存状态', 'error')
+      }
+      return false
+    } finally { finish(id, controller) }
+  }
+
+  async function save() {
+    const id = currentId.value
+    if (online.value && link.value && connected.value) return run(id, 'save')
+    if (!await docs.saveNow() || temporary.value) {
+      notify('本地保存未完成，请先导出文档备份。', 'error')
+      return false
+    }
+    notify(!link.value ? '已保存到本地' : !online.value ? '已保存到本地，联网后可同步' : '已保存到本地，请连接原 WebDAV 账号', 'success')
+    return true
+  }
+
+  async function setAutomatic(enabled: boolean) {
+    if (busy.value || !link.value) return
+    if (!await applySync(currentId.value, link.value, { kind: 'auto', enabled })) notify(localError, 'error')
+  }
+  async function unlink() {
+    const id = currentId.value
+    if (busy.value || !link.value) return
+    if (!await applySync(id, link.value, { kind: 'unlink' })) return notify(localError, 'error')
+    forget(id)
+    notify('已解除关联，本地和远端文件都已保留', 'success')
+  }
+
+  // Track edits across quick document switches without serializing the whole
+  // library on every keystroke. Timers never carry credentials or document text.
+  watch(() => library.value.documents.map(doc => [doc.id, doc.sync, doc.updatedAt, doc.sync?.dirty] as const), rows => {
+    const ids = new Set(rows.map(row => row[0]))
+    for (const id of [...jobs.keys(), ...errors.keys(), ...conflicts.keys(), ...timers.keys(), ...tags.keys()]) {
+      if (!ids.has(id)) forget(id)
+    }
+    for (const [id, target, updated] of rows) {
+      if (!target?.auto || !target.dirty || !online.value || connection.value?.account !== target.account) {
+        scheduled.delete(id)
+        cancelTimer(id)
+      } else if (scheduled.get(id) !== updated) {
+        scheduled.set(id, updated)
+        cancelTimer(id)
+        timers.set(id, window.setTimeout(() => {
+          timers.delete(id)
+          void run(id, 'auto')
+        }, 3000))
+      }
+    }
+  }, { flush: 'post' })
+
+  function checkActive(intent: 'check' | 'poll' = 'check') {
+    if (document.hidden || !connected.value || !link.value || busy.value || !online.value || editing() ||
+      docs.status.value !== '已保存' || conflicts.has(currentId.value)) return
+    void run(currentId.value, link.value.auto && link.value.dirty && !timers.has(currentId.value) ? 'auto' : intent)
+  }
+  function afterManagerClose() {
+    if (checkAfterDialog) checkActive()
+    checkAfterDialog = false
+  }
+  function reconnect() {
+    for (const doc of library.value.documents) {
+      if (doc.sync?.auto && doc.sync.dirty && doc.sync.account === connection.value?.account) {
+        void run(doc.id, 'auto')
+      }
+    }
+    if (document.querySelector('.manager[open]')) checkAfterDialog = !!link.value && connected.value
+    else checkActive()
+  }
+  function networkChanged() {
+    online.value = navigator.onLine
+    if (online.value) reconnect()
+  }
+  watch(connection, () => { reset(); if (connection.value) reconnect() }, { flush: 'sync' })
+  watch(currentId, () => {
+    if (document.querySelector('.manager[open]')) checkAfterDialog = !!link.value && connected.value
+    else checkActive()
+  }, { flush: 'post' })
+  const events = new AbortController()
+  let interval: number
+  onMounted(() => {
+    const options = { signal: events.signal }
+    window.addEventListener('online', networkChanged, options)
+    window.addEventListener('offline', networkChanged, options)
+    window.addEventListener('focus', () => checkActive(), options)
+    document.addEventListener('compositionstart', () => { composing = true }, options)
+    document.addEventListener('compositionend', () => { composing = false }, options)
+    document.addEventListener('visibilitychange', () => checkActive(), options)
+    interval = window.setInterval(() => checkActive('poll'), 60_000)
+  })
+  onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
+
+  return { connection, active, link, connected, busy, transferring, online, error, conflict, byName, save, bind, openRemote, unlink, afterManagerClose,
+    setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
+}
+
+export type DavSync = ReturnType<typeof useDavSync>

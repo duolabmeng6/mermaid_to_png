@@ -1,3 +1,4 @@
+import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import { studio } from './studio.mjs'
 
@@ -15,7 +16,7 @@ await studio(async ({ page, load, ready, node, inline }) => {
   ]) {
     await load(source)
     if (id === 'node_0') {
-      await page.getByLabel('脑图布局', { exact: true }).selectOption('radial')
+      await pick(page.getByLabel('脑图布局', { exact: true }), 'radial')
       await ready()
     }
     await node(id).click()

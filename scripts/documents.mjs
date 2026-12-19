@@ -1,3 +1,4 @@
+import { pick } from './picker.mjs'
 import { launch } from './launch.mjs'
 import * as fc from 'fast-check'
 import assert from 'node:assert/strict'
@@ -87,7 +88,7 @@ try {
   assert.equal(await name.inputValue(), '项目 2')
   const code = 'flowchart TD\n A["搜我 Budget-2026"] --> B[乙]'
   await editor.fill(code)
-  await page.getByLabel('图表主题', { exact: true }).selectOption('dark')
+  await pick(page.getByLabel('图表主题', { exact: true }), 'dark')
   await manage()
   await search.fill('budget-2026')
   assert.equal(await rows.count(), 1)
@@ -156,7 +157,7 @@ try {
   await act('项目 2', '复制')
   assert.equal(await name.inputValue(), '项目 2 副本')
   assert.equal(await editor.inputValue(), code)
-  assert.equal(await page.getByLabel('图表主题', { exact: true }).inputValue(), 'dark')
+  assert.equal(await page.getByLabel('图表主题', { exact: true }).getAttribute('value'), 'dark')
   await manage()
   await act('项目 2 副本', '复制')
   assert.equal(await name.inputValue(), '项目 2 副本 2')

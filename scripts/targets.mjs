@@ -1,3 +1,4 @@
+import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import { studio } from './studio.mjs'
 
@@ -36,7 +37,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     )
   }
   const wide = 'flowchart TD\n' + Array.from({ length: 26 }, (_, i) => 'Root --> X' + i).join('\n')
-  await zoom.selectOption('1')
+  await pick(zoom, '1')
   for (const direction of ['TD', 'LR', 'BT', 'RL']) {
     await load(wide.replace('TD', direction))
     await page.getByRole('button', { name: '回到左上角' }).click()
@@ -48,7 +49,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     await focus(created)
     await expectSelected(['newNode1'])
   }
-  await zoom.selectOption('fit')
+  await pick(zoom, 'fit')
   await load(wide)
   await node('Root').click({ button: 'right' })
   assert.ok((await menu.innerText()).includes('编辑节点文字'), await menu.innerText())
@@ -65,7 +66,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await expectSelected(['Root', 'X1'])
   await page.locator('.diagram-viewport').click({ position: { x: 8, y: 8 } })
   await expectSelected([])
-  await zoom.selectOption('1')
+  await pick(zoom, '1')
   await node('X1').click()
   await page.keyboard.press('Enter')
   const sibling = node('newNode1')
@@ -82,7 +83,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await page.keyboard.press('Control+Backspace')
   await node('newNode2').waitFor({ state: 'detached' })
   assert.ok(!(await editor.inputValue()).includes('newNode2'))
-  await zoom.selectOption('fit')
+  await pick(zoom, 'fit')
   // Fitted extreme nodes are narrower than a usable editor. Editing them
   // must neither crop the input nor introduce scrollbars into a fitted scene.
   for (const direction of ['TD', 'BT', 'LR', 'RL']) {
@@ -107,7 +108,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
       await dismiss()
     }
   }
-  await zoom.selectOption('1')
+  await pick(zoom, '1')
   for (const count of [3, 4, 5, 7]) {
     const graph = Array.from({ length: count }, (_, i) => 'R --> N' + i).join('\n')
     await load('flowchart TD\n' + graph + '\nN' + (count - 1) + ' --> P1 --> P2 --> P3')
@@ -131,7 +132,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     assert.ok(visible, 'Tab confirmation overlaps the new label')
     await dismiss()
   }
-  await zoom.selectOption('fit')
+  await pick(zoom, 'fit')
   await load('flowchart TD\nA[源] --> B[目标]')
   assert.equal(await edges.count(), 1)
   const point = (index = 0) =>
@@ -140,7 +141,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
       return [p.x, p.y]
     })
   for (const scale of ['fit', '0.5', '1', '1.25']) {
-    await zoom.selectOption(scale)
+    await pick(zoom, scale)
     await ready()
     const [x, y] = await point()
     await page.mouse.dblclick(x + 9, y)
@@ -163,7 +164,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     await label.waitFor()
     await dismiss()
   }
-  await zoom.selectOption('0.5')
+  await pick(zoom, '0.5')
   const parallel = 'flowchart TD\nA --> B\nA -->|中| B\nA -.-> C\nA -->|最后| B'
   await load(parallel)
   assert.equal(await edges.count(), 4)

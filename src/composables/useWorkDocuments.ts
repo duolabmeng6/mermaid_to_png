@@ -1,4 +1,5 @@
 import { createDocumentLock } from '../utils/documentLock'
+import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, MAX_DOCUMENTS, createWorkDocument,
   importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
@@ -7,6 +8,17 @@ import { documentTemplates } from '../data/examples'
 import { saveBlob } from '../utils/exportDiagram'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, importLibrary, libraryFileName,
   parseLibraryFile, serializeLibraryFile, type ImportMode, type LibraryFile } from '../utils/libraryFile'
+
+type SyncEdit =
+  | { kind: 'ack'; link: DavLink; sent: string }
+  | { kind: 'pull'; link: DavLink; expected: string; incoming: WorkDocument; keepBoth: boolean }
+  | { kind: 'auto'; enabled: boolean }
+  | { kind: 'unlink' }
+
+function unlinked(doc: WorkDocument) {
+  const { sync: _, ...local } = toRaw(doc)
+  return local
+}
 
 export function useWorkDocuments(
   props: { content: DocumentContent; disabled: boolean },
@@ -42,6 +54,7 @@ export function useWorkDocuments(
     current.code = code
     current.settings = { ...settings, nodeSizing: { ...settings.nodeSizing } }
     current.updatedAt = new Date().toISOString()
+    if (current.sync) current.sync.dirty = true
     return true
   }
 
@@ -120,11 +133,50 @@ export function useWorkDocuments(
     return id === library.value.activeId || commit({ activeId: id })
   }
   function addDocument(document: WorkDocument, trash = library.value.trash) {
+    if (document.sync && library.value.documents.some(doc =>
+      doc.sync?.account === document.sync!.account && doc.sync.name === document.sync!.name)) return false
     if (library.value.documents.length >= MAX_DOCUMENTS) {
       status.value = `最多保存 ${MAX_DOCUMENTS} 份文档，请先移除不用的文档。`
       return false
     }
     return commit({ documents: [...library.value.documents, document], activeId: document.id, trash })
+  }
+  function saveNow() {
+    capture()
+    return persist()
+  }
+
+  // A WebDAV round trip never holds the browser lock. Recheck the link and
+  // the user's current text *inside* the local write before accepting a reply.
+  function applySync(id: string, previous: DavLink | undefined, update: SyncEdit, signal?: AbortSignal) {
+    if (signal?.aborted || temporary.value) return false
+    capture()
+    const doc = findDocument(id)
+    if (!doc || !sameLink(doc.sync, previous)) return false
+    const all = library.value.documents
+    let next: WorkDocument = unlinked(doc)
+    let copy: WorkDocument | undefined
+    if (update.kind === 'auto') {
+      if (!doc.sync) return false
+      next.sync = { ...doc.sync, auto: update.enabled }
+    } else if (update.kind === 'ack') {
+      if (all.some(item => item.id !== id && item.sync?.account === update.link.account &&
+        item.sync.name === update.link.name)) return false
+      next.sync = { ...update.link, dirty: serializeWorkDocument(doc) !== update.sent }
+    } else if (update.kind === 'pull') {
+      if (!doc.sync || serializeWorkDocument(doc) !== update.expected) return false
+      if (update.keepBoth) {
+        if (all.length >= MAX_DOCUMENTS) return false
+        copy = createWorkDocument(doc, availableTitle(all, doc.title, ' 本地副本'))
+      }
+      next = { ...update.incoming, id, sync: update.link }
+    }
+    const documents = all.map(item => item.id === id ? next : item)
+    const current = library.value.activeId === id
+    if (copy) documents.push(copy)
+    if (!commit({ documents, activeId: copy && current ? copy.id : library.value.activeId })) return false
+    if (current && !copy && update.kind === 'pull') activate(next)
+    return true
   }
   function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap') {
     const template = documentTemplates.find(item => item.id === templateId)
@@ -157,7 +209,8 @@ export function useWorkDocuments(
     capture()
     const next = documentTitle(title)
     return document.title === next || commit({ documents: library.value.documents.map(item =>
-      item.id === id ? { ...toRaw(item), title: next, updatedAt: new Date().toISOString() } : item) })
+      item.id === id ? { ...toRaw(item), title: next, updatedAt: new Date().toISOString(),
+        ...(item.sync ? { sync: { ...item.sync, dirty: true } } : {}) } : item) })
   }
   function exportDocument(id = library.value.activeId) {
     capture()
@@ -203,6 +256,7 @@ export function useWorkDocuments(
     } finally { importing.value = false; input.value = '' }
   }
   function removeDocument(id = library.value.activeId) {
+    capture()
     const document = findDocument(id)
     if (!document) return
     const { documents, activeId, trash = [] } = library.value
@@ -210,9 +264,10 @@ export function useWorkDocuments(
     const items = documents.filter(item => item.id !== id)
     if (!items.length) items.push(createWorkDocument({ ...props.content, code: '' }))
     const next = items[Math.min(documents.indexOf(document), items.length - 1)]
-    return commit({ documents: items, trash: [...trash, document], activeId: id === activeId ? next.id : activeId })
+    return commit({ documents: items, trash: [...trash, unlinked(document)], activeId: id === activeId ? next.id : activeId })
   }
   function clearDocuments() {
+    capture()
     const { documents, trash = [] } = library.value
     if (documents.length > trashSpace.value) {
       status.value = '回收站空间不足，未移除任何文档。'
@@ -221,7 +276,7 @@ export function useWorkDocuments(
     // Keep the same editable starting point as deleting the last document.
     // Commit once so a failed write cannot leave a partially emptied library.
     const blank = createWorkDocument({ ...props.content, code: '' })
-    return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents] })
+    return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents.map(unlinked)] })
   }
   function restoreDocument(id: string) {
     const trash = library.value.trash ?? []
@@ -326,7 +381,9 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, temporary, fileInput, importing, writing, exportDocument, importDocument,
-    exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument) => addDocument(doc)),
+    findDocument, saveNow: edit(saveNow), applySync: edit(applySync),
+    exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
+      !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: edit(clearDocuments), trashSpace, restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }

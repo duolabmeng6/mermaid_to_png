@@ -1,3 +1,4 @@
+import { pick, choices } from './picker.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
@@ -21,8 +22,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   const png = button('导出 PNG')
   const scales = page.getByLabel('PNG 清晰度', { exact: true })
   const margins = page.getByLabel('PNG 四周留白', { exact: true })
-  const values = (control) =>
-    control.locator('option').evaluateAll((items) => items.map((o) => Number(o.value)))
+  const values = async control => (await choices(control)).map(Number)
   const view = () =>
     page
       .locator('.diagram svg')
@@ -38,8 +38,8 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   }
   const set = async (scale, pad) => {
     await png.click()
-    await scales.selectOption(String(scale))
-    await margins.selectOption(String(pad))
+    await pick(scales, String(scale))
+    await pick(margins, String(pad))
     await dialog.locator('img').waitFor()
     await close()
   }
@@ -58,7 +58,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       const valid = [1, 2, 3, 4].filter((k) => fits(pixels(sizes, k, 64)))
       assert.deepEqual(await values(scales), valid)
       const scale = valid.at(-1)
-      assert.equal(Number(await scales.inputValue()), scale)
+      assert.equal(Number(await scales.getAttribute('value')), scale)
       assert.deepEqual(
         await values(margins),
         [0, 16, 32, 48, 64].filter((p) => fits(pixels(sizes, scale, p))),
@@ -101,7 +101,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   const verifyImage = async (i, transparent, repeats) => {
     await cards.nth(i).click()
     await ready()
-    await background.selectOption(transparent ? 'transparent' : 'white')
+    await pick(background, transparent ? 'transparent' : 'white')
     await png.click()
     await link.waitFor()
     for (let n = 0; n < repeats; n++) {

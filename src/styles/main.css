@@ -379,6 +379,8 @@ button, select, textarea { font-family: inherit; }
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero global transition animates Mermaid's layout transforms while
+       it measures the SVG, leaving some nodes outside the exported viewBox. */
+    transition: none !important;
   }
 }

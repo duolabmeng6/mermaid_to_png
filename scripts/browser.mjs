@@ -1,3 +1,4 @@
+import { pick, choices } from './picker.mjs'
 import { launch } from './launch.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -163,10 +164,10 @@ try {
     }),
   )
   for (const background of ['transparent', 'white']) {
-    await page.getByLabel('图片背景', { exact: true }).selectOption(background)
+    await pick(page.getByLabel('图片背景', { exact: true }), background)
     await click('导出 PNG')
-    await dialog.getByLabel('PNG 清晰度').selectOption('1')
-    await dialog.getByLabel('PNG 四周留白').selectOption('16')
+    await pick(dialog.getByLabel('PNG 清晰度', { exact: true }), '1')
+    await pick(dialog.getByLabel('PNG 四周留白', { exact: true }), '16')
     assert.equal(await dialog.locator('.png-preview-image.is-transparent').count(), Number(background === 'transparent'))
     await click('复制图片')
     await dialog.locator('.copy-message').filter({ hasText: '图片已复制' }).waitFor()
@@ -191,15 +192,13 @@ try {
   }
   for (const field of ['图表主题', '流程图排版', '图片背景', '预览缩放']) {
     const select = page.getByLabel(field, { exact: true })
-    const initial = await select.inputValue()
-    for (const value of await select
-      .locator('option')
-      .evaluateAll((options) => options.map((o) => o.value))) {
-      await select.selectOption(value)
+    const initial = await select.getAttribute('value')
+    for (const value of await choices(select)) {
+      await pick(select, value)
       await ready()
-      assert.equal(await select.inputValue(), value)
+      assert.equal(await select.getAttribute('value'), value)
     }
-    await select.selectOption(initial)
+    await pick(select, initial)
     await ready()
   }
   await click('清空')
@@ -216,7 +215,7 @@ try {
   await click('脑图大纲')
   await inspect('outline')
   for (const layout of ['tree', 'radial', 'source']) {
-    await page.getByLabel('脑图布局').selectOption(layout)
+    await pick(page.getByLabel('脑图布局', { exact: true }), layout)
     await ready()
     const centered = page.locator('.diagram .mindmap-node > .label[transform^="translate(0,"] text')
     assert.ok(await centered.count())
@@ -297,7 +296,7 @@ try {
     await inspect('flow' + width)
     await click('导出 PNG')
     await page.locator('dialog[open] img').waitFor()
-    for (const select of await page.locator('dialog[open] select').all()) {
+    for (const select of await page.locator('dialog[open] [role=combobox]').all()) {
       const rect = await select.boundingBox()
       assert.ok(rect.width >= 110 && rect.x + rect.width <= width && rect.y + rect.height <= height)
     }

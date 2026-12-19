@@ -1,8 +1,10 @@
 import { toBase64 } from './base64'
+import { fingerprint } from './davSyncState'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, parseLibraryFile, type LibraryFile } from './libraryFile'
 import { importWorkDocument, MAX_DOCUMENT_FILE_BYTES, type WorkDocument } from './workDocuments'
 
 export interface DavConnection { base: string; username: string; password: string }
+export interface DavSession extends DavConnection { account: string }
 export interface DavEntry { name: string; size: number | null; modified: number | null; etag: string }
 export type DavFile = { entry: DavEntry; source: string } &
   ({ kind: 'library'; file: LibraryFile } | { kind: 'document'; document: WorkDocument })
@@ -10,7 +12,15 @@ export type DavFile = { entry: DavEntry; source: string } &
 const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
   '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
 const changed = '远端文件已变化，请刷新列表并重新查看后再操作。'
+export class DavRevisionConflict extends Error {}
 const maxListingBytes = 2 * 1024 * 1024
+
+export async function davSession(input: DavConnection): Promise<DavSession> {
+  const connection = davConnection(input)
+  // Do not persist the URL or username in a link when "remember" is off.
+  const account = await fingerprint(JSON.stringify([connection.base, connection.username]))
+  return { ...connection, account }
+}
 
 export function davConnection(input: DavConnection): DavConnection {
   const value = input.base.trim()
@@ -117,7 +127,7 @@ async function request(connection: DavConnection, signal: AbortSignal,
     headers['Content-Type'] = 'application/json; charset=utf-8'
     if (!etag) headers['If-None-Match'] = '*'
   }
-  if (etag) headers['If-Match'] = etag
+  if (etag) headers[method === 'GET' ? 'If-None-Match' : 'If-Match'] = etag
   const timeout = AbortSignal.timeout(30_000)
   const combined = AbortSignal.any([signal, timeout])
   try {
@@ -125,10 +135,16 @@ async function request(connection: DavConnection, signal: AbortSignal,
       method, headers, body, signal: combined, credentials: 'omit', referrerPolicy: 'no-referrer',
       cache: 'no-store', redirect: 'error',
     })
+    if (method === 'GET' && etag && response.status === 304) {
+      combined.throwIfAborted()
+      return { source: '', etag, unchanged: true }
+    }
     const allowed = method === 'PROPFIND' ? [207] : method === 'GET' ? [200] : [200, 201, 204]
     if (!allowed.includes(response.status)) {
       await response.body?.cancel().catch(() => {})
-      throw new Error('HTTP ' + response.status + ' · ' + message(response.status))
+      const text = 'HTTP ' + response.status + ' · ' + message(response.status)
+      if (response.status === 412) throw new DavRevisionConflict(text)
+      throw new Error(text)
     }
     const limit = method === 'PROPFIND' ? maxListingBytes : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
     const source = method === 'GET' || method === 'PROPFIND' ? await boundedText(response, limit) : ''
@@ -171,9 +187,8 @@ export async function listDav(connection: DavConnection, signal: AbortSignal): P
   return [...results.values()].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.name.localeCompare(b.name))
 }
 
-export async function readDav(connection: DavConnection, entry: DavEntry, signal: AbortSignal): Promise<DavFile> {
-  const { source, etag } = await request(connection, signal, 'GET', entry.name)
-  if (etag && entry.etag && etag !== entry.etag) throw new Error(changed)
+function decodeFile(entry: DavEntry, { source, etag }: { source: string; etag: string }): DavFile {
+  if (etag && entry.etag && etag !== entry.etag) throw new DavRevisionConflict(changed)
   const file = { entry: { ...entry, etag: etag || entry.etag }, source }
   try {
     return isLibraryName(entry.name)
@@ -182,11 +197,34 @@ export async function readDav(connection: DavConnection, entry: DavEntry, signal
   } catch { throw new Error('远端文件内容损坏或格式不匹配，未执行操作。') }
 }
 
+export async function readDav(connection: DavConnection, entry: DavEntry, signal: AbortSignal): Promise<DavFile> {
+  return decodeFile(entry, await request(connection, signal, 'GET', entry.name))
+}
+
+export type DavDocument = Extract<DavFile, { kind: 'document' }>
+
+export function readSyncFile(connection: DavConnection, name: string, signal: AbortSignal): Promise<DavDocument>
+export function readSyncFile(connection: DavConnection, name: string, signal: AbortSignal, tag?: string): Promise<DavDocument | undefined>
+export async function readSyncFile(connection: DavConnection, name: string, signal: AbortSignal, tag?: string) {
+  if (isLibraryName(name)) throw new Error('整库备份请通过导入和导出管理。')
+  const response = await request(connection, signal, 'GET', name, undefined, strongTag(tag))
+  if (response.unchanged) return
+  let file = decodeFile({ name, size: null, modified: null, etag: '' }, response)
+  if (!file.entry.etag) {
+    // A cross-origin server may expose the strong tag only in DAV:getetag.
+    const entry = (await listDav(connection, signal)).find(item => item.name === name)
+    if (!entry?.etag) throw new Error('服务器没有提供强 ETag，无法安全同步。可以下载文件或导入为副本。')
+    file = await readDav(connection, entry, signal)
+  }
+  if (file.kind !== 'document') throw new Error('请选择单份文档。')
+  return file
+}
+
 export async function createDav(connection: DavConnection, name: string, source: string, signal: AbortSignal) {
   checkName(name)
   const entries = await listDav(connection, signal)
   if (entries.some(item => item.name.normalize().toLowerCase() === name.normalize().toLowerCase())) {
-    throw new Error('远端存在同名文件。请改名，或从列表选择「更新」。')
+    throw new Error('远端存在同名文件。请换个文件名，或取消后从列表查看已有文件。')
   }
   await request(connection, signal, 'PUT', name, source)
 }
@@ -197,6 +235,6 @@ export async function changeDav(connection: DavConnection, file: DavFile, source
   // Some servers ignore conditional headers. Also re-read to catch changes
   // between the confirmation preview and the write on those implementations.
   const latest = await readDav(connection, entry, signal)
-  if (file.source !== latest.source) throw new Error(changed)
+  if (file.source !== latest.source) throw new DavRevisionConflict(changed)
   await request(connection, signal, source === null ? 'DELETE' : 'PUT', entry.name, source ?? undefined, entry.etag)
 }

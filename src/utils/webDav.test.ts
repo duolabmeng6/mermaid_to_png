@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import {
-  changeDav, childName, davConnection, listDav, readDav, remoteName, strongTag, type DavEntry,
+  changeDav, childName, davConnection, listDav, readDav, readSyncFile, remoteName, strongTag, type DavEntry,
 } from './webDav'
 import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
 import { serializeLibraryFile } from './libraryFile'
@@ -60,6 +60,16 @@ describe('WebDAV 地址和文档范围', () => {
 })
 
 describe('WebDAV 传输', () => {
+  it('后台核对可复用强 ETag，304 不重新解析或上传，弱标记改为完整读取', async () => {
+    const fetch = mock().mockResolvedValueOnce(new Response(null, { status: 304 })).mockResolvedValueOnce(result())
+    await expect(readSyncFile(auth, entry.name, signal, entry.etag)).resolves.toBeUndefined()
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', headers: { 'If-None-Match': entry.etag } })
+    const file = await readSyncFile(auth, entry.name, signal, 'W/"a"')
+    expect(file?.document.code).toBe(doc.code)
+    expect(fetch.mock.calls[1][1]?.headers).not.toHaveProperty('If-None-Match')
+    await expect(readSyncFile(auth, remoteName('整库', true), signal)).rejects.toThrow(/整库备份/)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
   it('使用 UTF-8 Basic，仅在指定服务器请求头发送，禁止重定向和 Cookie', async () => {
     const fetch = mock().mockResolvedValueOnce(result())
     const file = await readDav(auth, entry, signal)

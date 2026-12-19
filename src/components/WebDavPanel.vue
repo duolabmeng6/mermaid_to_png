@@ -3,10 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import {
   CheckCircle2, Cloud, CloudUpload, Download, FileJson, Files, FolderOpen, LoaderCircle, RefreshCw, Trash2, X,
 } from '@lucide/vue'
-import { changeDav, createDav, davConnection, isLibraryName, listDav, readDav, remoteName,
-  type DavConnection, type DavEntry, type DavFile } from '../utils/webDav'
+import { changeDav, createDav, davSession, isLibraryName, listDav, readDav, remoteName,
+  type DavConnection, type DavSession, type DavEntry, type DavFile } from '../utils/webDav'
+import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
 import { serializeWorkDocument, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
+import StudioSelect from './StudioSelect.vue'
 import { saveBlob } from '../utils/exportDiagram'
 
 const props = defineProps<{
@@ -14,10 +16,13 @@ const props = defineProps<{
   query: string
   status: string
   disabled: boolean
+  sync: DavSync
+  canLink: boolean
   importDocument: (document: WorkDocument) => boolean | undefined | Promise<boolean | undefined>
 }>()
-const connection = defineModel<DavConnection>('connection')
-const emit = defineEmits<{ archive: [file: LibraryFile, name: string]; opened: []; clear: [] }>()
+const connection = defineModel<DavSession>('connection')
+const emit = defineEmits<{ archive: [file: LibraryFile, name: string]; opened: []; clear: []; bind: [] }>()
+const { byName, link, busy } = props.sync
 const addressKey = 'mermaid-image-studio:webdav:v1'
 const login = reactive<DavConnection>({ base: '', username: '', password: '' })
 const remember = ref(false)
@@ -29,12 +34,15 @@ const error = ref('')
 const notice = ref('')
 const dialog = ref<HTMLDialogElement>()
 const selected = shallowRef<DavFile>()
-const labels = { upload: '上传到 WebDAV', view: '查看远端文件', update: '更新远端文件', remove: '删除远端文件' }
+const labels = { upload: '上传备份', view: '查看远端文件', update: '更新远端文件', remove: '删除远端文件' }
 const action = ref<keyof typeof labels>('upload')
 const uploading = computed(() => action.value === 'upload' || action.value === 'update')
 const isLibrary = ref(false)
 const withTrash = ref(false)
 const localId = ref('')
+const documentOptions = computed(() => props.library.documents.map((doc, i) => ({
+  value: doc.id, label: (i + 1) + '. ' + doc.title + (doc.id === props.library.activeId ? '（当前）' : ''), icon: FileJson,
+})))
 const localDoc = computed(() => props.library.documents.find(item => item.id === localId.value))
 const name = ref('')
 const extension = computed(() => isLibrary.value ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION)
@@ -67,7 +75,7 @@ async function run<T>(task: (signal: AbortSignal) => Promise<T>) {
 function refresh() {
   return run(async signal => {
     const connecting = !connection.value
-    const next = connection.value ?? davConnection(login)
+    const next = connection.value ?? await davSession(login)
     const result = await listDav(next, signal)
     if (signal.aborted) return
     if (connecting) {
@@ -79,6 +87,12 @@ function refresh() {
       connection.value = next
     }
     entries.value = result
+  })
+}
+function openRemote(item: DavEntry) {
+  void run(async signal => {
+    await props.sync.openRemote(item.name, signal)
+    if (!signal.aborted) emit('opened')
   })
 }
 function disconnect() {
@@ -176,7 +190,7 @@ onBeforeUnmount(() => current?.abort())
       <div class="intro">
         <div class="symbol"><Cloud :size="24" /></div>
         <h4>连接 WebDAV 文件夹</h4>
-        <p>在不同设备间传递单份文档或整个文档库。只有点击上传或更新，才会发送本地文档。</p>
+        <p>关联文档后，可在另一台电脑打开编辑。重新连接会检查已关联的文档，开启自动上传的待同步修改会继续上传。</p>
         <details>
           <summary>服务器需要哪些设置？</summary>
           <p v-if="origin === 'null'">本地文件的来源通常是 null。建议使用可信的同源网页或本机静态服务，不要对外放开 null 来源。</p>
@@ -207,7 +221,10 @@ onBeforeUnmount(() => current?.abort())
         <span :title="connection.base">{{ connection.base }}</span>
         <button type="button" class="quiet" :disabled="pending" @click="disconnect">断开连接</button>
         <button type="button" :disabled="blocked" @click="refresh"><RefreshCw :size="14" :class="{ spinning: pending }" />刷新</button>
-        <button type="button" class="primary" :disabled="blocked" @click="show('upload')"><CloudUpload :size="15" />上传到 WebDAV</button>
+        <button type="button" :disabled="blocked" @click="show('upload')"><CloudUpload :size="15" />上传备份</button>
+        <button v-if="!link && canLink" type="button" class="primary" :disabled="blocked || busy" @click="emit('bind')">
+          <Cloud :size="15" />关联当前文档
+        </button>
       </div>
       <div class="remote-list">
         <div v-if="!filtered.length" class="empty">
@@ -219,15 +236,22 @@ onBeforeUnmount(() => current?.abort())
           <component :is="isLibraryName(item.name) ? Files : FileJson" :size="20" />
           <div class="remote-name">
             <button type="button" class="quiet" :title="item.name" :disabled="blocked" @click="inspect(item, 'view')">{{ displayName(item) }}</button>
-            <small>{{ isLibraryName(item.name) ? '文档库' : '单份文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
+            <small>{{ isLibraryName(item.name) ? '文档库备份' : byName(item.name) ? '已关联本机' : '单份文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
           </div>
           <time>{{ item.modified === null ? '—' : time.format(new Date(item.modified)) }}</time>
-          <button type="button" class="quiet accent" :disabled="blocked" @click="inspect(item, 'view')">查看</button>
-          <button type="button" class="quiet" :disabled="blocked" @click="inspect(item, 'update')">更新</button>
-          <button type="button" class="quiet red" :disabled="blocked" @click="inspect(item, 'remove')"><Trash2 :size="14" />删除</button>
+          <button v-if="!isLibraryName(item.name) && canLink" type="button" class="quiet accent" :disabled="blocked" @click="openRemote(item)">
+            {{ byName(item.name) ? '继续编辑' : '打开编辑' }}
+          </button>
+          <button type="button" class="quiet" :disabled="blocked" @click="inspect(item, 'view')">查看</button>
+          <template v-if="!byName(item.name)">
+            <button type="button" class="quiet" :disabled="blocked" @click="inspect(item, 'update')">更新</button>
+            <button type="button" class="quiet red" :disabled="blocked" @click="inspect(item, 'remove')"><Trash2 :size="14" />删除</button>
+          </template>
         </div>
       </div>
-      <div class="hint">{{ filtered.length }} 份远端文件 · 手动传输，修改本地文档不会自动同步</div>
+      <div class="hint">{{ filtered.length }} 份远端文件 ·
+        {{ canLink ? '打开编辑后，按 Ctrl / ⌘ + S 同步。可在顶部保存状态中开启自动上传或解除关联。' : '本地存储不可用，暂时只能手动传输文件。' }}
+      </div>
     </template>
     <p v-if="notice" role="status" class="notice">{{ notice }}</p>
     <p v-if="error && !dialog?.open" class="error" role="alert">{{ error }}</p>
@@ -253,11 +277,11 @@ onBeforeUnmount(() => current?.abort())
               <input v-model="withTrash" type="checkbox" :disabled="blocked" />同时上传回收站中的 {{ library.trash.length }} 份文档
             </label>
           </template>
-          <label v-else>选择本地文档
-            <select v-model="localId" :disabled="blocked" @change="suggestName">
-              <option v-for="(doc, i) in library.documents" :key="doc.id" :value="doc.id">{{ i + 1 }}. {{ doc.title }}{{ doc.id === library.activeId ? '（当前）' : '' }}</option>
-            </select>
-          </label>
+          <div v-else class="document-source"><span>选择本地文档</span>
+            <StudioSelect v-model="localId" label="选择本地文档" :disabled="blocked" :options="documentOptions"
+              @update:model-value="suggestName" />
+          </div>
+          <p v-if="action === 'upload'" class="backup-note">备份只保存当前版本，不会建立同步关联。</p>
           <label v-if="action === 'upload'">远端文件名
             <span class="file-name">
               <input v-model="name" aria-label="远端文件名" :disabled="blocked" required maxlength="80" /><small>{{ extension }}</small>
@@ -302,14 +326,14 @@ h4, h5 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 p, details, small, time, .hint { color: var(--text-muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; margin: 0; }
 .intro p, .intro details { margin-top: 9px; }
 summary { color: var(--primary-strong); cursor: pointer; font-weight: 550; }
-form, form > label, .pair label { display: grid; min-width: 0; gap: 15px; }
-form > label, .pair label { gap: 7px; font-weight: 550; }
+form, form > label, .pair label, .document-source { display: grid; min-width: 0; gap: 15px; }
+form > label, .pair label, .document-source { gap: 7px; font-weight: 550; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-input, select, button { min-width: 0; min-height: 34px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border-strong); color: var(--text-secondary); font: 550 12px var(--font-sans); background: white; }
-input, select { width: 100%; height: 38px; font-size: 13px; font-weight: 400; color: var(--text-primary); }
+input, button { min-width: 0; min-height: 34px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border-strong); color: var(--text-secondary); font: 550 12px var(--font-sans); background: white; }
+input { width: 100%; height: 38px; font-size: 13px; font-weight: 400; color: var(--text-primary); }
 input::placeholder { color: #78819b; }
 button, .check, .login-end, .dav-bar, .remote-row, .dav-dialog header, .dav-dialog footer, .target, .file-name, .choice { display: flex; gap: 7px; align-items: center; }
-button, select, .check { cursor: pointer; }
+button, .check { cursor: pointer; }
 button { justify-content: center; white-space: nowrap; }
 button:hover:enabled { color: var(--primary-strong); border-color: transparent; background: var(--surface-hover); }
 button:disabled { opacity: .55; cursor: default; }

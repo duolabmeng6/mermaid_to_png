@@ -39,6 +39,7 @@ function describe(code: string) {
 }
 const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt', true).map(doc => ({
   id: doc.id, title: doc.title, date: modified.format(new Date(doc.updatedAt)), ...describe(doc.code),
+  storage: doc.sync ? doc.sync.dirty ? '待同步' : 'WebDAV' : '',
 })))
 const matches = computed(() => {
   const key = query.value.trim().toLowerCase()
@@ -156,13 +157,13 @@ function cancelRename(event: KeyboardEvent) {
         </div>
         <ul :id="id + '-list'" role="listbox" aria-label="我的文档" @mousedown.prevent>
           <li v-for="(doc, index) in matches" :id="id + '-item-' + index" :key="doc.id"
-            role="option" :aria-label="doc.title" :aria-description="doc.type + ' · ' + doc.date"
+            role="option" :aria-label="doc.title" :aria-description="[doc.type, doc.storage, doc.date].filter(Boolean).join(' · ')"
             :aria-selected="doc.id === active?.id" :class="{ highlighted: index === cursor }"
             @pointermove="cursor = index" @click="choose(doc)">
             <span class="kind" :class="doc.tone"><component :is="doc.icon" :size="17" aria-hidden="true" /></span>
             <span class="summary">
               <strong :title="doc.title">{{ doc.title }}</strong>
-              <small>{{ doc.type }} · {{ doc.date }}</small>
+              <small>{{ doc.type }} · <template v-if="doc.storage">{{ doc.storage }} · </template>{{ doc.date }}</small>
             </span>
             <Check v-if="doc.id === active?.id" :size="17" :stroke-width="2.5" aria-hidden="true" />
           </li>

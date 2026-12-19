@@ -1,81 +1,11 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { launch } from './launch.mjs'
+import { app, base, calls, files, options, password, server, username } from './dav-fixture.mjs'
 
-// A second port exercises the browser's real preflight and exposed-header rules.
-// This fixture only holds temporary documents in memory.
-const app = process.env.STUDIO_URL || 'http://localhost:5173'
-const origin = new URL(app).origin
-const username = '测试用户'
-const password = 'only-in-this-test'
-const auth = 'Basic ' + Buffer.from(username + ':' + password).toString('base64')
-const files = new Map()
-const calls = []
-const folder = '/dav/'
 const docName = '流程 1.mermaid-studio.json'
 const archiveName = '迁移.mermaid-library.json'
-let version = 0
-let conflict = false
-let malformed = false
-function store(name, source) {
-  files.set(name, { source, etag: '"' + ++version + '"' })
-}
-function item(href, file, extra = '', code = 200) {
-  return '<d:response><d:href>' + href + '</d:href><d:propstat><d:prop><d:resourcetype>' + extra +
-    '</d:resourcetype><d:getetag>' + (file?.etag || '') + '</d:getetag><d:getcontentlength>' +
-    Buffer.byteLength(file?.source || '') + '</d:getcontentlength><d:getlastmodified>Tue, 06 Jan 2026 10:00:00 GMT</d:getlastmodified>' +
-    '</d:prop><d:status>HTTP/1.1 ' + code + ' Test</d:status></d:propstat></d:response>'
-}
-function listing() {
-  return '<?xml version="1.0" encoding="UTF-8"?><d:multistatus xmlns:d="DAV:">' +
-    item(folder, null, '<d:collection/>') + item(folder + 'other.json') +
-    item(folder + 'dir.mermaid-library.json', null, '<d:collection/>') +
-    item(folder + 'private.mermaid-studio.json', null, '', 403) +
-    item('/other/ignored.mermaid-studio.json') + item(folder + 'sub/nested.mermaid-library.json') +
-    item('https://example.invalid/dav/ignored.mermaid-library.json') +
-    [...files].map(([name, file]) => item(folder + encodeURIComponent(name), file)).join('') +
-    '</d:multistatus>'
-}
-const server = createServer(async (req, res) => {
-  const { method, headers, url } = req
-  calls.push(method)
-  const end = (status, body) => { res.writeHead(status); res.end(body) }
-  if (headers.origin !== origin || !url.startsWith(folder)) return end(403)
-  res.setHeader('Access-Control-Allow-Origin', origin)
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Depth, Content-Type, If-Match, If-None-Match')
-  res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, PROPFIND, GET, PUT, DELETE')
-  res.setHeader('Access-Control-Expose-Headers', 'ETag')
-  if (method === 'OPTIONS') return end(204)
-  if (headers.authorization !== auth) return end(401, 'private auth details')
-  let body = ''
-  req.setEncoding('utf8')
-  for await (const piece of req) body += piece
-  const name = decodeURIComponent(url.slice(folder.length))
-  if (method === 'PROPFIND' && !name && headers.depth === '1' && body.includes('getetag')) {
-    res.setHeader('Content-Type', 'application/xml')
-    return end(207, malformed ? '<html>Login</html>' : listing())
-  }
-  if (!name || name.includes('/')) return end(403)
-  const file = files.get(name)
-  if (method === 'GET' && file) {
-    if (file.etag) res.setHeader('ETag', file.etag)
-    return end(200, file.source)
-  }
-  if (method === 'PUT' || method === 'DELETE') {
-    if (conflict) { conflict = false; return end(412) }
-    if (file ? !file.etag || file.etag !== headers['if-match'] : headers['if-none-match'] !== '*') return end(412)
-    if (method === 'PUT') store(name, body)
-    else files.delete(name)
-    return end(file ? 204 : 201)
-  }
-  end(404)
-})
 const browser = await launch()
-server.listen(0, '127.0.0.1')
-await once(server, 'listening')
-const base = 'http://127.0.0.1:' + server.address().port + folder
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   const errors = []
@@ -94,7 +24,7 @@ try {
   const login = panel.getByLabel('应用密码', { exact: true })
   const storage = () => page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   const upload = async (name, all = false) => {
-    await click('上传到 WebDAV')
+    await click('上传备份')
     if (all) await click('全部文档', dialog)
     await filename.fill(name)
     await click('上传', dialog)
@@ -114,10 +44,10 @@ try {
   assert.ok(!(await panel.innerText()).includes('private auth details'))
   assert.ok(!(await storage()).includes(base))
   await login.fill(password)
-  malformed = true
+  options.malformed = true
   await click('连接 WebDAV')
   await panel.getByText(/目录响应无效/).waitFor()
-  malformed = false
+  options.malformed = false
   await click('连接 WebDAV')
   await wait('这里还没有工坊文档')
   assert.ok(calls.includes('OPTIONS'))
@@ -172,7 +102,7 @@ try {
   await click('取消', dialog)
   assert.ok(!calls.includes('DELETE'))
   await click('删除', row1)
-  conflict = true
+  options.conflict = true
   await click('确认删除', dialog)
   await dialog.getByText(/412.*已变化/).waitFor()
   assert.equal(files.get(docName), another)

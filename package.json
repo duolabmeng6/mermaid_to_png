@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
     "test": "vitest run",
-    "test:browser": "node scripts/browser.mjs && node scripts/documents.mjs && node scripts/document-picker.mjs && node scripts/library.mjs && node scripts/webdav.mjs && node scripts/assistant.mjs && node scripts/interactions.mjs && node scripts/menus.mjs && node scripts/labels.mjs && node scripts/node-order.mjs && node scripts/editor.mjs && node scripts/targets.mjs && node scripts/desktop.mjs && node scripts/blocks.mjs && node scripts/exports.mjs && node scripts/stability.mjs && node scripts/document-locks.mjs && node scripts/group-order.mjs",
+    "test:browser": "node scripts/browser.mjs && node scripts/documents.mjs && node scripts/document-picker.mjs && node scripts/selectors.mjs && node scripts/library.mjs && node scripts/webdav.mjs && node scripts/sync.mjs && node scripts/assistant.mjs && node scripts/interactions.mjs && node scripts/menus.mjs && node scripts/labels.mjs && node scripts/node-order.mjs && node scripts/editor.mjs && node scripts/targets.mjs && node scripts/desktop.mjs && node scripts/blocks.mjs && node scripts/exports.mjs && node scripts/stability.mjs && node scripts/document-locks.mjs && node scripts/group-order.mjs",
     "profile:gallery": "node scripts/profile-gallery.mjs",
     "profile:editor": "node scripts/profile-editor.mjs",
     "profile": "node scripts/profile.mjs",

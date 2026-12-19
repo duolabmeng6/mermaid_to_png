@@ -2,6 +2,7 @@
 import { Copy, Download, Image, Scan, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getPngOptions, createDownloadName, createPngBlob } from '../utils/exportDiagram'
+import StudioSelect from './StudioSelect.vue'
 import { copyPng } from '../utils/copyPng'
 import type { DiagramDimensions, PngPadding, PngScale } from '../types/diagram'
 
@@ -23,6 +24,8 @@ let revision = 0
 const scaleLabels = { 1: '1× 标准', 2: '2× 高清', 3: '3× 超清', 4: '4× 极清' }
 const paddingLabels = { 0: '无留白', 16: '16px 紧凑', 32: '32px 适中', 48: '48px 宽松', 64: '64px 加宽' }
 const options = computed(() => getPngOptions(props.dimensions, scale.value, padding.value))
+const scaleOptions = computed(() => options.value.scales.map(value => ({ value, label: scaleLabels[value] })))
+const paddingOptions = computed(() => options.value.paddings.map(value => ({ value, label: paddingLabels[value] })))
 const highestAvailableScale = computed(() => options.value.scales.at(-1))
 
 function releaseImage() {
@@ -105,18 +108,14 @@ watch([scale, padding], () => {
     </header>
     <div class="png-preview-actions">
       <strong>导出设置</strong>
-      <label v-if="highestAvailableScale" class="png-setting">
+      <div v-if="highestAvailableScale" class="png-setting">
         <span>清晰度</span>
-        <select aria-label="PNG 清晰度" v-model="scale">
-          <option v-for="value in options.scales" :key="value" :value="value">{{ scaleLabels[value] }}</option>
-        </select>
-      </label>
-      <label v-if="highestAvailableScale" class="png-setting">
+        <StudioSelect v-model="scale" label="PNG 清晰度" :options="scaleOptions" />
+      </div>
+      <div v-if="highestAvailableScale" class="png-setting">
         <span>四周留白</span>
-        <select aria-label="PNG 四周留白" v-model="padding">
-          <option v-for="value in options.paddings" :key="value" :value="value">{{ paddingLabels[value] }}</option>
-        </select>
-      </label>
+        <StudioSelect v-model="padding" label="PNG 四周留白" :options="paddingOptions" />
+      </div>
       <span v-if="highestAvailableScale && highestAvailableScale < 4">当前图最高支持 {{ highestAvailableScale }}×</span>
       <div class="output-info">
         <strong>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
@@ -173,7 +172,6 @@ h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
   font-size: 14px;
 }
 .png-setting { display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); }
-.png-setting select { padding: 8px; border: 1px solid var(--border-strong); border-radius: 8px; background: white; color: var(--text-primary); font: inherit; cursor: pointer; }
 .output-info { display: grid; gap: 6px; border-radius: 8px; background: var(--surface-soft); padding: 12px; margin-bottom: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
 .output-info i { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; }
 .output-info span, .copy-message, .png-preview-actions > span { margin: 0; font-size: 12px; color: var(--text-muted); }

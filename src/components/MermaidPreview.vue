@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, s
 import {
   AlertTriangle,
   ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
-  ChevronDown,
+  ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
   FileCode2,
   FileArchive,
   FileDown,
@@ -20,7 +20,6 @@ import {
   Waypoints,
 } from '@lucide/vue'
 import {
-  getThemePreset,
   isDarkMermaidTheme,
   mermaidThemePresets,
   themeGroupLabels,
@@ -56,6 +55,7 @@ import {
 import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
 import type { NodeSizing } from '../utils/diagramAppearance'
 import DiagramAppearancePanel from './DiagramAppearancePanel.vue'
+import StudioSelect, { type StudioOption } from './StudioSelect.vue'
 import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import MindmapOutline from './MindmapOutline.vue'
@@ -129,7 +129,9 @@ const nodeShapeOptions: Array<{ value: FlowchartNodeShape; label: string }> = [
   { value: 'circle', label: '圆形节点' },
 ]
 
-const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'diamond')
+const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'diamond').map(item => ({
+  ...item, icon: item.value === 'circle' ? Circle : item.value === 'rounded' ? SquareRoundCorner : RectangleHorizontal,
+}))
 
 const props = defineProps<{
   preview: RenderedMermaidDiagram | null
@@ -183,7 +185,7 @@ const nodeEditorDialog = ref<HTMLDialogElement | null>(null)
 const nodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const deleteConfirmationDialog = ref<HTMLDialogElement | null>(null)
 const moveNodeDialog = ref<HTMLDialogElement | null>(null)
-const moveNodeSelect = ref<HTMLSelectElement | null>(null)
+const moveNodeSelect = ref<{ focus(): void }>()
 const editingNode = ref<NodeEditorState | null>(null)
 const inlineNodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const inlineEditingNode = ref<InlineNodeEditorState | null>(null)
@@ -242,13 +244,20 @@ let historyNodeAnchor: HistoryNodeAnchor | null | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
 let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean } } | undefined
-const themeGroups = (Object.keys(themeGroupLabels) as Array<keyof typeof themeGroupLabels>).map(
-  (group) => ({
-    id: group,
-    label: themeGroupLabels[group],
-    themes: mermaidThemePresets.filter((preset) => preset.group === group),
-  }),
-)
+const themeOptions = mermaidThemePresets.map(preset => ({
+  value: preset.id, label: preset.name, group: themeGroupLabels[preset.group], hint: preset.description,
+  colors: preset.palette, sample: preset.backgroundColor,
+}))
+const backgroundOptions: StudioOption<ExportBackground>[] = [
+  { value: 'theme', label: '跟随主题', icon: Palette },
+  { value: 'white', label: '纯白色', sample: '#ffffff' },
+  { value: 'transparent', label: '透明', sample: 'transparent' },
+]
+const zoomOptions = computed<StudioOption<number | 'fit'>[]>(() => [
+  { value: 'fit', label: '适应窗口', icon: Scan },
+  ...(isCustomPreviewZoom.value ? [{ value: previewZoom.value, label: '当前 ' + previewZoomPercent.value + '%' }] : []),
+  ...PRESET_PREVIEW_ZOOMS.map(value => ({ value, label: value * 100 + '%' })),
+])
 
 const appearancePanelOpen = ref(false)
 const outlineOpen = ref(false)
@@ -304,18 +313,20 @@ function locateSearchResult(direction: number) {
   locateNode(searchMatches.value[searchIndex.value].id)
 }
 
-const currentThemePreset = computed(() => getThemePreset(theme.value))
 const showDarkBackgroundWarning = computed(
   () => isDarkMermaidTheme(theme.value) && background.value !== 'theme',
 )
 const isMindmapDiagram = computed(() => isMindmapSource(props.activeDiagramCode))
 const isFlowchart = computed(() => isFlowchartSource(props.activeDiagramCode))
 const supportsNodes = computed(() => isFlowchart.value || isMindmapDiagram.value)
-const layoutChoices = computed(() => isMindmapDiagram.value
-  ? { source: '跟随代码', radial: '放射状', tree: '树状' }
-  : { source: '跟随代码', horizontal: '横版', vertical: '竖版' })
+const layoutChoices = computed<StudioOption<DiagramLayout>[]>(() => {
+  const source = { value: 'source' as const, label: '跟随代码', icon: CodeXml }
+  return isMindmapDiagram.value
+    ? [source, { value: 'radial', label: '放射状', icon: Network }, { value: 'tree', label: '树状', icon: GitFork }]
+    : [source, { value: 'horizontal', label: '横版', icon: MoveRight }, { value: 'vertical', label: '竖版', icon: ArrowDown }]
+})
 const displayedLayout = computed({
-  get: () => layout.value in layoutChoices.value ? layout.value : 'source',
+  get: () => layoutChoices.value.some(choice => choice.value === layout.value) ? layout.value : 'source',
   set: (next: DiagramLayout) => { layout.value = next },
 })
 const mindmapNodeOptions = computed(() => {
@@ -328,6 +339,9 @@ const moveTargetOptions = computed(() => {
   const target = nodes[movingNode.value?.nodeIndex ?? contextIndex.value]
   return target ? nodes.filter(candidate => canMoveMindmapNode(target, candidate.index)) : []
 })
+const parentOptions = computed(() => moveTargetOptions.value.map(option => ({
+  value: option.index, label: option.label.replace(/\s+/g, ' '), depth: option.depth,
+})))
 const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length > 0)
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
@@ -1569,30 +1583,15 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="settings-bar" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
-      <label class="select-control">
+      <div class="select-control">
         <span>图表主题</span>
-        <span class="theme-picker" :title="currentThemePreset.description">
-          <span class="theme-palette" aria-hidden="true">
-            <i
-              v-for="color in currentThemePreset.palette"
-              :key="color"
-              :style="{ backgroundColor: color }"
-            />
-          </span>
-          <select v-model="theme" aria-label="图表主题">
-            <optgroup v-for="group in themeGroups" :key="group.id" :label="group.label">
-              <option v-for="preset in group.themes" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
-            </optgroup>
-          </select>
-        </span>
-      </label>
+        <StudioSelect v-model="theme" label="图表主题" compact palette :options="themeOptions" />
+      </div>
 
-      <label v-if="supportsNodes" class="select-control">
+      <div v-if="supportsNodes" class="select-control">
         <span>排版</span>
-        <select v-model="displayedLayout" :aria-label="isMindmapDiagram ? '脑图布局' : '流程图排版'">
-          <option v-for="(name, id) in layoutChoices" :key="id" :value="id">{{ name }}</option>
-        </select>
-      </label>
+        <StudioSelect v-model="displayedLayout" compact :label="isMindmapDiagram ? '脑图布局' : '流程图排版'" :options="layoutChoices" />
+      </div>
 
       <button v-if="supportsNodes" type="button"
         class="reset-view-button" :aria-expanded="appearancePanelOpen" aria-controls="diagram-appearance-panel"
@@ -1613,29 +1612,16 @@ onBeforeUnmount(() => {
 
       <button v-if="isMindmapDiagram" type="button" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
 
-      <label class="select-control">
+      <div class="select-control">
         <span>图片背景</span>
-        <select aria-label="图片背景" v-model="background">
-          <option value="theme">跟随主题</option>
-          <option value="white">纯白色</option>
-          <option value="transparent">透明</option>
-        </select>
-      </label>
+        <StudioSelect v-model="background" label="图片背景" compact :options="backgroundOptions" style="--choice-width: 92px" />
+      </div>
 
-      <label class="select-control">
+      <div class="select-control">
         <span>预览缩放</span>
-        <select
-          aria-label="预览缩放"
-          :value="previewZoom"
-          @change="updatePreviewZoom"
-        >
-          <option value="fit">适应窗口</option>
-          <option v-if="isCustomPreviewZoom" :value="previewZoom">
-            当前 {{ previewZoomPercent }}%
-          </option>
-          <option v-for="zoom in PRESET_PREVIEW_ZOOMS" :key="zoom" :value="zoom">{{ zoom * 100 }}%</option>
-        </select>
-      </label>
+        <StudioSelect :model-value="previewZoom" label="预览缩放" compact :options="zoomOptions" style="--choice-width: 98px"
+          @update:model-value="updatePreviewZoom" />
+      </div>
 
       <button
         class="reset-view-button"
@@ -1917,14 +1903,10 @@ onBeforeUnmount(() => {
           rows="5"
           @keydown="handleNodeDialogShortcut"
         />
-        <label v-if="editingNode.mode === 'insert' && isMindmapDiagram" class="node-edit-field">
+        <div v-if="editingNode.mode === 'insert' && isMindmapDiagram" class="node-edit-field">
           <span>节点形状</span>
-          <select v-model="editingNode.shape" aria-label="脑图节点形状">
-            <option v-for="option in mindmapShapeOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
+          <StudioSelect v-model="editingNode.shape" label="脑图节点形状" :options="mindmapShapeOptions" />
+        </div>
         <div class="node-edit-actions">
           <button class="button button--secondary" type="button" @click="closeNodeEditor">
             {{ editingNode.mode === 'view' ? '关闭' : '取消' }}
@@ -1977,22 +1959,10 @@ onBeforeUnmount(() => {
             选择新的父节点。当前节点和全部分支将一起移动。
           </p>
         </div>
-        <label class="node-edit-field">
+        <div class="node-edit-field">
           <span>新的父节点</span>
-          <select
-            ref="moveNodeSelect"
-            v-model.number="movingNode.targetIndex"
-            aria-label="新的父节点"
-          >
-            <option
-              v-for="option in moveTargetOptions"
-              :key="option.index"
-              :value="option.index"
-            >
-              {{ `${'　'.repeat(option.depth)}${option.label.replace(/\s+/g, ' ')}` }}
-            </option>
-          </select>
-        </label>
+          <StudioSelect ref="moveNodeSelect" v-model="movingNode.targetIndex" label="新的父节点" :options="parentOptions" />
+        </div>
         <div class="node-edit-actions">
           <button class="button button--secondary" type="button" @click="closeMoveNodeDialog">
             取消
@@ -2221,7 +2191,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.select-control select, .reset-view-button {
+.reset-view-button {
   height: 30px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -2230,39 +2200,6 @@ onBeforeUnmount(() => {
   background: var(--surface);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
-}
-
-.select-control select:is(:hover, :focus) {
-  border-color: #bbb6f6;
-}
-
-.theme-picker {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.theme-picker select {
-  min-width: 140px;
-  padding-left: 48px;
-}
-
-.theme-palette {
-  position: absolute;
-  left: 7px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  pointer-events: none;
-}
-
-.theme-palette i {
-  width: 10px;
-  height: 10px;
-  border: 1px solid rgb(39 45 70 / 14%);
-  border-radius: 999px;
-  box-shadow: 0 1px 2px rgb(28 35 59 / 10%);
 }
 
 .output-size, .theme-warning {
@@ -2653,7 +2590,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.node-edit-form :is(textarea, select) {
+.node-edit-form textarea {
   width: 100%;
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -2661,16 +2598,13 @@ onBeforeUnmount(() => {
   outline: none;
   background: var(--surface-soft);
   font: 500 13px var(--font-sans);
-}
-
-.node-edit-form textarea {
   min-height: 118px;
   padding: 11px 12px;
   line-height: 1.55;
   resize: vertical;
 }
 
-.node-edit-form :is(textarea, select):focus {
+.node-edit-form textarea:focus {
   border-color: #8b87ed;
   box-shadow: 0 0 0 3px rgb(99 102 241 / 12%);
 }
@@ -2686,11 +2620,6 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
-}
-
-.node-edit-field select {
-  min-height: 40px;
-  padding: 0 11px;
 }
 
 .node-edit-actions {

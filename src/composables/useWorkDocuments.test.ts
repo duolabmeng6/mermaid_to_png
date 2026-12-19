@@ -8,6 +8,7 @@ import {
   BACKUP_KEY,
   createWorkDocument,
   parseLibrary,
+  serializeWorkDocument,
   type DocumentContent,
   type WorkDocument,
 } from '../utils/workDocuments'
@@ -127,6 +128,90 @@ async function setup(existing?: string, backup?: string, locks?: unknown, blockS
   await nextTick()
   return { content, root, loaded, saved, data, events, controls }
 }
+
+describe('WebDAV 与本地写入的交错', () => {
+  async function linked() {
+    const test = await setup()
+    const doc = test.controls.active.value!
+    const link = { account: '1'.repeat(64), name: 'demo.mermaid-studio.json', digest: 'a'.repeat(64),
+      syncedAt: new Date().toISOString(), auto: true, dirty: false }
+    const sent = serializeWorkDocument(doc)
+    expect(await test.controls.applySync(doc.id, undefined, { kind: 'ack', link, sent })).toBe(true)
+    return { ...test, id: doc.id, link, sent }
+  }
+
+  it('旧请求成功不能消除上传期间继续输入的待同步标记，也不能覆盖后来输入', async () => {
+    const { controls, id, content, link, sent, data } = await linked()
+    content.value.code = '继续打字'
+    const next = { ...link, digest: 'b'.repeat(64) }
+    const incoming = createWorkDocument(initial)
+    expect(await controls.applySync(id, link, { kind: 'pull', incoming, link: next, expected: sent, keepBoth: false })).toBe(false)
+    expect(await controls.applySync(id, link, { kind: 'ack', sent, link: next })).toBe(true)
+    const doc = parseLibrary(data.get(LIBRARY_KEY)!).documents[0]
+    expect(doc.code).toBe('继续打字')
+    expect(doc.sync).toEqual({ ...next, dirty: true })
+    expect(await controls.applySync(id, link, { kind: 'ack', sent, link })).toBe(false)
+  })
+
+  it('解除关联、取消或关闭自动上传后，晚到的请求不能重新启用它', async () => {
+    const { controls, id, link, sent } = await linked()
+    expect(await controls.applySync(id, link, { kind: 'unlink' }, AbortSignal.abort())).toBe(false)
+    expect(await controls.applySync(id, link, { kind: 'auto', enabled: false })).toBe(true)
+    expect(await controls.applySync(id, link, { kind: 'ack', sent, link })).toBe(false)
+    expect(controls.active.value?.sync?.auto).toBe(false)
+    expect(await controls.applySync(id, { ...link, auto: false }, { kind: 'unlink' })).toBe(true)
+    expect(await controls.applySync(id, link, { kind: 'ack', sent, link })).toBe(false)
+    expect(controls.active.value?.sync).toBeUndefined()
+  })
+
+  it('切换文档后拉取只更新指定的原文档，不打断新文档输入', async () => {
+    const { controls, id, link, sent, content } = await linked()
+    expect(await controls.duplicate()).toBe(true)
+    const copy = controls.active.value!
+    expect(copy.sync).toBeUndefined()
+    content.value.code = '正在编辑副本'
+    const incoming = createWorkDocument({ ...initial, code: '远端更新' }, '远端改名')
+    expect(await controls.applySync(id, link, { kind: 'pull', link, expected: sent, incoming, keepBoth: false })).toBe(true)
+    expect(controls.active.value?.id).toBe(copy.id)
+    expect(content.value.code).toBe('正在编辑副本')
+    expect(controls.findDocument(id)).toMatchObject({ title: '远端改名', code: '远端更新', sync: link })
+  })
+
+  it('本机改名待同步，移入回收站并恢复后不再指向远端', async () => {
+    const { controls, id, content, data } = await linked()
+    expect(await controls.rename(id, '新名称')).toBe(true)
+    expect(controls.active.value?.sync?.dirty).toBe(true)
+    content.value.code = '删除前的最后一句'
+    expect(await controls.removeDocument(id)).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).trash?.[0].sync).toBeUndefined()
+    expect(await controls.restoreDocument(id)).toBe(true)
+    expect(controls.active.value?.sync).toBeUndefined()
+    expect(content.value.code).toBe('删除前的最后一句')
+  })
+
+  it('保留两份时若达到容量上限，两个版本均不会被替换', async () => {
+    const { controls, id, link, sent, data } = await linked()
+    for (let i = 1; i < MAX_DOCUMENTS; i++) expect(await controls.duplicate(id)).toBe(true)
+    await controls.selectDocument(id)
+    const before = data.get(LIBRARY_KEY)
+    const incoming = createWorkDocument({ ...initial, code: '远端稿' })
+    expect(await controls.applySync(id, link, { kind: 'pull', link, expected: sent, incoming, keepBoth: true })).toBe(false)
+    expect(data.get(LIBRARY_KEY)).toBe(before)
+    expect(controls.active.value?.code).toBe(initial.code)
+    expect(incoming.code).toBe('远端稿')
+  })
+
+  it('收到其他标签页的写入后，迟到的拉取不能覆盖内存或磁盘', async () => {
+    const { controls, id, link, sent, content, data, events } = await linked()
+    const before = data.get(LIBRARY_KEY)
+    events.storage({ key: LIBRARY_KEY, newValue: '其他窗口已写入' })
+    const incoming = createWorkDocument({ ...initial, code: '新的远端' })
+    expect(await controls.applySync(id, link, { kind: 'pull', link, expected: sent, incoming, keepBoth: false })).toBe(false)
+    expect(data.get(LIBRARY_KEY)).toBe(before)
+    expect(content.value.code).toBe(initial.code)
+    expect(controls.status.value).toMatch(/其他标签页/)
+  })
+})
 
 describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏览器）', () => {
   it('助手方案另存为新文档会保留尚未自动保存的原稿和排版，并分配唯一名称', async () => {

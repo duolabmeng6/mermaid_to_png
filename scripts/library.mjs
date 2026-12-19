@@ -1,3 +1,4 @@
+import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -63,7 +64,7 @@ try {
   await dialog.getByText('脑图', { exact: true }).click()
   await a.click('创建并打开')
   await dialog.waitFor({ state: 'hidden' })
-  await a.page.getByLabel('图表主题', { exact: true }).selectOption('dark')
+  await pick(a.page.getByLabel('图表主题', { exact: true }), 'dark')
   const code = 'mindmap\n  root((新计划))\n    设计\n    开发\n    验收'
   await a.edit.fill(code)
   await a.manage()
@@ -157,7 +158,7 @@ try {
   await b.page.reload()
   await b.page.locator('.render-status.is-valid').waitFor()
   assert.equal(await b.edit.inputValue(), code)
-  assert.equal(await b.page.getByLabel('图表主题', { exact: true }).inputValue(), 'dark')
+  assert.equal(await b.page.getByLabel('图表主题', { exact: true }).getAttribute('value'), 'dark')
   await b.page.locator('.diagram svg').first().waitFor()
   if (offline) {
     await b.click('导出 PNG')

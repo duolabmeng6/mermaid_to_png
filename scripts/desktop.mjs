@@ -1,3 +1,4 @@
+import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import * as fc from 'fast-check'
 import { studio } from './studio.mjs'
@@ -113,7 +114,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     '\n' +
     Array.from({ length: 10 }, (_, i) => (i ? 'T' + i : 'S7') + ' --> T' + (i + 1)).join('\n')
   await load(graph)
-  await zoom.selectOption('1')
+  await pick(zoom, '1')
   await frame()
   const scroll = () => stage.evaluate((s) => [s.scrollLeft, s.scrollTop])
   await stage.focus()
@@ -135,7 +136,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
         await ready()
         await frame()
         assert.deepEqual(await scroll(), previous)
-        assert.equal(await zoom.inputValue(), '1')
+        assert.equal(await zoom.getAttribute('value'), '1')
         const oldSvg = await page.locator('.diagram svg').getAttribute('id')
         await editor.fill('flowchart LR\n X[')
         await page.locator('.render-status.is-error').waitFor()
@@ -152,7 +153,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await button('回到左上角').click()
   await frame()
   assert.deepEqual(await scroll(), [0, 0])
-  await zoom.selectOption('fit')
+  await pick(zoom, 'fit')
   await load('flowchart TD\nAA[第一] --> BB[第二]\nAA --> CC[第三]')
   const isSelected = () =>
     nodes.evaluateAll((items) =>

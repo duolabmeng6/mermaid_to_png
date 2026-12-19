@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
 import AiAssistant from './components/AiAssistant.vue'
 import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/aiDiagram'
-import { historyShortcut } from './utils/editorInteraction'
+import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeAppearance } from './utils/nodeAppearance'
 import { readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
@@ -209,6 +209,19 @@ function navigateHistory(action: 'undo' | 'redo') {
   if (!restoreEditor && previous !== activeDiagramCode.value) mermaidPreview.value?.prepareHistoryNavigation()
   showToast(undoing ? '已撤销上一步操作' : '已重做上一步操作', 'success')
   return true
+}
+
+// Inline node editing intentionally stops bubbling. Capture this shortcut so
+// it commits that text and never opens the browser's "Save page" dialog.
+function saveShortcut(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
+    event.key.toLowerCase() !== 's' || event.defaultPrevented || isComposingKey(event)) return
+  event.preventDefault()
+  if (event.repeat || document.querySelector('dialog[open]') ||
+    (event.target instanceof Element && event.target.closest('#ai-chat, [contenteditable="true"]'))) return
+  if (mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
+  document.querySelector<HTMLInputElement>('.document-title input:focus')?.blur()
+  void nextTick(() => documentBar.value?.save())
 }
 
 function handleGlobalHistoryShortcut(event: KeyboardEvent) {
@@ -560,11 +573,15 @@ function readStoredSettings() {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleGlobalHistoryShortcut))
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalHistoryShortcut)
+  window.addEventListener('keydown', saveShortcut, true)
+})
 
 onBeforeUnmount(() => {
   window.clearTimeout(toastTimer)
   window.removeEventListener('keydown', handleGlobalHistoryShortcut)
+  window.removeEventListener('keydown', saveShortcut, true)
 })
 </script>
 
@@ -576,7 +593,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" :content="documentContent" :disabled="isExporting" @load="loadDocument"
+      <WorkDocumentBar ref="documentBar" :content="documentContent" :disabled="isExporting" @load="loadDocument" @notice="showToast"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">

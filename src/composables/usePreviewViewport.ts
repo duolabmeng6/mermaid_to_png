@@ -55,8 +55,7 @@ export function usePreviewViewport(
     }
   })
 
-  function updatePreviewZoom(event: Event) {
-    const value = (event.target as HTMLSelectElement).value
+  function updatePreviewZoom(value: PreviewZoom) {
     if (value === 'fit') {
       cancelPendingZoomAnchor()
       previewZoom.value = 'fit'
@@ -66,12 +65,12 @@ export function usePreviewViewport(
 
     const stage = previewStage.value
     if (!stage) {
-      previewZoom.value = Number(value)
+      previewZoom.value = value
       return
     }
 
     const rect = stage.getBoundingClientRect()
-    void setPreviewZoomAt(Number(value), rect.left + rect.width / 2, rect.top + rect.height / 2)
+    void setPreviewZoomAt(value, rect.left + rect.width / 2, rect.top + rect.height / 2)
   }
 
   function resetPreviewPosition() {

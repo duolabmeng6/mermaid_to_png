@@ -1,3 +1,4 @@
+import { pick } from './picker.mjs'
 import { studio } from './studio.mjs'
 import * as fc from 'fast-check'
 import assert from 'node:assert/strict'
@@ -227,7 +228,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     const code = '---\nconfig:\n  layout: ' + algorithm + '\n---\nmindmap\n  父\n    甲\n    乙\n    丙'
     await load(code)
     for (const mode of ['radial', 'tree', 'source']) {
-      await layout.selectOption(mode)
+      await pick(layout, mode)
       await ready()
       const row = await nodes.evaluateAll((elements) =>
         elements.slice(1).map((el) => el.getBoundingClientRect().top),
@@ -237,12 +238,12 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
       if (isTree) await check(['node_1', 'node_2', 'node_3'])
       assert.equal(await editor.inputValue(), code)
     }
-    await layout.selectOption('tree')
+    await pick(layout, 'tree')
     await ready()
     await tab('node_2')
     await check(['node_1', 'node_2', 'node_4'])
     await page.keyboard.press('Escape')
-    await layout.selectOption('source')
+    await pick(layout, 'source')
     await ready()
   }
   const body = 'P[父]\nB[乙]\nA[甲]\nC[丙]\nP --> A\nP --> B\nP --> C'

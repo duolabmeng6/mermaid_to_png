@@ -1,5 +1,6 @@
 import { unzlibSync, zlibSync } from 'fflate'
 import { fromBase64, toBase64 } from './base64'
+import { storedLink, type DavLink } from './davSyncState'
 import { isMermaidTheme } from '../data/themePresets'
 import { readDiagramAppearance, type NodeSizing } from './diagramAppearance'
 import type { DiagramLayout } from './applyDiagramLayout'
@@ -14,7 +15,7 @@ export interface DocumentSettings {
   pngPadding: PngPadding
 }
 export interface DocumentContent { code: string; settings: DocumentSettings }
-export interface WorkDocument extends DocumentContent { id: string; title: string; updatedAt: string }
+export interface WorkDocument extends DocumentContent { id: string; title: string; updatedAt: string; sync?: DavLink }
 export interface DocumentLibrary { version: 1; activeId: string; documents: WorkDocument[]; trash?: WorkDocument[] }
 export const LIBRARY_KEY = 'mermaid-image-studio:documents:v1'
 export const BACKUP_KEY = `${LIBRARY_KEY}:backup`
@@ -93,7 +94,18 @@ export function importWorkDocument(source: string): WorkDocument {
   return createWorkDocument(value, value.title)
 }
 export function parseLibrary(source: string): DocumentLibrary {
-  return validateLibrary(JSON.parse(source))
+  const value = JSON.parse(source)
+  const library = validateLibrary(value)
+  const targets = new Set<string>()
+  library.documents.forEach((doc, index) => {
+    const link = storedLink(value.documents[index].sync)
+    if (!link) return
+    const target = link.account + '/' + link.name
+    if (targets.has(target)) return
+    targets.add(target)
+    doc.sync = link
+  })
+  return library
 }
 export function validateLibrary(value: DocumentLibrary): DocumentLibrary {
   if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length ||

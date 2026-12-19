@@ -2,15 +2,16 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef } from 'vue'
 import { unzipSync } from 'fflate'
 import {
-  ArrowUp, ShieldCheck, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
+  ArrowUp, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, Network, Pencil, Plus, RotateCcw, Search, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
 import { useWorkDocuments } from '../composables/useWorkDocuments'
+import { useDavSync } from '../composables/useDavSync'
+import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { getThemePreset } from '../data/themePresets'
 import DocumentPicker from './DocumentPicker.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
-import type { DavConnection } from '../utils/webDav'
 import { documentTemplates } from '../data/examples'
 import {
   MAX_DOCUMENTS, MAX_TITLE_LENGTH, searchDocuments, availableTitle,
@@ -20,15 +21,21 @@ import {
 const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
 const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
 const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
+const DavSyncDialog = defineAsyncComponent(() => import('./DavSyncDialog.vue'))
 const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
-const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number] }>()
+const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number]
+  notice: [text: string, type: 'success' | 'error'] }>()
+const documents = useWorkDocuments(props, emit)
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
-  trashSpace, restoreDocument, emptyTrash, createFromDiagram } = useWorkDocuments(props, emit)
-defineExpose({ createFromDiagram })
+  trashSpace, restoreDocument, emptyTrash, createFromDiagram } = documents
+const sync = useDavSync(documents, (text, type) => emit('notice', text, type))
+const { connection } = sync
+const syncAction = ref<'bind' | 'compare' | 'unlink'>()
+defineExpose({ createFromDiagram, save: sync.save })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
@@ -40,7 +47,6 @@ const editingTitle = ref(false)
 const busy = computed(() => props.disabled || importing.value || (writing.value && !editingTitle.value))
 const showTrash = ref(false)
 const showDav = ref(false)
-const connection = shallowRef<DavConnection>()
 const query = ref('')
 const sort = ref<DocumentSort>('updatedAt')
 const descending = ref(true)
@@ -153,12 +159,17 @@ function changeList(deleted: boolean, remote = false) {
   query.value = ''
 }
 
-async function openManager() {
-  changeList(false)
+async function openManager(remote = false) {
+  changeList(false, remote)
   downloadZip.value = false
   managerOpen.value = true
   await nextTick()
   manager.value?.showModal()
+}
+function managerClosed() {
+  if (manager.value?.open) return
+  managerOpen.value = false
+  sync.afterManagerClose()
 }
 
 async function openDocument(result: ReturnType<typeof selectDocument>) {
@@ -225,19 +236,22 @@ async function submitAction() {
   <section class="document-bar" aria-label="本地文档" :aria-busy="writing || importing">
     <DocumentPicker :documents="library.documents" :active="active" :disabled="busy"
       @select="selectDocument" @rename="renameActive" />
-    <button type="button" class="manage" :disabled="busy" @click="openManager">
+    <button type="button" class="manage" :disabled="busy" @click="openManager()">
       <FolderOpen :size="16" aria-hidden="true" />管理文档
     </button>
     <button type="button" class="create" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
     <input ref="fileInput" type="file" accept=".json,application/json" hidden
       @change="readFile" @cancel="pickingLibrary = false" />
-    <span role="status" class="save-status" :title="normalStatus ? '自动保存仅写入当前浏览器' : status" :class="{ notice: !normalStatus }">
-      <ShieldCheck v-if="status === '已保存'" :size="15" aria-hidden="true" />{{ status === '已保存' ? '已保存到本地' : status }}
+    <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy"
+      @manage="openManager(true)" @show="syncAction = $event" />
+    <span v-else role="status" class="save-status notice">{{ status }}
       <button v-if="temporary" type="button" @click="requestExport">导出全部文档</button>
-      <button v-else-if="!normalStatus" type="button" @click="exportDocument()">导出当前文档</button>
+      <button v-else type="button" @click="exportDocument()">导出当前文档</button>
     </span>
+    <DavSyncDialog v-if="syncAction" :sync="sync" :action="syncAction"
+      @close="syncAction = undefined" @bound="manager?.close()" />
 
-    <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="!manager?.open && (managerOpen = false)">
+    <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="managerClosed">
       <template v-if="managerOpen">
       <header>
         <FolderOpen :size="21" class="purple" />
@@ -267,9 +281,9 @@ async function submitAction() {
             :placeholder="showDav ? '搜索远端文件' : '搜索文档名称或源码'" autofocus />
         </label>
       </div>
-      <WebDavPanel v-if="showDav" v-model:connection="connection" :library="library" :disabled="busy"
+      <WebDavPanel v-if="showDav" v-model:connection="connection" :library="library" :disabled="busy" :sync="sync"
         :status="status" :query="query" :import-document="importRemote" @archive="showImport" @clear="query = ''"
-        @opened="manager?.close()" />
+        :can-link="!temporary && normalStatus" @bind="syncAction = 'bind'" @opened="manager?.close()" />
       <template v-else>
       <div class="document-list">
         <table v-if="results.length">
@@ -289,7 +303,8 @@ async function submitAction() {
             <tr v-for="doc in results" :key="doc.id" :aria-current="doc.id === library.activeId ? 'true' : undefined">
               <td>
                 <div class="doc-info">
-                  <FileText :size="20" aria-hidden="true" />
+                  <Cloud v-if="doc.sync" :size="20" :aria-label="doc.sync.dirty ? '待同步' : '已关联 WebDAV'" />
+                  <FileText v-else :size="20" aria-hidden="true" />
                   <div>
                     <div class="doc-name">
                       <button type="button" :title="'查看文档 · ' + doc.title" @click="ask('preview', doc)">{{ doc.title }}</button>
@@ -383,6 +398,9 @@ async function submitAction() {
         <p v-else-if="action === 'remove'">将“{{ target?.title }}”移到回收站？以后可以恢复。</p>
         <p v-else-if="action === 'purge'">永久删除“{{ target?.title }}”？删除后无法从回收站恢复。</p>
         <p v-else>永久删除回收站内全部 {{ trash.length }} 份文档？此操作无法撤销。</p>
+        <p v-if="(action === 'remove' && target?.sync) || (action === 'clear' && library.documents.some(doc => doc.sync))" class="details">
+          移到回收站会解除同步关联，WebDAV 上的文件会保留。
+        </p>
         <p v-if="action === 'create' && library.documents.length >= MAX_DOCUMENTS" class="danger" role="alert">
           文档已达 {{ MAX_DOCUMENTS }} 份，请先将不用的文档移到回收站。
         </p>
@@ -426,7 +444,6 @@ button:hover:not(:disabled) { color: var(--primary-strong); background: var(--su
 .document-bar > .create:hover:enabled { background: #e1e4ff; }
 .doc-name button, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-status { display: flex; align-items: center; gap: 5px; margin-left: 6px; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
-.save-status svg { color: #098467; }
 .save-status.notice { position: absolute; inset: 100% 0 auto; justify-content: center; margin: 0; padding: 4px; background: #fff6df; color: #804509; white-space: normal; }
 
 dialog {
