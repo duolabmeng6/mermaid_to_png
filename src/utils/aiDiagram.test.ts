@@ -11,17 +11,61 @@ const fenced = (code: string, tag = 'mermaid') => [marker + tag, code, marker].j
 
 describe('AI 对话上下文与方案', () => {
   it('只带当前图和最近对话，空白模式只发送问题及当前会话', () => {
-    const history = Array.from({ length: 9 }, (_, i) => ({ prompt: 'Q' + i, reply: 'A' + i }))
-    const messages = buildChatMessages('添加分支', flow, history)
+    const history = Array.from({ length: 9 }, (_, i) => ({ prompt: 'Q' + i, result: parseDiagramReply('A' + i) }))
+    const editor = { kind: 'editor', source: flow } as const
+    const messages = buildChatMessages('添加分支', editor, history)
     expect(messages[0].role).toBe('system')
     expect(messages.slice(1, 3)).toEqual([{ role: 'user', content: 'Q3' }, { role: 'assistant', content: 'A3' }])
     expect(messages.at(-1)?.content).toContain(fenced(flow))
     expect(messages.at(-1)?.content).toContain('添加分支')
-    const blank = buildChatMessages('露营', '', [])
+    const blank = buildChatMessages('露营', undefined, [])
     expect(blank).toHaveLength(2)
     expect(blank.at(-1)).toEqual({ role: 'user', content: '露营' })
-    expect(() => buildChatMessages('露营', 'a'.repeat(50_001), [])).toThrow(/精简/)
-    expect(() => buildChatMessages(' ', flow, [])).toThrow()
+    expect(() => buildChatMessages('露营', { ...editor, source: 'a'.repeat(50_001) }, [])).toThrow(/精简/)
+    expect(() => buildChatMessages(' ', editor, [])).toThrow()
+  })
+  it('追问只附上一份完整底图，保留文字对话，排除旧版本和中断的请求', () => {
+    const first = '画一张订单退款流程图，包含审核和驳回。'
+    const source = 'flowchart TD\nA[提交退款] --> B[客服审核] --> C{通过?}\nC -->|是| D[原路退款]\nC -->|否| E[驳回]'
+    const prompt = '客服审核流程后面加入 主管审核'
+    const history = [
+      { prompt: '旧图', result: parseDiagramReply(fenced(mind)) },
+      { prompt: first, result: parseDiagramReply('保留两条分支。\n' + fenced(source)) },
+      { prompt: '通过以后呢？', result: parseDiagramReply('执行原路退款。') },
+      { prompt: '已停止的请求' },
+    ]
+    const messages = buildChatMessages(prompt, { kind: 'previous', source }, history)
+    expect(messages.slice(-5, -1)).toEqual([
+      { role: 'user', content: first }, { role: 'assistant', content: '保留两条分支。' },
+      { role: 'user', content: '通过以后呢？' }, { role: 'assistant', content: '执行原路退款。' },
+    ])
+    expect(messages.filter(m => m.content.includes('mermaid\n'))).toHaveLength(1)
+    expect(messages.at(-1)?.content).toContain(fenced(source))
+    expect(messages.at(-1)?.content.endsWith(prompt)).toBe(true)
+    expect(messages.some(m => m.content.includes('已停止的请求') || m.content.includes('露营'))).toBe(false)
+  })
+  it('完整保留 5 万字符底图，独立于文字历史的轮数和长度限制', () => {
+    const source = (flow + '\n%% ').padEnd(50_000, '图')
+    const history = [
+      { prompt: '创建原图', result: parseDiagramReply(fenced(source)) },
+      ...Array.from({ length: 12 }, (_, i) => ({ prompt: 'Q' + i, result: parseDiagramReply('A' + i) })),
+      { prompt: '长篇解释', result: parseDiagramReply('字'.repeat(36_001)) },
+    ]
+    const messages = buildChatMessages('修改', { kind: 'previous', source }, history)
+    expect(messages).toHaveLength(14)
+    expect(messages[1].content).toBe('Q6')
+    expect(messages.at(-1)?.content).toContain(fenced(source))
+    expect(messages.slice(1, -1).reduce((sum, m) => sum + m.content.length, 0)).toBeLessThanOrEqual(36_000)
+  })
+  it('改用当前图或修正失败方案时，不混入上次生成的图表', () => {
+    const history = [{ prompt: '生成脑图', result: parseDiagramReply(fenced(mind)) }]
+    for (const kind of ['editor', 'repair'] as const) {
+      const source = kind === 'editor' ? flow : 'flowchart TD\nA --> ['
+      const messages = buildChatMessages('修改', { kind, source }, history)
+      expect(messages[2].content).toBeTruthy()
+      expect(messages.at(-1)?.content).toContain(fenced(source))
+      expect(messages.some(m => m.content.includes('露营'))).toBe(false)
+    }
   })
   it('识别流程图、脑图等原始源码和围栏，保留说明文字', () => {
     for (const template of documentTemplates.slice(1)) {

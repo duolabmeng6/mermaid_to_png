@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import {
-  ArrowUp, ArrowUpRight, Check, ChevronRight, FileCode2, Globe, LoaderCircle, MessageSquarePlus,
+  ArrowUp, ArrowUpRight, ChevronRight, Globe, LoaderCircle, MessageSquarePlus,
   Network, RefreshCw, Settings2, Sparkles, Square, WandSparkles, Workflow, X,
 } from '@lucide/vue'
 import AiProposal from './AiProposal.vue'
+import AiReferencePicker from './AiReferencePicker.vue'
 import { chatCompletion, needsApiKey, type AiSettings } from '../utils/aiConnection'
 import {
   buildChatMessages, isDiagramSource, MAX_PROMPT, parseDiagramReply, type ApplyDiagram,
-  type AssistantTarget, type ChatTurn, type DiagramReply,
+  type AssistantTarget, type ChatTurn,
 } from '../utils/aiDiagram'
 import { isComposingKey } from '../utils/editorInteraction'
 import { isMindmapSource } from '../utils/editMindmapNode'
@@ -23,25 +24,37 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; settings: []; pending: [value: boolean] }>()
 interface Turn extends ChatTurn {
   id: number
-  result: DiagramReply
   version: number
   fromScratch: boolean
   error: string
+  valid?: boolean
+  repair?: string
 }
 const panel = ref<HTMLElement>()
 const log = ref<HTMLElement>()
 const composer = ref<HTMLTextAreaElement>()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
 const prompt = ref('')
-const include = ref(true)
+const allowEditor = ref(true)
+const usePrevious = ref(false)
+// Remember one renderable diagram independently of the 16 turns shown in the log.
+const previous = shallowRef<{ id: number; source: string; version: number }>()
 const pending = ref(false)
 const partial = ref('')
 const turns = ref<Turn[]>([])
 const attached = computed(() => !!props.target.source && (props.target.markdown || isDiagramSource(props.target.source)))
+const checking = computed(() => {
+  const last = turns.value.at(-1)
+  return !!last?.result?.source && last.valid === undefined
+})
+const reference = computed(() => {
+  if (usePrevious.value && previous.value) return { kind: 'previous', source: previous.value.source } as const
+  if (allowEditor.value && attached.value) return { kind: 'editor', source: props.target.source } as const
+})
 const ready = computed(() => !!props.settings?.model && (!!props.settings.apiKey || !needsApiKey(props.settings.base)))
 const host = computed(() => props.settings ? new URL(props.settings.base).host : '')
 const examples = computed(() => [
-  ...(attached.value && include.value ? [
+  ...(attached.value && allowEditor.value ? [
     { icon: WandSparkles, label: '完善当前图', text: isMindmapSource(props.target.source)
       ? '完善这张脑图，为每个主分支补充具体内容。' : '检查流程逻辑，补上遗漏的步骤和异常分支。' },
   ] : [{ icon: WandSparkles, label: '绘制时序图', text: '用时序图展示登录时客户端与服务端的交互。' }]),
@@ -51,7 +64,7 @@ const examples = computed(() => [
 
 let generation: AbortController | undefined
 let sequence = 0
-let contextStart = 0
+const contextStart = ref(0)
 let follow = true
 function scrollEnd(force = false) {
   if (force) follow = true
@@ -70,7 +83,28 @@ function fill(text: string) {
 }
 function chooseExample(index: number) {
   fill(examples.value[index].text)
-  if (index !== 0) include.value = false
+  if (index !== 0) chooseReference('none')
+}
+function chooseReference(kind: 'editor' | 'previous' | 'none') {
+  if (kind === 'none') {
+    // An explicit opt-out also excludes earlier replies that may quote the editor.
+    contextStart.value = sequence
+    previous.value = undefined
+  }
+  if (kind !== 'previous') allowEditor.value = kind === 'editor'
+  usePrevious.value = kind === 'previous'
+  composer.value?.focus()
+}
+function rendered(turn: Turn, valid: boolean) {
+  scrollEnd()
+  // A theme change can re-render every card. Only promote a new, successful result once.
+  if (turn.valid !== undefined || turn.id <= contextStart.value || !turn.result) return
+  turn.valid = valid
+  if (!valid) return
+  const { source } = turn.result
+  previous.value = { id: turn.id, source, version: turn.version }
+  const editedWhileWaiting = props.target.version !== turn.version && props.target.source !== source
+  usePrevious.value = !(allowEditor.value && attached.value && editedWhileWaiting)
 }
 function reset(clearDraft = true) {
   generation?.abort()
@@ -78,21 +112,25 @@ function reset(clearDraft = true) {
   partial.value = ''
   turns.value = []
   pending.value = false
-  contextStart = 0
+  previous.value = undefined
+  usePrevious.value = false
+  contextStart.value = 0
   if (clearDraft) prompt.value = ''
 }
 function cancel() { generation?.abort() }
 watch(pending, value => emit('pending', value))
 watch([() => props.target.documentId, () => props.target.index], () => {
   reset()
-  include.value = true
+  allowEditor.value = true
 })
-watch(() => props.settings, (value, previous) => {
-  if (!value || value.base !== previous?.base || value.apiKey !== previous?.apiKey) reset(!value)
+watch(() => props.settings, (value, oldSettings) => {
+  if (!value || value.base !== oldSettings?.base || value.apiKey !== oldSettings?.apiKey) reset(!value)
 })
-// A change of context starts a new API history. In particular, unchecking the
-// attachment must not replay a previous reply containing the diagram.
-watch([include, attached], () => { contextStart = sequence })
+// Applying a proposal to an empty editor changes attachment availability, not
+// the conversation. Prefer subsequent manual edits only if the editor is opted in.
+watch(() => props.target.source, source => {
+  if (allowEditor.value && attached.value && source !== previous.value?.source) usePrevious.value = false
+})
 watch([panel, () => props.visible], ([element, visible]) => {
   if (!element) return
   if (native) {
@@ -106,20 +144,24 @@ watch([panel, () => props.visible], ([element, visible]) => {
 }, { flush: 'post' })
 onBeforeUnmount(cancel)
 
-async function send(text = prompt.value, retry = false) {
+const repairPrompt = '上一版图表未通过 Mermaid 语法或安全检查。请移除外部资源和自定义配置，修正语法并重新输出完整图表。'
+async function send(text = prompt.value, options: { retry?: boolean; repair?: string } = {}) {
   const question = text.trim()
-  if (!question || pending.value) return
+  if (!question || pending.value || checking.value) return
   const settings = props.settings
   if (!settings || !ready.value) {
     if (text !== prompt.value) fill(question)
     emit('settings')
     return
   }
-  if (retry) turns.value.pop()
-  const history = turns.value.filter(turn => turn.id > contextStart && !turn.error)
+  const retry = options.retry && turns.value.pop()
+  const repair = retry && retry.id > contextStart.value ? retry.repair : options.repair
+  const history = turns.value.filter(turn => turn.id > contextStart.value && turn.valid !== false)
+  const base = reference.value
+  const detached = base?.kind === 'previous' && base.source !== props.target.source
   const turn = reactive<Turn>({
-    id: ++sequence, prompt: question, reply: '', version: props.target.version,
-    result: { text: '', source: '' }, fromScratch: !include.value, error: '',
+    id: ++sequence, prompt: question, version: props.target.version, repair, error: '',
+    fromScratch: !base || (detached && (!allowEditor.value || previous.value?.version !== props.target.version)),
   })
   turns.value.push(turn)
   if (turns.value.length > 16) turns.value.shift()
@@ -129,15 +171,13 @@ async function send(text = prompt.value, retry = false) {
   pending.value = true
   scrollEnd(true)
   try {
-    const diagram = include.value && attached.value ? props.target.source : ''
-    const messages = buildChatMessages(question, diagram, history)
+    const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base, history)
     const answer = await chatCompletion(settings, messages, controller.signal, value => {
       if (generation !== controller || controller.signal.aborted) return
       partial.value = value
       scrollEnd()
     })
     if (generation !== controller) return
-    turn.reply = answer
     turn.result = parseDiagramReply(answer)
   } catch (e) {
     if (generation !== controller) return
@@ -194,16 +234,18 @@ function handleKey(event: KeyboardEvent) {
         <template v-if="turn.error">
           <p class="request-error" role="alert">{{ turn.error }}</p>
           <div v-if="i === turns.length - 1" class="error-actions">
-            <button type="button" @click="send(turn.prompt, true)"><RefreshCw :size="13" />重试</button>
+            <button type="button" @click="send(turn.prompt, { retry: true })"><RefreshCw :size="13" />重试</button>
             <button type="button" @click="fill(turn.prompt)">编辑问题</button>
             <button type="button" @click="emit('settings')">检查设置</button>
           </div>
         </template>
-        <template v-else-if="turn.reply">
+        <template v-else-if="turn.result">
           <p v-if="turn.result.text" class="answer">{{ turn.result.text }}</p>
           <AiProposal v-if="turn.result.source" :source="turn.result.source" :version="turn.version" :target="target"
-            :replace="attached" :from-scratch="turn.fromScratch" :apply="apply" :busy="busy || pending" :latest="i === turns.length - 1 && turn.id > contextStart"
-            @rendered="scrollEnd()" @repair="send('上一版图表未通过 Mermaid 语法或安全检查。请移除外部资源和自定义配置，修正语法并重新输出完整图表。')" />
+            :replace="attached" :from-scratch="turn.fromScratch" :apply="apply" :busy="busy || pending || checking"
+            :latest="i === turns.length - 1 && turn.id > contextStart"
+            :older="turn.id <= contextStart || turn.id < (previous?.id ?? 0)"
+            @rendered="rendered(turn, $event)" @repair="send(repairPrompt, { repair: turn.result.source })" />
         </template>
         <pre v-else-if="partial" class="partial" aria-live="off">{{ partial }}</pre>
         <p v-else class="waiting"><LoaderCircle :size="14" class="spinning" />正在生成…</p>
@@ -213,21 +255,18 @@ function handleKey(event: KeyboardEvent) {
     <div class="composer-wrap">
       <div class="composer">
         <textarea ref="composer" v-model="prompt" aria-label="向 AI 助手提问" rows="2" :maxlength="MAX_PROMPT"
-          placeholder="描述要生成的图，或说说想怎么修改…" @focus="scrollEnd()" />
+          :placeholder="reference?.kind === 'previous' ? '想在上一版中改些什么？' : '描述要生成的图，或说说想怎么修改…'" @focus="scrollEnd()" />
         <div class="controls">
-          <button v-if="attached" type="button" class="attachment" :aria-pressed="include" aria-label="引用当前图"
-            :title="include ? '本次发送将附上当前图的 Mermaid 源码，点击取消' : '点击附上当前图的 Mermaid 源码'"
-            :disabled="pending" @click="include = !include">
-            <FileCode2 :size="14" />{{ include ? '引用当前图' : '不引用原图' }}{{ target.count > 1 ? ' · ' + (target.index + 1) : '' }}
-            <Check v-if="include" :size="13" />
-          </button>
+          <AiReferencePicker v-if="attached || previous" :selected="reference?.kind ?? 'none'"
+            :editor="attached" :index="target.count > 1 ? target.index + 1 : 0" :previous="!!previous"
+            :disabled="pending || checking" @select="chooseReference" />
           <span v-else class="blank-hint">从描述生成</span>
           <span class="key-hint">{{ prompt.length > MAX_PROMPT - 300 ? prompt.length + ' / ' + MAX_PROMPT : 'Shift + Enter 换行' }}</span>
           <button v-if="pending" type="button" class="send" aria-label="停止生成" title="停止生成" @click="cancel"><Square :size="13" fill="currentColor" /></button>
-          <button v-else type="button" class="send" aria-label="发送消息" title="发送（Enter）" :disabled="!prompt.trim()" @click="send()"><ArrowUp :size="18" :stroke-width="2.5" /></button>
+          <button v-else type="button" class="send" aria-label="发送消息" :title="checking ? '正在检查图表…' : '发送（Enter）'" :disabled="checking || !prompt.trim()" @click="send()"><ArrowUp :size="18" :stroke-width="2.5" /></button>
         </div>
       </div>
-      <p v-if="ready" class="privacy" :title="settings?.base"><Globe :size="12" />{{ include && attached ? '对话和当前图' : '对话' }}发送至 <span>{{ host }}</span></p>
+      <p v-if="ready" class="privacy" :title="settings?.base"><Globe :size="12" />{{ reference?.kind === 'previous' ? '对话和上一版图表' : reference ? '对话和当前图' : '对话' }}发送至 <span>{{ host }}</span></p>
       <button v-else class="setup" type="button" @click="emit('settings')">首次使用，请在系统设置中配置接口<ChevronRight :size="13" /></button>
     </div>
   </section>
@@ -236,7 +275,7 @@ function handleKey(event: KeyboardEvent) {
 <style scoped>
 .ai-chat {
   position: fixed; inset: auto auto 62px 20px; z-index: 80; padding: 0; margin: 0;
-  width: min(414px, 100vw - 40px); height: min(608px, 100dvh - 142px);
+  width: min(414px, 100vw - 40px); height: min(652px, 100dvh - 142px);
   border: 1px solid #d5daec; border-radius: 18px; background: white; color: var(--text-primary);
   box-shadow: 0 18px 54px #1d284725, 0 4px 12px #1b20500e;
   overflow: hidden; font-size: 13px; white-space: normal;
@@ -294,8 +333,6 @@ textarea::placeholder { color: #79829b; }
 .controls { margin-top: 8px; }
 .key-hint, .blank-hint { font-size: 11px; color: var(--text-faint); white-space: nowrap; }
 .key-hint { margin-left: auto; margin-right: 3px; }
-.attachment { font-size: 11.5px; padding: 6px 8px; background: var(--surface-soft); gap: 5px; }
-.attachment[aria-pressed=true] { background: #eeefff; color: #4c49cb; }
 .send { flex: none; width: 30px; height: 30px; color: white; background: var(--primary-strong); border-radius: 9px; }
 .send:hover:enabled { color: white; background: #413fc5; }
 .privacy, .setup { justify-content: center; margin: 9px auto 0; font-size: 11.5px; min-height: 18px; gap: 4px; color: var(--text-faint); white-space: nowrap; }

@@ -14,8 +14,9 @@ const props = defineProps<{
   apply: ApplyDiagram
   busy: boolean
   latest: boolean
+  older: boolean
 }>()
-const emit = defineEmits<{ repair: []; rendered: [] }>()
+const emit = defineEmits<{ repair: []; rendered: [valid: boolean] }>()
 const image = ref('')
 const error = ref('')
 const notice = ref('')
@@ -49,7 +50,7 @@ watch([() => props.source, () => props.target.settings.theme, () => props.target
       error.value = (e instanceof Error && e.message.split('\n')[0].slice(0, 140)) || 'Mermaid 语法无效。'
       showCode.value = true
     }
-  } finally { if (!signal.aborted) emit('rendered') }
+  } finally { if (!signal.aborted) emit('rendered', !!image.value) }
 }, { immediate: true })
 
 async function copy() {
@@ -99,8 +100,9 @@ async function apply(newDocument: boolean) {
       <button v-if="latest" type="button" :disabled="busy" @click="emit('repair')">让助手修正</button>
     </div>
     <template v-else-if="image">
-      <p v-if="stale" class="warning">原稿已变化。可另存为新文档或重新生成。</p>
+      <p v-if="stale && !older" class="warning">原稿已变化。可另存为新文档或重新生成。</p>
       <div class="actions">
+        <span v-if="stale && older" class="history">历史版本</span>
         <button v-if="!preferNew" type="button" :disabled="busy || saving" @click="apply(true)">另存为新文档</button>
         <span v-if="applied"><Check :size="14" />已应用</span>
         <button v-else-if="!stale" type="button" :class="{primary: !preferNew}" :disabled="busy || saving" @click="apply(false)">
@@ -134,6 +136,7 @@ pre { margin: 0; padding: 12px; max-height: 186px; overflow: auto; white-space: 
 .actions { justify-content: flex-end; padding: 9px; gap: 8px; border-top: 1px solid var(--border); }
 .actions button { min-height: 31px; border-color: var(--border); padding-inline: 10px; }
 .actions span { padding-inline: 9px; color: #067151; }
+.actions .history { margin-right: auto; color: var(--text-muted); }
 button.primary { border-color: transparent; background: var(--primary-strong); color: white; }
 button.primary:hover:enabled { background: #403dca; color: white; }
 .loading, .problem, .warning { padding: 10px 12px; font-size: 12px; color: var(--text-muted); }

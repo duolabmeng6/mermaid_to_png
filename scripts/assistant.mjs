@@ -7,6 +7,11 @@ const first = '# 不发送正文\n\n~~~mermaid\nflowchart TD\nPrivate[不发送�
 const second = '\n## 第二张\n\n~~~mermaid\ngraph LR\nA[选中节点] --> B\n~~~\n保留结尾\n'
 const updated = 'flowchart LR\nA[选中节点] --> B --> C[新增节点]'
 const mindmap = 'mindmap\n  root((露营))\n    装备\n    食物'
+const refundQuestion = '画一张订单退款流程图，包含审核和驳回。'
+const followUp = '客服审核流程后面加入 主管审核'
+const refund = 'flowchart TD\nA[申请退款] --> B{客服审核}\nB -->|通过| C[原路退款]\nB -->|驳回| D[补充材料] --> A'
+const reviewed = refund.replace('B -->|通过| C', 'B -->|通过| E{主管审核} -->|通过| C') + '\nE -->|驳回| D'
+const invalid = 'flowchart TD\nA --> ['
 const fenced = source => '生成结果\n~~~mermaid\n' + source + '\n~~~'
 const eventStream = content => [
   'data: ' + JSON.stringify({ choices: [{ delta: { content: content.slice(0, 8) } }] }),
@@ -42,7 +47,9 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
     if (prompt.endsWith('鉴权错误')) return route.fulfill({ status: 401, body: 'server echoed ' + testKey })
     if (prompt.endsWith('等待')) await new Promise(resolve => { release = resolve })
     const content = prompt.includes('Reply only') ? 'OK'
-      : prompt.endsWith('语法错误') ? fenced('flowchart TD\nA --> [')
+      : prompt.endsWith(refundQuestion) ? fenced(refund)
+      : prompt.endsWith(followUp) ? fenced(reviewed)
+      : prompt.endsWith('语法错误') ? fenced(invalid)
       : prompt.endsWith('仅解释') ? '纯文本 <img src="https://example.invalid/hidden.png">'
       : prompt.endsWith('新脑图') ? fenced(mindmap) : fenced(updated)
     if (payload.stream) return route.fulfill({ contentType: 'text/event-stream', body: eventStream(content) })
@@ -63,6 +70,19 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   const model = settings.getByRole('combobox')
   const click = name => button(name).click()
   const ask = async text => { await draft.fill(text); await draft.press('Enter') }
+  const reference = chat.locator('.attachment')
+  const choose = async name => { await reference.click(); await click(name) }
+  const lastMessages = () => questions.at(-1).messages
+  const checkBase = source => {
+    const messages = lastMessages()
+    assert.ok(messages.at(-1).content.includes('```mermaid\n' + source + '\n```'))
+    assert.equal(messages.filter(m => m.content.includes(source)).length, 1)
+  }
+  const explain = async source => {
+    await ask('仅解释')
+    await chat.locator('article:last-child .answer').waitFor()
+    checkBase(source)
+  }
   const proposal = chat.locator('.proposal').last()
   const preview = async () => {
     await chat.locator('article:last-child .proposal img').first().waitFor()
@@ -144,8 +164,9 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await ask('仅解释')
   await chat.getByText(/纯文本/).waitFor()
   assert.equal(questions.at(-1).messages[2].role, 'assistant')
+  checkBase(updated)
   assert.equal(await chat.locator('img[src^="https:"]').count(), 0)
-  await click('引用当前图')
+  await choose('从头绘制')
   await ask('新脑图')
   await preview()
   assert.equal(questions.at(-1).messages.length, 2)
@@ -161,9 +182,12 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
 
   await ask('语法错误')
   await proposal.getByRole('alert').waitFor()
+  assert.equal(lastMessages().length, 2)
+  checkBase(mindmap)
   assert.equal(await button('替换当前图').count(), 0)
   await click('让助手修正')
   await preview()
+  checkBase(invalid)
   assert.equal(await editor.inputValue(), mindmap)
   await newChat()
   await ask('鉴权错误')
@@ -178,9 +202,67 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await newChat()
   await ask('新增节点')
   await preview()
+  await explain(updated)
+  assert.ok(!JSON.stringify(lastMessages()).includes('露营'))
   await editor.fill(mindmap + '\n    水果')
   await chat.getByText(/原稿已变化/).waitFor()
   assert.equal(await button('替换当前图').count(), 0)
+  assert.equal(await reference.textContent(), '引用当前图')
+  await explain(mindmap + '\n    水果')
+  await choose('继续上一版')
+  await explain(updated)
+  assert.ok(!JSON.stringify(lastMessages()).includes('水果'))
+
+  // Reproduce the refund conversation without applying the first draft. Neither
+  // the editor nor earlier versions should be replayed as competing source code.
+  await newChat()
+  await click('生成流程图')
+  assert.equal(await draft.inputValue(), refundQuestion)
+  await draft.press('Enter')
+  await preview()
+  assert.equal(await reference.textContent(), '继续上一版')
+  assert.equal(lastMessages().at(-1).content, refundQuestion)
+  await click('收起助手')
+  await click('AI 助手')
+  await ask(followUp)
+  await preview()
+  checkBase(refund)
+  assert.equal(lastMessages()[1].content, refundQuestion)
+  assert.ok(!JSON.stringify(lastMessages()).includes('露营'))
+  assert.equal(await editor.inputValue(), mindmap + '\n    水果')
+  await proposal.getByRole('button', { name: '替换当前图' }).click()
+  await ready()
+  assert.equal(await editor.inputValue(), reviewed)
+  await chat.getByText('历史版本').waitFor()
+  assert.equal(await chat.locator('.warning').count(), 0)
+  await explain(reviewed)
+  assert.ok(!lastMessages().some(m => m.content.includes(refund)))
+  await ask('语法错误')
+  await proposal.getByRole('alert').waitFor()
+  await ask('鉴权错误')
+  await chat.getByText(/HTTP 401/).waitFor()
+  await editor.fill(reviewed + '\nD --> G[未授权发送的手动补充]')
+  await explain(reviewed)
+  assert.ok(!JSON.stringify(lastMessages()).match(/语法错误|鉴权错误|未授权发送/))
+  // The active source must outlive both the history budget and its preview card.
+  for (let i = 0; i < 16; i++) await explain(reviewed)
+  assert.equal(await chat.locator('.proposal').count(), 0)
+  assert.equal(lastMessages().length, 14)
+  await reference.press('ArrowDown')
+  await chat.locator('.choices button:focus').waitFor()
+  await page.keyboard.press('Escape')
+  assert.ok(await chat.isVisible())
+  await reference.click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  assert.equal(await reference.textContent(), '引用当前图')
+  await explain(await editor.inputValue())
+  await choose('从头绘制')
+  await ask('仅解释')
+  await chat.locator('article:last-child .answer').waitFor()
+  assert.equal(lastMessages().length, 2)
+  assert.equal(lastMessages().at(-1).content, '仅解释')
+
   await newChat()
   await draft.fill('全屏后保留的草稿')
   await click('全屏预览')
@@ -234,7 +316,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await save()
   await click('梳理思维导图')
   assert.match(await draft.inputValue(), /思维导图/)
-  assert.equal(await button('引用当前图').getAttribute('aria-pressed'), 'false')
+  assert.equal(await reference.textContent(), '从头绘制')
   await draft.press('Enter')
   await preview()
   assert.equal(calls.at(-1).url.href, 'http://localhost:11434/v1/chat/completions')
@@ -247,6 +329,10 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await click('插入图表')
   await ready()
   assert.equal(await editor.inputValue(), mindmap)
+  await ask('仅解释')
+  await chat.locator('article:last-child .answer').waitFor()
+  assert.equal(lastMessages()[1].content, '新脑图')
+  checkBase(mindmap)
   await click('撤销上一步操作')
   assert.equal(await editor.inputValue(), '')
   await draft.press('Escape')
