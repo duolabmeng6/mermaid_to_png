@@ -50,7 +50,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
           (q) => document.querySelector(q).getBoundingClientRect().height,
         ),
       )
-      assert.deepEqual(sizes, [48, 42, 48])
+      assert.deepEqual(sizes, [60, 48, 48])
     }),
     options,
   )

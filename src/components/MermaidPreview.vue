@@ -14,6 +14,7 @@ import {
   Maximize2,
   Minimize2,
   MoveRight,
+  Search,
   Sparkles,
   Trash2,
   Waypoints,
@@ -1637,6 +1638,7 @@ onBeforeUnmount(() => {
       </button>
 
       <div v-if="supportsNodes" class="node-search" role="search">
+        <Search :size="14" aria-hidden="true" />
         <input v-model="nodeSearch" type="search" aria-label="查找当前展开的节点" :placeholder="foldedBranches.size ? '查找展开节点' : '查找节点'"
           @keydown="handleSearchKeydown" />
         <template v-if="nodeSearch.trim()">
@@ -2057,8 +2059,9 @@ onBeforeUnmount(() => {
 .node-actions { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-inline-size: 100px; }
 .node-actions:disabled { opacity: .55; cursor: default; }
 .node-count { min-inline-size: 18px; padding-inline: 2px; border-radius: 5px; font-size: 10px; line-height: 18px; background: #ebeaff; color: var(--primary-strong); }
-.node-search { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11px; }
-.node-search input { width: 130px; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; font: 12px var(--font-sans); }
+.node-search > svg { position: absolute; left: 9px; color: var(--text-muted); pointer-events: none; }
+.node-search { position: relative; display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11px; }
+.node-search input { width: 130px; height: 30px; padding: 0 8px 0 28px; border: 1px solid var(--border); border-radius: 7px; font: 12px var(--font-sans); }
 
 .preview-header {
   min-height: 48px;
@@ -2072,12 +2075,16 @@ onBeforeUnmount(() => {
 
 @container (width < 800px) {
   .export-actions > :is(.button, .diagram-kind-label) {
-    padding-inline: 7px;
+    padding-inline: 5px;
     gap: 4px;
     font-size: 12px;
   }
   .select-control, .reset-view-button { white-space: nowrap; }
   .node-search input { width: 110px; }
+}
+
+@container (width < 720px) {
+  .preview-header .export-actions { gap: 3px; }
 }
 
 .preview-header .panel-icon {
@@ -2104,7 +2111,7 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 9px;
-  font: 650 13px/1 var(--font-sans);
+  font: 550 13px/1 var(--font-sans);
   cursor: pointer;
   transition: transform 150ms ease, border-color 150ms ease, background 150ms ease,
     box-shadow 150ms ease;
@@ -2130,10 +2137,15 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgb(25 31 58 / 4%);
 }
 
-.button--secondary:hover:not(:disabled) {
+.export-actions .button--secondary:not([aria-pressed=true]) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.export-actions .button--secondary:hover:enabled, .button--secondary:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: #c8c4ee;
-  background: #fbfaff;
+  background: var(--surface-hover);
 }
 
 .button--primary {
@@ -2170,7 +2182,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   padding: 7px 10px;
   border-bottom: 1px solid var(--border);
-  background: #fbfbfd;
+  background: var(--surface-soft);
 }
 
 .preview-panel:is(:fullscreen, .is-fallback-fullscreen) .settings-bar {
@@ -2206,7 +2218,7 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   color: var(--text-secondary);
   background: var(--surface);
-  font: 600 12px/1 var(--font-sans);
+  font: 500 12px/1 var(--font-sans);
   cursor: pointer;
 }
 
@@ -2624,7 +2636,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   outline: none;
-  background: #fbfbfd;
+  background: var(--surface-soft);
   font: 500 13px var(--font-sans);
 }
 

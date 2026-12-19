@@ -83,7 +83,7 @@ export function useWorkDocuments(
       validSnapshot = true
       savedSuccessfully = true
       emit('saved', true)
-      status.value = '文档与出图设置已保存到此浏览器'
+      status.value = '已保存'
     } catch (error) {
       savedSuccessfully = false
       emit('saved', false)
@@ -189,16 +189,6 @@ export function useWorkDocuments(
     return commit({ trash: id === undefined ? [] : trash.filter(item => item.id !== id) }, true)
   }
 
-  function recoverBackup() {
-    try {
-      const source = localStorage.getItem(BACKUP_KEY)
-      if (!source) throw new Error('尚无可恢复备份。')
-      const backup = parseBackup(source)
-      const document = backup.documents.find(item => item.id === library.value.activeId)
-      if (!document) throw new Error('上一次备份不包含当前文档。')
-      return addDocument(createWorkDocument(document, availableTitle(library.value.documents, document.title, ' 恢复副本')))
-    } catch (error) { status.value = error instanceof Error ? error.message : '备份读取失败。' }
-  }
   function handleStorage(event: StorageEvent) {
     if (event.key !== LIBRARY_KEY && event.key !== null) return
     if (event.newValue === expectedStored) return
@@ -257,7 +247,7 @@ export function useWorkDocuments(
       validSnapshot = !recovered
       savedSuccessfully = !recovered
       emit('saved', !recovered)
-      status.value = recovered ? '已从上一次有效备份恢复，请导出文档留存。' : '文档与出图设置已保存到此浏览器'
+      status.value = recovered ? '已从上一次有效备份恢复，请导出文档留存。' : '已保存'
     } else {
       const document = createWorkDocument(props.content, '我的图表')
       library.value = { version: 1, activeId: document.id, documents: [document] }
@@ -284,6 +274,6 @@ export function useWorkDocuments(
   const remove = edit(removeDocument)
   return { library, active, status, fileInput, importing, writing, exportDocument, importDocument,
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), duplicate: edit(duplicate),
-    rename: edit(rename), recoverBackup: edit(recoverBackup), removeDocument: remove, removeCurrent: remove,
+    rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }

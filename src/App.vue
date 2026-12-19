@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { BookOpen, FolderGit2, Redo2, ShieldCheck, Undo2, Workflow } from '@lucide/vue'
+import { BookOpen, FolderGit2, Redo2, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
@@ -69,7 +69,6 @@ const background = ref(storedSettings.background)
 const pngScale = ref(storedSettings.pngScale)
 const pngPadding = ref(storedSettings.pngPadding)
 const editorCollapsed = ref(false)
-const draftSaved = ref(false)
 const isExporting = ref(false)
 const exportingType = ref<'svg' | 'zip' | ''>('')
 const activeDiagramIndex = ref(0)
@@ -174,7 +173,7 @@ function navigateHistory(action: 'undo' | 'redo') {
   const previous = activeDiagramCode.value
   mermaidEditor.value?.navigateHistory(action, restoreEditor)
   if (!restoreEditor && previous !== activeDiagramCode.value) mermaidPreview.value?.prepareHistoryNavigation()
-  showToast(undoing ? '已撤回上一步操作' : '已恢复上一步操作', 'success')
+  showToast(undoing ? '已撤销上一步操作' : '已重做上一步操作', 'success')
   return true
 }
 
@@ -543,36 +542,33 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
+      <WorkDocumentBar :content="documentContent" :disabled="isExporting" @load="loadDocument" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">
           <button
             class="history-control"
             type="button"
             :disabled="!canUndo"
-            aria-label="撤回上一步操作"
-            title="撤回（Cmd/Ctrl+Z）"
+            aria-label="撤销上一步操作"
+            title="撤销（Cmd/Ctrl+Z）"
             @click="navigateHistory('undo')"
           >
             <Undo2 :size="15" aria-hidden="true" />
-            <span>撤回</span>
+            <span>撤销</span>
           </button>
           <button
             class="history-control"
             type="button"
             :disabled="!canRedo"
-            aria-label="恢复上一步操作"
-            title="恢复（Cmd/Ctrl+Shift+Z）"
+            aria-label="重做上一步操作"
+            title="重做（Cmd/Ctrl+Shift+Z）"
             @click="navigateHistory('redo')"
           >
             <Redo2 :size="15" aria-hidden="true" />
-            <span>恢复</span>
+            <span>重做</span>
           </button>
         </div>
         <ShortcutHelp />
-        <span class="privacy-badge" title="代码不会发送到任何服务器">
-          <ShieldCheck :size="15" />
-          纯本地运行 · 数据不上传
-        </span>
         <a
           class="header-link"
           href="https://github.com/duolabmeng6/mermaid_to_png"
@@ -598,9 +594,6 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <WorkDocumentBar :content="documentContent" :disabled="isExporting"
-      @load="loadDocument" @saved="draftSaved = $event" />
-
     <main class="workspace">
       <div
         class="workspace-grid"
@@ -618,7 +611,6 @@ onBeforeUnmount(() => {
           :examples="diagramExamples"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"
-          :draft-saved="draftSaved"
           :diagram-count="diagrams.length"
           :is-markdown-input="isMarkdownInput"
           @reset="resetCode"

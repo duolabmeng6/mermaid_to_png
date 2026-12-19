@@ -137,11 +137,11 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     await inline.press('Escape')
     const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
     await branchRoutes(horizontal, await readFile(await file.path(), 'utf8'))
-    await page.getByRole('button', { name: '撤回上一步操作' }).click()
+    await page.getByRole('button', { name: '撤销上一步操作' }).click()
     await ready()
     await check(row, horizontal)
     assert.equal(await nodes.count(), 8)
-    await page.getByRole('button', { name: '恢复上一步操作' }).click()
+    await page.getByRole('button', { name: '重做上一步操作' }).click()
     await ready()
     await branchRoutes(horizontal)
     await tab('newNode2')
@@ -175,7 +175,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     await check(['newNode1', 'newNode2'], direction === 'LR')
     const updated = await editor.inputValue()
     assert.deepEqual(updated.match(/P --> [ABC]/g), source.match(/P --> [ABC]/g))
-    for (const action of ['撤回（Cmd/Ctrl+Z）', '恢复（Cmd/Ctrl+Shift+Z）']) {
+    for (const action of ['撤销（Cmd/Ctrl+Z）', '重做（Cmd/Ctrl+Shift+Z）']) {
       await page.getByTitle(action, { exact: true }).click()
       await ready()
       await verify()

@@ -10,13 +10,18 @@ const same = block().repeat(3)
 const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
 await studio(async ({ page, editor, node, inline, nodes, button, ready, load, shot }) => {
+  const currentAction = async (name) => {
+    await button('管理文档').click()
+    await page.locator('tr[aria-current=true]').getByRole('button', { name, exact: true }).click()
+    if (name === '导出') await button('关闭文档管理').click()
+  }
   const cards = page.locator('.thumbnail-card')
   const pick = (index) => cards.nth(index).click()
   const active = () =>
     cards.evaluateAll((items) => items.findIndex((item) => item.getAttribute('aria-current') === 'true'))
   const focused = (selector) => selector.evaluate((el) => document.activeElement === el)
-  const undo = button('撤回上一步操作')
-  const redo = button('恢复上一步操作')
+  const undo = button('撤销上一步操作')
+  const redo = button('重做上一步操作')
   await load(same)
   await fc.assert(
     fc.asyncProperty(
@@ -106,13 +111,13 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
   await load(block())
   await node('B').dblclick()
   await inline.fill('导出已保存')
-  const [file] = await Promise.all([page.waitForEvent('download'), button('导出文档').click()])
+  const [file] = await Promise.all([page.waitForEvent('download'), currentAction('导出')])
   const document = JSON.parse(await readFile(await file.path(), 'utf8'))
   assert.equal(document.code, block('"导出已保存"'))
   await ready()
   await node('B').dblclick()
   await inline.fill('副本已保存')
-  await button('另存副本').click()
+  await currentAction('复制')
   await page.locator('.document-bar select option').nth(1).waitFor({ state: 'attached' })
   await ready()
   assert.equal(await editor.inputValue(), block('"副本已保存"'))
@@ -137,7 +142,7 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
     })
   await node('乙').waitFor()
   const exportedCode = async () => {
-    const [download] = await Promise.all([page.waitForEvent('download'), button('导出文档').click()])
+    const [download] = await Promise.all([page.waitForEvent('download'), currentAction('导出')])
     return JSON.parse(await readFile(await download.path(), 'utf8')).code
   }
   await editor.evaluate((el) => {

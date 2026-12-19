@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import {
-  ArrowUp, Box, ChartGantt, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
+  ArrowUp, ShieldCheck, ChevronDown, Box, ChartGantt, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Network, Pencil, Plus, RotateCcw, Search, Trash2, Workflow, X,
 } from '@lucide/vue'
 import { useWorkDocuments } from '../composables/useWorkDocuments'
@@ -16,7 +16,8 @@ import {
 const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
 const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean] }>()
 const { library, active, status, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
-  exportDocument, importDocument, recoverBackup, removeDocument, restoreDocument, emptyTrash } = useWorkDocuments(props, emit)
+  exportDocument, importDocument, removeDocument, restoreDocument, emptyTrash } = useWorkDocuments(props, emit)
+const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
 const prompt = ref<HTMLDialogElement>()
@@ -49,6 +50,13 @@ const actionError = ref('')
 async function changeActive(event: Event) {
   const select = event.target as HTMLSelectElement
   if (!await selectDocument(select.value)) select.value = library.value.activeId
+}
+
+function cancelRename(event: KeyboardEvent) {
+  if (isComposingKey(event)) return
+  const input = event.target as HTMLInputElement
+  input.value = active.value?.title ?? ''
+  input.blur()
 }
 
 async function renameActive(event: Event) {
@@ -132,25 +140,30 @@ async function submitAction() {
 
 <template>
   <section class="document-bar" aria-label="本地文档" :aria-busy="writing || importing">
-    <button type="button" class="accent" :disabled="busy" @click="openManager">
+    <div class="document-picker">
+      <label>
+        <FileText :size="16" aria-hidden="true" />
+        <input aria-label="文档名称" :value="active?.title" :title="active?.title + ' · 点击重命名'" :maxlength="MAX_TITLE_LENGTH"
+          :disabled="busy" @change="renameActive" @keydown.esc="cancelRename" @keydown.enter="!isComposingKey($event) && ($event.target as HTMLInputElement).blur()" />
+        <Pencil :size="13" aria-hidden="true" />
+      </label>
+      <label class="document-switch">
+        <ChevronDown :size="16" aria-hidden="true" />
+        <select aria-label="选择文档" title="切换文档" :value="library.activeId" :disabled="busy" @change="changeActive">
+          <option v-for="doc in library.documents" :key="doc.id" :value="doc.id">{{ doc.title }}</option>
+        </select>
+      </label>
+    </div>
+    <button type="button" class="manage" :disabled="busy" @click="openManager">
       <FolderOpen :size="16" aria-hidden="true" />管理文档
     </button>
-    <select aria-label="选择文档" :value="library.activeId" :disabled="busy"
-      @change="changeActive">
-      <option v-for="doc in library.documents" :key="doc.id" :value="doc.id">{{ doc.title }}</option>
-    </select>
-    <input aria-label="文档名称" :value="active?.title" :title="active?.title" :maxlength="MAX_TITLE_LENGTH"
-      :disabled="busy" @change="renameActive" @keydown.enter="!isComposingKey($event) && ($event.target as HTMLInputElement).blur()" />
-    <i class="divider" />
-    <button type="button" :disabled="busy" @click="ask('create')"><Plus :size="15" />新建文档</button>
-    <button type="button" :disabled="busy" @click="newDocument()"><Network :size="14" />新建脑图</button>
-    <button type="button" :disabled="busy" @click="duplicate()">另存副本</button>
-    <button type="button" @click="exportDocument()">导出文档</button>
-    <button type="button" :disabled="busy" @click="fileInput?.click()">{{ importing ? '正在导入…' : '导入文档' }}</button>
-    <button type="button" :disabled="busy" title="从上一次成功保存前的备份创建副本，不覆盖当前文档" @click="recoverBackup()">恢复备份</button>
+    <button type="button" class="create" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
     <input ref="fileInput" type="file" accept=".json,application/json" hidden
       @change="async event => { if (await importDocument(event)) manager?.close() }" />
-    <span role="status" class="save-status" :title="status">{{ status }}</span>
+    <span role="status" class="save-status" :title="normalStatus ? '仅在当前浏览器保存，源码不会上传' : status" :class="{ notice: !normalStatus }">
+      <ShieldCheck v-if="status === '已保存'" :size="15" aria-hidden="true" />{{ status === '已保存' ? '已保存到本地' : status }}
+      <button v-if="!normalStatus" type="button" @click="exportDocument()">导出当前文档</button>
+    </span>
 
     <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="!manager?.open && (managerOpen = false)">
       <template v-if="managerOpen">
@@ -290,7 +303,7 @@ async function submitAction() {
   align-items: center;
   gap: 8px;
 }
-.document-bar { flex: none; padding: 6px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.document-bar { flex: 1; min-width: 0; padding-left: 18px; border-left: 1px solid var(--border); }
 button, input, select {
   min-height: 31px;
   padding: 5px 9px;
@@ -302,12 +315,24 @@ button, input, select {
 }
 button { justify-content: center; gap: 5px; cursor: pointer; white-space: nowrap; }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button:hover:not(:disabled), .accent { color: var(--primary-strong); background: #f3f2ff; border-color: #d4d2ff; }
-select { width: 130px; }
-.document-bar > input { width: 158px; }
-.divider { width: 1px; height: 18px; background: var(--border-strong); }
-.save-status, .doc-name button, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.save-status { flex: 1; text-align: right; color: var(--text-faint); font-size: 11.5px; }
+button:hover:not(:disabled) { color: var(--primary-strong); background: var(--surface-hover); border-color: transparent; }
+.document-bar > button { height: 34px; padding-inline: 11px; font-size: 13px; border-color: transparent; }
+.document-bar > .create { color: var(--primary-strong); background: #eeefff; font-weight: 600; }
+.document-bar > .create:hover:enabled { background: #e1e4ff; }
+.document-picker, .document-picker label, .save-status { display: flex; align-items: center; }
+.document-picker { border-radius: 8px; background: var(--surface-soft); color: var(--text-muted); border: 1px solid var(--border); }
+.document-picker label:first-child { gap: 8px; padding-inline: 10px; cursor: text; }
+.document-picker input { padding: 0; background: transparent; border: 0; color: var(--text-primary); font-size: 14px; font-weight: 600; width: clamp(135px, 12vw, 280px); text-overflow: ellipsis; }
+.document-picker input:focus { outline: none; }
+.document-picker:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; background: white; }
+.document-switch { position: relative; justify-content: center; width: 34px; height: 32px; border-left: 1px solid var(--border); border-radius: 0 7px 7px 0; }
+.document-switch:is(:hover, :focus-within) { background: #e7eaff; color: var(--primary-strong); }
+.document-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.doc-name button, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-status { gap: 5px; margin-left: 6px; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+.save-status svg { color: #098467; }
+.save-status.notice { position: absolute; inset: 100% 0 auto; justify-content: center; margin: 0; padding: 4px; background: #fff6df; color: #804509; white-space: normal; }
+
 dialog {
   padding: 0;
   overflow: hidden;
@@ -382,11 +407,13 @@ h4 { margin: 18px 0 0; font-size: 15px; overflow-wrap: anywhere; }
 .details { margin: 5px 0 12px; font-size: 12px; color: var(--text-faint); }
 pre { max-height: 43dvh; min-height: 128px; overflow: auto; padding: 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-soft); font: 13px/1.7 Menlo, Consolas, monospace; }
 .name-field { display: grid; gap: 7px; margin-top: 20px; }
+dialog input:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; }
 .name-field input { height: 38px; font-size: 14px; }
 .name-field input[aria-invalid=true] { border-color: #b82942; }
 fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 8px; }
-fieldset label { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 14px 4px; border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer; }
+fieldset label { display: flex; align-items: center; justify-content: center; gap: 7px; flex-direction: column; padding: 18px 4px; border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer; }
+fieldset label:hover { background: var(--surface-soft); border-color: #b3b9e4; }
 fieldset label:has(:checked) { border-color: var(--primary); color: var(--primary-strong); background: #f4f3ff; }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .confirm-buttons { justify-content: flex-end; margin-top: 24px; }

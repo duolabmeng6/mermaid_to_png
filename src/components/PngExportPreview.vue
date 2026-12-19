@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getPngOptions, createDownloadName, createPngBlob } from '../utils/exportDiagram'
 import { copyPng } from '../utils/copyPng'
@@ -95,7 +96,7 @@ watch([scale, padding], () => {
 </script>
 
 <template>
-  <button class="png-check-button" type="button" :disabled="disabled || busy" @click="open">导出 PNG</button>
+  <button class="png-check-button" type="button" :disabled="disabled || busy" @click="open"><Download :size="15" aria-hidden="true" />导出 PNG</button>
   <dialog ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="handleClose">
     <header>
       <div><h3 id="png-preview-title">PNG 导出效果</h3><p>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</p></div>
@@ -131,7 +132,7 @@ watch([scale, padding], () => {
 
 <style scoped>
 .png-check-button, button, a { box-sizing: border-box; min-height: 34px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; text-decoration: none; white-space: nowrap; }
-.png-check-button { color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
+.png-check-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
 .png-check-button:hover:not(:disabled) { background: #4342ba; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, a:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }

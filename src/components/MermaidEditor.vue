@@ -7,10 +7,8 @@ import {
   ChevronRight,
   Code2,
   LoaderCircle,
-  Redo2,
   RotateCcw,
   Trash2,
-  Undo2,
 } from '@lucide/vue'
 import { countBreaks } from '../utils/extractMermaidBlocks'
 import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings } from '../utils/editorInteraction'
@@ -21,7 +19,6 @@ const props = defineProps<{
   examples: DiagramExample[]
   errorMessage: string
   isRendering: boolean
-  draftSaved: boolean
   collapsed: boolean
   diagramCount: number
   isMarkdownInput: boolean
@@ -216,27 +213,6 @@ watch(
         </span>
 
         <button
-          class="history-button"
-          type="button"
-          :disabled="!canUndo"
-          aria-label="撤销"
-          title="撤销（Cmd/Ctrl+Z）"
-          @click="navigateHistory('undo')"
-        >
-          <Undo2 :size="16" aria-hidden="true" />
-        </button>
-        <button
-          class="history-button"
-          type="button"
-          :disabled="!canRedo"
-          aria-label="重做"
-          title="重做（Cmd/Ctrl+Shift+Z）"
-          @click="navigateHistory('redo')"
-        >
-          <Redo2 :size="16" aria-hidden="true" />
-        </button>
-
-        <button
           class="collapse-button"
           type="button"
           aria-controls="editor-content"
@@ -268,7 +244,7 @@ watch(
         <div class="editor-actions">
           <button class="text-button" type="button" title="恢复默认示例" @click="emit('reset')">
             <RotateCcw :size="15" />
-            恢复
+            重置
           </button>
           <button class="text-button text-button--danger" type="button" @click="emit('clear')">
             <Trash2 :size="15" />
@@ -306,10 +282,7 @@ watch(
       </div>
 
       <footer class="editor-footer">
-        <span :class="{ 'save-warning': !draftSaved }">
-          <i class="save-dot" />
-          {{ draftSaved ? '已保存到此浏览器' : '更改尚未保存' }}
-        </span>
+        <span>{{ isMarkdownInput ? 'Markdown' : 'Mermaid' }}</span>
         <span>
           {{ lineCount }} 行 · {{ modelValue.length }} 个字符{{
             isMarkdownInput ? ` · ${diagramCount} 张图` : ''
@@ -322,8 +295,8 @@ watch(
 
 <style scoped>
 .editor-header {
-  flex: 0 0 42px;
-  min-height: 42px;
+  flex: 0 0 48px;
+  min-height: 48px;
   padding: 4px 10px;
 }
 
@@ -341,7 +314,6 @@ watch(
   margin-left: auto;
 }
 
-.history-button,
 .collapse-button {
   display: grid;
   place-items: center;
@@ -357,15 +329,10 @@ watch(
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
 
-:is(.collapse-button, .history-button):is(:hover, :focus-visible):enabled {
+.collapse-button:is(:hover, :focus-visible):enabled {
   color: var(--primary-strong);
   border-color: #bbb6f6;
   background: #f8f7ff;
-}
-
-.history-button:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
 }
 
 .editor-content {
@@ -392,7 +359,7 @@ watch(
 
 .render-status.is-valid {
   color: #13795b;
-  border-color: #b9e6d7;
+  border-color: transparent;
   background: #effbf7;
 }
 
@@ -415,7 +382,7 @@ watch(
   min-height: 44px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
-  background: #fbfbfd;
+  background: var(--surface-soft);
 }
 
 .example-label {
@@ -428,7 +395,7 @@ watch(
 .example-list {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -446,9 +413,9 @@ watch(
 .example-button {
   flex: 0 0 auto;
   padding: 6px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 7px;
-  background: var(--surface);
+  background: transparent;
   font-size: 12px;
   font-weight: 600;
   transition: 160ms ease;
@@ -494,7 +461,7 @@ watch(
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  background: #fcfcfe;
+  background: white;
   transition: box-shadow 160ms ease;
 }
 
@@ -528,7 +495,7 @@ watch(
   padding-right: 14px;
   color: var(--text-faint);
   border-right: 1px solid var(--border);
-  background: #f6f7fa;
+  background: var(--surface-soft);
   user-select: none;
 }
 
@@ -593,31 +560,13 @@ watch(
   padding: 8px 14px;
   color: var(--text-faint);
   border-top: 1px solid var(--border);
-  background: #fbfbfd;
+  background: var(--surface-soft);
   font-size: 11.5px;
 }
 
 .editor-footer span {
   display: inline-flex;
   align-items: center;
-}
-
-.save-dot {
-  width: 6px;
-  height: 6px;
-  margin-right: 7px;
-  border-radius: 999px;
-  background: #36b68a;
-  box-shadow: 0 0 0 3px #daf4ea;
-}
-
-.save-warning {
-  color: #905318;
-}
-
-.save-warning .save-dot {
-  background: #c8802b;
-  box-shadow: 0 0 0 3px #fff0db;
 }
 
 @container (width < 468px) {

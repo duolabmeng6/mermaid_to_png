@@ -150,7 +150,7 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
   assert.deepEqual(await state(), saved)
   await button('清空').click()
   await gutter(1)
-  await button('撤销').click()
+  await button('撤销上一步操作').click()
   await verifyText(text)
   console.log('Source editing, multiline Tab, large input, undo/redo and line numbers OK')
 })

@@ -184,7 +184,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await menu.getByRole('menuitem').filter({ hasText: '删除这条连线' }).click()
   await ready()
   assert.equal(await editor.inputValue(), result.replace('A -->|中| B\n', ''))
-  await page.getByTitle('撤回（Cmd/Ctrl+Z）').click()
+  await page.getByTitle('撤销（Cmd/Ctrl+Z）').click()
   await ready()
   assert.equal(await editor.inputValue(), result)
   const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])

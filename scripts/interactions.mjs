@@ -68,7 +68,7 @@ await studio(async ({ page, editor, node, ready, button }) => {
   await mode('移动并重绘')
   await ready()
   assert.match(await editor.inputValue(), /二组\n      一组\n        子项/)
-  await page.locator('[title="撤回（Cmd/Ctrl+Z）"]').click()
+  await page.locator('[title="撤销（Cmd/Ctrl+Z）"]').click()
   await ready()
   assert.equal(await editor.inputValue(), tree)
   await node('node_1').click()
