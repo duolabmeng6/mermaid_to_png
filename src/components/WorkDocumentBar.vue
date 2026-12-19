@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef } from 'vue'
+import { unzipSync } from 'fflate'
 import {
   ArrowUp, ShieldCheck, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, Network, Pencil, Plus, RotateCcw, Search, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
 import { useWorkDocuments } from '../composables/useWorkDocuments'
+import { saveBlob } from '../utils/exportDiagram'
 import { getThemePreset } from '../data/themePresets'
 import DocumentPicker from './DocumentPicker.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
@@ -18,7 +20,10 @@ import {
 const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
 const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
 const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
-const offlineUrl = import.meta.env.MODE === 'production' ? import.meta.env.BASE_URL + 'mermaid-studio.html' : ''
+const offlineUrl = import.meta.env.MODE === 'production'
+  ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
+const preparingOffline = ref(false)
+const downloadZip = ref(false)
 const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number] }>()
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
@@ -62,6 +67,26 @@ const transfer = shallowRef<'export' | { file: LibraryFile; name: string }>()
 const transferError = ref('')
 const transferNotice = ref('')
 let pickingLibrary = false
+
+// CDNs may append analytics scripts to .html responses. Extract the original
+// bytes locally so the downloaded page contains only the built application.
+async function downloadOffline(event: MouseEvent) {
+  if (downloadZip.value) return
+  event.preventDefault()
+  if (preparingOffline.value) return
+  preparingOffline.value = true
+  try {
+    const response = await fetch(offlineUrl, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(45_000) })
+    if (!response.ok) throw new Error()
+    const filename = 'mermaid-studio.html'
+    const archive = unzipSync(new Uint8Array(await response.arrayBuffer()), {
+      filter: item => item.name === filename && item.originalSize <= 16 * 1024 * 1024,
+    })
+    if (!archive[filename]?.length) throw new Error()
+    saveBlob(new Blob([archive[filename].slice()], { type: 'text/html;charset=utf-8' }), 'Mermaid 图像工坊.html')
+  } catch { downloadZip.value = true }
+  finally { preparingOffline.value = false }
+}
 
 function chooseFile(all: boolean) {
   pickingLibrary = all
@@ -130,6 +155,7 @@ function changeList(deleted: boolean, remote = false) {
 
 async function openManager() {
   changeList(false)
+  downloadZip.value = false
   managerOpen.value = true
   await nextTick()
   manager.value?.showModal()
@@ -216,8 +242,9 @@ async function submitAction() {
       <header>
         <FolderOpen :size="21" class="purple" />
         <h3 id="document-manager-title">管理文档</h3>
-        <a v-if="offlineUrl" :href="offlineUrl" class="offline" download="Mermaid 图像工坊.html" title="下载后双击打开，文档请单独导出">
-          <Download :size="14" />下载离线版
+        <a v-if="offlineUrl" :href="offlineUrl" class="offline" download="Mermaid 图像工坊.zip" :aria-busy="preparingOffline"
+          :title="downloadZip ? '未能自动提取 HTML，请下载 ZIP 后解压' : '下载后双击打开，文档请单独导出'" @click="downloadOffline">
+          <Download :size="14" />{{ preparingOffline ? '准备离线版…' : downloadZip ? '改用 ZIP 下载' : '下载离线版' }}
         </a>
         <button v-if="showTrash" type="button" class="danger" :disabled="busy || !trash.length" @click="ask('empty')">
           <Trash2 :size="15" />清空回收站

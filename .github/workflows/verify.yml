@@ -51,13 +51,23 @@ jobs:
         if: matrix.browser == 'firefox'
         run: pnpm exec playwright-core install --with-deps firefox
       - name: Exercise standalone HTML without network access
+        shell: bash
         run: |
-          pnpm run build:offline
+          if [[ "$STUDIO_BROWSER" == chrome ]]; then
+            pnpm run build
+          else
+            pnpm run build:offline
+          fi
           node scripts/library.mjs --offline
       - name: Exercise desktop editor
         shell: bash
         run: |
-          pnpm dev --host 127.0.0.1 --port 5173 --strictPort &
+          if [[ "$STUDIO_BROWSER" == chrome ]]; then
+            export STUDIO_URL="$STUDIO_URL/mermaid_to_png/"
+            pnpm preview --host 127.0.0.1 --port 5173 --strictPort &
+          else
+            pnpm dev --host 127.0.0.1 --port 5173 --strictPort &
+          fi
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$STUDIO_URL" -o /dev/null
