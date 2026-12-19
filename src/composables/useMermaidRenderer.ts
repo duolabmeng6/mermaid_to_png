@@ -126,12 +126,13 @@ async function renderDiagram(
   const appearance = getAppearanceConfig(nodeSizing)
   mermaid.initialize({
     ...appearance,
-    // Explicit preview choices take precedence over frontmatter. Preserve
-    // Mermaid's own protected keys and restore source control in source mode.
-    ...(mindmapLayout ? {
-      layout: mindmapLayout.layoutAlgorithm,
-      secure: [...(mermaid.mermaidAPI.defaultConfig.secure ?? []), 'layout'],
-    } : {}),
+    ...(mindmapLayout ? { layout: mindmapLayout.layoutAlgorithm } : {}),
+    // HTML labels produce foreignObject elements that block PNG export in Chromium.
+    secure: [
+      ...(mermaid.mermaidAPI.defaultConfig.secure ?? []),
+      'htmlLabels',
+      ...(mindmapLayout ? ['layout'] : []),
+    ],
     startOnLoad: false,
     securityLevel: 'strict',
     suppressErrorRendering: true,

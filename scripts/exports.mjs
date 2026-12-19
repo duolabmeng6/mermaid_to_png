@@ -63,7 +63,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await close()
     assert.equal(await editor.inputValue(), source)
   }
-  console.log('Frontmatter and init directives preserve SVG text, PNG pixels and editable source')
+  console.log('Frontmatter and init directives preserve SVG text, PNG dimensions and editable source')
   let run = 0
   await fc.assert(
     fc.asyncProperty(fc.integer({ min: 55, max: 100 }), directions, async (count, dir) => {

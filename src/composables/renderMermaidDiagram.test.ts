@@ -29,6 +29,7 @@ describe('渲染入口与原生配置集成', () => {
     expect(mocked.initialize).toHaveBeenCalledWith(
       expect.objectContaining({
         securityLevel: 'strict',
+        secure: expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels']),
         htmlLabels: false,
         flowchart: expect.objectContaining({ wrappingWidth: 280 }),
         themeVariables: expect.objectContaining({ fontSize: '18px' }),
@@ -126,12 +127,15 @@ it('手动选择脑图布局保留 Mermaid 的保护配置，跟随源码时不�
   for (const mode of ['tree', 'radial', 'source'] as const) {
     await renderMermaidDiagram(code, 'default', mode)
     const config = mocked.initialize.mock.lastCall![0]
+    expect(config.secure).toEqual(
+      expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels']),
+    )
     if (mode === 'source') {
-      expect(config.secure).toBeUndefined()
+      expect(config.secure).not.toContain('layout')
       expect(config.layout).toBeUndefined()
     } else {
       expect(config.layout).toBe(mode === 'tree' ? 'dagre' : 'cose-bilkent')
-      expect(config.secure).toEqual(['secure', 'securityLevel', 'maxEdges', 'layout'])
+      expect(config.secure).toContain('layout')
     }
     expect(mocked.render.mock.lastCall![1]).toBe(code)
   }
