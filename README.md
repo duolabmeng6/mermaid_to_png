@@ -141,7 +141,7 @@ flowchart LR
 
 ![第三个分支按 Tab 的修复前后](docs/images/tab-branches.png)
 
-使用 pnpm 安装以应用 `pnpm-workspace.yaml` 中的两份补丁。Dagre 补丁用于分支排序，Mermaid 补丁用于换行前的文字测量与实体还原。升级依赖时请核对版本和补丁，运行 `pnpm test` 与 `pnpm test:browser`。其他 Mermaid 查看器的排版可能不同。
+使用 pnpm 安装以应用 `pnpm-workspace.yaml` 中的两份补丁。Dagre 补丁用于分支排序。Mermaid 补丁处理文字测量、实体还原、配置读取和连线标签底色。升级依赖时请核对版本和补丁，运行 `pnpm test` 与 `pnpm test:browser`。其他 Mermaid 查看器的排版可能不同。
 
 - 在流程图里，右键节点选择“设置节点外观”，可以调整填充色、边框色、文字色、字号和边框粗细。多选后也可以批量设置。外观写入 Mermaid 原生 `style` 语句，保留已有手写样式，可通过源码撤销恢复。“恢复默认”只移除本面板生成的外观。
 - 在思维导图里，排序模式支持把整个分支拖到同级节点前方。右键“分支上移/下移”可以移动到同级首尾位置。跨级移动仍使用“移动到其他父节点”，子树保持完整。

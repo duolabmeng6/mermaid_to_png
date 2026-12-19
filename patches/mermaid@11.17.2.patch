@@ -1,7 +1,16 @@
 diff --git a/dist/chunks/mermaid.core/chunk-DU6HZSFF.mjs b/dist/chunks/mermaid.core/chunk-DU6HZSFF.mjs
-index 6cf3bfc46907f0764cb316d6686d5c558336b92c..3292fb03da27d43834a8f10b21cf1dd63a3a4db9 100644
+index 6cf3bfc46907f0764cb316d6686d5c558336b92c..02fa66d0bd24ea48a7d22666bf85d0ddf64692a9 100644
 --- a/dist/chunks/mermaid.core/chunk-DU6HZSFF.mjs
 +++ b/dist/chunks/mermaid.core/chunk-DU6HZSFF.mjs
+@@ -842,7 +842,7 @@ var Theme3 = class {
+     this.arrowheadColor = "#333333";
+     this.fontFamily = '"trebuchet ms", verdana, arial, sans-serif';
+     this.fontSize = "16px";
+-    this.labelBackground = "rgba(232,232,232, 0.8)";
++    this.labelBackground = "#e8e8e8";
+     this.textColor = "#333";
+     this.THEME_COLOR_LIMIT = 12;
+     this.radius = 5;
 @@ -4899,6 +4899,7 @@ var updateCurrentConfig = /* @__PURE__ */ __name((siteCfg, _directives) => {
      }
    }
@@ -86,3 +95,15 @@ index 99dd1942086bd11492ebeb3672a1e57b41d20e77..aa8cda9c34496b917ccb6298a8fa5b73
    });
  }
  __name(updateTextContentAndStyles, "updateTextContentAndStyles");
+diff --git a/dist/chunks/mermaid.core/chunk-SHT3W25Y.mjs b/dist/chunks/mermaid.core/chunk-SHT3W25Y.mjs
+index 18e9aa3cb1641f94b0e391a74a43fd52ef636658..21f34ba6b773163c616dd3293f5627bbf14b06b4 100644
+--- a/dist/chunks/mermaid.core/chunk-SHT3W25Y.mjs
++++ b/dist/chunks/mermaid.core/chunk-SHT3W25Y.mjs
+@@ -2486,7 +2486,6 @@ var getStyles = /* @__PURE__ */ __name((options) => `.label {
+       background-color: ${options.edgeLabelBackground};
+     }
+     rect {
+-      opacity: 0.5;
+       background-color: ${options.edgeLabelBackground};
+       fill: ${options.edgeLabelBackground};
+     }
