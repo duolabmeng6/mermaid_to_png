@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { launch } from './launch.mjs'
+
+const browser = await launch()
+const key = 'mermaid-image-studio:documents:v1'
+const url = process.env.STUDIO_URL || 'http://127.0.0.1:5173'
+const errors = []
+
+async function checkPicker(fallback) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', error => errors.push(error.message))
+  if (fallback) await page.addInitScript(() => { delete HTMLElement.prototype.popover })
+  const button = name => page.getByRole('button', { name, exact: true })
+  const trigger = button('选择文档')
+  const title = page.locator('.document-title input')
+  const panel = page.getByRole('dialog', { name: '切换文档' })
+  const search = panel.getByRole('combobox')
+  const selected = panel.getByRole('option', { selected: true })
+  const editor = page.locator('.code-input')
+  const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key)
+  const idle = () => page.locator('.document-bar[aria-busy=false]').waitFor()
+  const loaded = () => page.locator('.save-status').filter({ hasText: '已保存' }).waitFor()
+  const open = async () => {
+    await trigger.click()
+    await page.locator('.switch-search input:focus').waitFor()
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true')
+    assert.equal(await search.inputValue(), '')
+    const anchor = await page.locator('.document-picker').boundingBox()
+    const box = await panel.boundingBox()
+    assert.ok(Math.abs(box.x - anchor.x) <= 1 && box.y >= anchor.y + anchor.height)
+    assert.ok(box.x + box.width <= 1280 && box.y + box.height <= 720)
+  }
+  const shot = async name => {
+    if (process.env.SHOTS && !fallback) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
+  }
+
+  await page.goto(url)
+  await loaded()
+  // Seed a full library in this disposable browser profile. The two similarly
+  // named documents deliberately have different IDs and source text.
+  await page.evaluate(key => {
+    const base = JSON.parse(localStorage.getItem(key)).documents[0]
+    const doc = i => ({
+      ...base, id: 'd' + i, title: i === 0 ? '流程'.repeat(40) : i <= 2 ? 'Review' : '项目 ' + i,
+      code: 'flowchart TD\nA --> N' + i, updatedAt: new Date(Date.now() - i * 60000).toISOString(),
+    })
+    const documents = Array.from({ length: 50 }, (_, i) => doc(i))
+    localStorage.setItem(key, JSON.stringify({ version: 1, activeId: 'd49', documents, trash: [doc(50)] }))
+  }, key)
+  await page.reload()
+  await loaded()
+  await open()
+  assert.equal(await panel.getByRole('option').count(), 50)
+  assert.equal(await selected.getAttribute('aria-label'), '项目 49')
+  assert.ok(await selected.evaluate(el => {
+    const row = el.getBoundingClientRect()
+    const list = el.parentElement.getBoundingClientRect()
+    return row.top >= list.top - 1 && row.bottom <= list.bottom + 1
+  }))
+  await search.press('ArrowDown')
+  await page.waitForFunction(() => document.querySelector('[role=listbox]').scrollTop === 0)
+  assert.ok(await panel.getByRole('listbox').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await search.fill('没有这个名称')
+  await panel.getByText('没有找到匹配的文档').waitFor()
+  await search.press('Enter')
+  await search.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  assert.equal(await trigger.evaluate(el => el === document.activeElement), true)
+  assert.equal((await read()).activeId, 'd49')
+  await trigger.press('ArrowDown')
+  await page.locator('.switch-search input:focus').waitFor()
+  await search.press('Shift+Tab')
+  await panel.waitFor({ state: 'hidden' })
+  assert.ok(await trigger.evaluate(el => el === document.activeElement))
+
+  await title.fill('新标题')
+  await open()
+  await selected.filter({ hasText: '新标题' }).waitFor()
+  await search.fill('  review ')
+  assert.equal(await panel.getByRole('option').count(), 2)
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  assert.ok(await panel.isVisible())
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await panel.waitFor({ state: 'hidden' })
+  await idle()
+  assert.equal((await read()).activeId, 'd2')
+  assert.equal(await editor.inputValue(), 'flowchart TD\nA --> N2')
+  await open()
+  await editor.click({ position: { x: 20, y: 20 } })
+  await panel.waitFor({ state: 'hidden' })
+  await open()
+  await search.fill('review')
+  await panel.getByRole('option', { selected: false }).click()
+  await idle()
+  assert.equal((await read()).activeId, 'd1')
+  assert.equal(await editor.inputValue(), 'flowchart TD\nA --> N1')
+  if (fallback) return page.close()
+
+  const manager = page.locator('.manager[open]')
+  const prompt = page.locator('.action-dialog[open]')
+  const before = await read()
+  await button('管理文档').click()
+  await button('清空全部文档').click()
+  await prompt.getByText('回收站空间不足').waitFor()
+  assert.equal(await button('全部移到回收站').count(), 0)
+  await button('查看回收站').click()
+  await button('清空回收站').waitFor()
+  assert.deepEqual(await read(), before)
+  // Remove just the existing trash entry to make room for all 50 documents.
+  await button('清空回收站').click()
+  await prompt.getByRole('button', { name: '清空回收站' }).click()
+  await idle()
+  await manager.getByRole('button', { name: /^我的文档/ }).click()
+  await manager.getByRole('searchbox').fill('项目 48')
+  assert.equal(await manager.locator('tbody tr').count(), 1)
+  await button('清空全部文档').click()
+  await prompt.getByText('50 份文档').waitFor()
+  await prompt.getByText(/搜索结果之外/).waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), '取消')
+  await shot('confirm-clear')
+  await page.keyboard.press('Escape')
+  assert.deepEqual((await read()).documents, before.documents)
+  await button('清空全部文档').click()
+  await button('全部移到回收站').click()
+  await manager.waitFor({ state: 'hidden' })
+  await idle()
+  const cleared = await read()
+  assert.deepEqual(cleared.trash, before.documents)
+  assert.equal(cleared.documents.length, 1)
+  assert.equal(await editor.inputValue(), '')
+  await page.reload()
+  await loaded()
+  assert.deepEqual(await read(), cleared)
+  await button('管理文档').click()
+  await manager.getByRole('button', { name: /^回收站/ }).click()
+  await manager.getByRole('searchbox').fill('新标题')
+  await button('恢复').click()
+  await idle()
+  assert.equal((await read()).activeId, 'd49')
+  assert.equal(await editor.inputValue(), 'flowchart TD\nA --> N49')
+  await page.close()
+}
+
+try {
+  await checkPicker(false)
+  await checkPicker(true)
+  assert.deepEqual(errors, [])
+  console.log('Document picker, keyboard, duplicate titles, full trash, clear and restore OK')
+} finally {
+  await browser.close()
+}

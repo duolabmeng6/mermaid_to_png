@@ -118,7 +118,7 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
   await node('B').dblclick()
   await inline.fill('副本已保存')
   await currentAction('复制')
-  await page.locator('.document-bar select option').nth(1).waitFor({ state: 'attached' })
+  await page.locator('.manager').waitFor({ state: 'hidden' })
   await ready()
   assert.equal(await editor.inputValue(), block('"副本已保存"'))
   assert.ok(await undo.isDisabled())
@@ -126,7 +126,8 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
   await inline.fill('仅在副本')
   await inline.press('Enter')
   await ready()
-  await page.getByLabel('选择文档', { exact: true }).selectOption({ index: 0 })
+  await button('选择文档').click()
+  await page.locator('.document-picker [role=option][aria-selected=false]').click()
   await node('B').filter({ hasText: '副本已保存' }).waitFor()
   assert.equal(await editor.inputValue(), block('"副本已保存"'))
   // Inspect the original separators from a download because textareas always report LF.

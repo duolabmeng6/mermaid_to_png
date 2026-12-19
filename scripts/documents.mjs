@@ -15,7 +15,7 @@ const initial = async (page) => {
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(url)
   await page.locator('.code-input').waitFor()
-  await page.locator('.document-bar select option').first().waitFor({ state: 'attached' })
+  await page.waitForFunction(() => document.querySelector('.document-title input')?.value)
 }
 try {
   const context = await browser.newContext({ viewport })
@@ -270,6 +270,14 @@ try {
   assert.equal(await editor.inputValue(), local.code)
   assert.deepEqual(await library(page), stored)
   await escape()
+  await manage()
+  await button(manager, '清空全部文档').click()
+  await confirm('全部移到回收站')
+  await prompt.getByRole('alert').filter({ hasText: '其他标签页' }).waitFor()
+  assert.deepEqual(await library(page), stored)
+  assert.equal(await editor.inputValue(), local.code)
+  await escape()
+  await escape()
   await second.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException('Full', 'QuotaExceededError')
@@ -335,7 +343,7 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ ...exported, title: '长文档', code: huge })),
   })
-  await tab.locator('.document-bar select option').nth(1).waitFor({ state: 'attached' })
+  await tab.waitForFunction(() => document.querySelector('.document-title input')?.value === '长文档')
   const title = tab.getByRole('textbox', { name: '文档名称', exact: true })
   const change = async (name) => {
     await title.fill(name)

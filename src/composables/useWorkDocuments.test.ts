@@ -188,6 +188,42 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
     expect(content.value.settings.nodeSizing.width).toBe(350)
     expect(parseLibrary(data.get(LIBRARY_KEY)!).trash).toEqual([])
   })
+  it('清空全部文档时只写入一次主库，保留回收站和待保存的源码及设置', async () => {
+    const documents = [createWorkDocument(initial, '同名'), createWorkDocument(initial, '同名')]
+    const trash = Array.from({ length: MAX_DOCUMENTS - 2 }, () => createWorkDocument(initial))
+    const original = JSON.stringify({ version: 1, activeId: documents[1].id, documents, trash })
+    const { controls, data, content, loaded } = await setup(original)
+    const writes = vi.spyOn(localStorage, 'setItem')
+    content.value.code = '刚刚输入'
+    content.value.settings.pngPadding = 16
+    await nextTick()
+    expect(controls.clearDocuments()).toBe(true)
+    await nextTick()
+    vi.advanceTimersByTime(1000)
+    const stored = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(writes.mock.calls.filter(([key]) => key === LIBRARY_KEY)).toHaveLength(1)
+    expect(stored.trash).toEqual([...trash, documents[0], { ...documents[1], code: '刚刚输入',
+      settings: { ...initial.settings, pngPadding: 16 }, updatedAt: expect.any(String) }])
+    expect(stored.documents).toHaveLength(1)
+    expect(stored.documents[0]).toMatchObject({ id: loaded.value, code: '', title: '未命名文档' })
+    expect(content.value.code).toBe('')
+    expect(data.get(BACKUP_KEY)).toBe(original)
+    expect(controls.restoreDocument(documents[1].id)).toBe(true)
+    expect(content.value.code).toBe('刚刚输入')
+    expect(content.value.settings.pngPadding).toBe(16)
+  })
+  it('回收站空间不足时不分批清空，不覆盖现有记录', async () => {
+    const documents = [createWorkDocument(initial), createWorkDocument(initial)]
+    const trash = Array.from({ length: MAX_DOCUMENTS - 1 }, () => createWorkDocument(initial))
+    const original = JSON.stringify({ version: 1, activeId: documents[0].id, documents, trash })
+    const { controls, data, loaded } = await setup(original)
+    expect(controls.clearDocuments()).toBe(false)
+    expect(controls.status.value).toContain('空间不足')
+    expect(loaded.value).toBe(documents[0].id)
+    expect(controls.library.value).toEqual(JSON.parse(original))
+    expect(data.get(LIBRARY_KEY)).toBe(original)
+    expect(data.has(BACKUP_KEY)).toBe(false)
+  })
   it('清空回收站只移除回收站中的文档', async () => {
     const { controls, data } = await setup()
     controls.duplicate()
@@ -205,7 +241,7 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
 })
 
 it('随机文档操作与按 ID 保存的源码模型一致', async () => {
-  const step = fc.tuple(fc.integer({ min: 0, max: 8 }), fc.nat(), fc.string())
+  const step = fc.tuple(fc.integer({ min: 0, max: 9 }), fc.nat(), fc.string())
   await fc.assert(
     fc.asyncProperty(fc.array(step, { minLength: 12, maxLength: 35 }), async (steps) => {
       const { controls: c, content, data, loaded } = await setup()
@@ -263,6 +299,12 @@ it('随机文档操作与按 ID 保存的源码模型一致', async () => {
               c.emptyTrash()
               trash.clear()
               break
+            case 9:
+              expect(c.clearDocuments()).toBe(true)
+              for (const [id, code] of live) trash.set(id, code)
+              live.clear()
+              live.set(loaded.value, '')
+              break
           }
           await nextTick()
           vi.advanceTimersByTime(600)
@@ -307,6 +349,7 @@ it('本地写入失败不切走草稿，不假装完成重命名、删除或清�
     c.newDocument(),
     c.selectDocument(c.library.value.documents[0].id),
     c.removeDocument(id),
+    c.clearDocuments(),
     c.restoreDocument(first),
     c.rename(id, '改名'),
     c.emptyTrash(),

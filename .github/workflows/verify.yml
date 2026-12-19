@@ -62,5 +62,6 @@ jobs:
           else
             node scripts/stability.mjs
             node scripts/document-locks.mjs
+            node scripts/document-picker.mjs
             node scripts/group-order.mjs
           fi

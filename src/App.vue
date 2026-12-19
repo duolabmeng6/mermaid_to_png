@@ -542,7 +542,8 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar :content="documentContent" :disabled="isExporting" @load="loadDocument" />
+      <WorkDocumentBar :content="documentContent" :disabled="isExporting" @load="loadDocument"
+        @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">
           <button

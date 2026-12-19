@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import {
-  ArrowUp, ShieldCheck, ChevronDown, Box, ChartGantt, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
+  ArrowUp, ShieldCheck, Box, ChartGantt, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Network, Pencil, Plus, RotateCcw, Search, Trash2, Workflow, X,
 } from '@lucide/vue'
 import { useWorkDocuments } from '../composables/useWorkDocuments'
 import { getThemePreset } from '../data/themePresets'
-import { isComposingKey } from '../utils/editorInteraction'
+import DocumentPicker from './DocumentPicker.vue'
 import { documentTemplates } from '../data/examples'
 import {
   MAX_DOCUMENTS, MAX_TITLE_LENGTH, searchDocuments, availableTitle,
@@ -14,9 +14,9 @@ import {
 } from '../utils/workDocuments'
 
 const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
-const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean] }>()
+const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number] }>()
 const { library, active, status, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
-  exportDocument, importDocument, removeDocument, restoreDocument, emptyTrash } = useWorkDocuments(props, emit)
+  exportDocument, importDocument, removeDocument, clearDocuments, trashSpace, restoreDocument, emptyTrash } = useWorkDocuments(props, emit)
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
@@ -39,25 +39,16 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
 const templateId = ref('blank')
-const actions = { preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站', purge: '永久删除', empty: '清空回收站' }
+const actions = { preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
+  clear: '清空全部文档', purge: '永久删除', empty: '清空回收站' }
 const action = ref<keyof typeof actions>('create')
+const submitLabels = { ...actions, create: '创建并打开', rename: '保存', clear: '全部移到回收站' }
+const insufficientSpace = computed(() => action.value === 'clear' && library.value.documents.length > trashSpace.value)
 const target = ref<WorkDocument>()
 const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
 const invalid = ref(false)
 const actionError = ref('')
-
-async function changeActive(event: Event) {
-  const select = event.target as HTMLSelectElement
-  if (!await selectDocument(select.value)) select.value = library.value.activeId
-}
-
-function cancelRename(event: KeyboardEvent) {
-  if (isComposingKey(event)) return
-  const input = event.target as HTMLInputElement
-  input.value = active.value?.title ?? ''
-  input.blur()
-}
 
 async function renameActive(event: Event) {
   const input = event.target as HTMLInputElement
@@ -111,16 +102,18 @@ async function ask(next: keyof typeof actions, document?: WorkDocument) {
 }
 
 async function submitAction() {
-  if (busy.value) return
+  if (busy.value || insufficientSpace.value) return
   if (needsName.value && !title.value.trim()) {
     invalid.value = true
     nameInput.value?.focus()
     return
   }
   const id = target.value?.id
+  const count = library.value.documents.length
   function applyAction() {
     switch (action.value) {
       case 'create': return newDocument(title.value, templateId.value)
+      case 'clear': return clearDocuments()
       case 'empty': return emptyTrash()
       case 'remove': return id && removeDocument(id)
       case 'purge': return id && emptyTrash(id)
@@ -134,26 +127,15 @@ async function submitAction() {
   }
   if (action.value === 'rename') query.value = ''
   prompt.value?.close()
-  if (action.value === 'preview' || action.value === 'create') manager.value?.close()
+  if (action.value === 'clear') emit('cleared', count)
+  if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
 }
 </script>
 
 <template>
   <section class="document-bar" aria-label="本地文档" :aria-busy="writing || importing">
-    <div class="document-picker">
-      <label>
-        <FileText :size="16" aria-hidden="true" />
-        <input aria-label="文档名称" :value="active?.title" :title="active?.title + ' · 点击重命名'" :maxlength="MAX_TITLE_LENGTH"
-          :disabled="busy" @change="renameActive" @keydown.esc="cancelRename" @keydown.enter="!isComposingKey($event) && ($event.target as HTMLInputElement).blur()" />
-        <Pencil :size="13" aria-hidden="true" />
-      </label>
-      <label class="document-switch">
-        <ChevronDown :size="16" aria-hidden="true" />
-        <select aria-label="选择文档" title="切换文档" :value="library.activeId" :disabled="busy" @change="changeActive">
-          <option v-for="doc in library.documents" :key="doc.id" :value="doc.id">{{ doc.title }}</option>
-        </select>
-      </label>
-    </div>
+    <DocumentPicker :documents="library.documents" :active="active" :disabled="busy"
+      @select="selectDocument" @rename="renameActive" />
     <button type="button" class="manage" :disabled="busy" @click="openManager">
       <FolderOpen :size="16" aria-hidden="true" />管理文档
     </button>
@@ -242,9 +224,12 @@ async function submitAction() {
           <button v-if="query.trim()" type="button" @click="query = ''">清除搜索</button>
         </div>
       </div>
-      <footer role="status">
+      <footer>
+        <button v-if="!showTrash" type="button" class="danger clear-all" :disabled="busy" @click="ask('clear')">
+          <Trash2 :size="15" aria-hidden="true" />清空全部文档
+        </button>
         <span>{{ query.trim() ? '找到 ' + results.length + ' 份 · ' : '' }}已用 {{ items.length }} / {{ MAX_DOCUMENTS }} 份</span>
-        <span>{{ status }}</span>
+        <span role="status">{{ status }}</span>
         <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
       </footer>
       </template>
@@ -252,7 +237,7 @@ async function submitAction() {
 
     <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="!prompt?.open && (target = undefined)">
       <form @submit.prevent="submitAction">
-        <h3 id="document-action-title">{{ actions[action] }}</h3>
+        <h3 id="document-action-title">{{ insufficientSpace ? '回收站空间不足' : actions[action] }}</h3>
         <template v-if="action === 'preview' && target">
           <h4>{{ target.title }}</h4>
           <p class="details">
@@ -276,6 +261,15 @@ async function submitAction() {
             </label>
           </fieldset>
         </template>
+        <p v-else-if="insufficientSpace">
+          需要移入 {{ library.documents.length }} 份文档，回收站还能容纳 {{ trashSpace }} 份。
+          请先在回收站腾出 {{ library.documents.length - trashSpace }} 个位置。所有文档都已保留。
+        </p>
+        <template v-else-if="action === 'clear'">
+          <p>将全部 <strong>{{ library.documents.length }} 份文档</strong>移到回收站，并打开一份空白文档。</p>
+          <p v-if="query.trim()" class="danger">清空范围也包括当前搜索结果之外的文档。</p>
+          <p class="details">你可以随时从回收站恢复。已有的回收站记录会保留。</p>
+        </template>
         <p v-else-if="action === 'remove'">将“{{ target?.title }}”移到回收站？以后可以恢复。</p>
         <p v-else-if="action === 'purge'">永久删除“{{ target?.title }}”？删除后无法从回收站恢复。</p>
         <p v-else>永久删除回收站内全部 {{ trash.length }} 份文档？此操作无法撤销。</p>
@@ -286,10 +280,11 @@ async function submitAction() {
         <div class="confirm-buttons">
           <button type="button" :autofocus="!needsName" @click="prompt?.close()">{{ action === 'preview' ? '返回列表' : '取消' }}</button>
           <button v-if="action === 'preview' && target" type="button" @click="exportDocument(target.id)">导出文档</button>
-          <button v-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
+          <button v-if="insufficientSpace" type="button" class="primary" @click="prompt?.close(); changeList(true)">查看回收站</button>
+          <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy || (action === 'create' && library.documents.length >= MAX_DOCUMENTS)">
-            {{ action === 'create' ? '创建并打开' : action === 'rename' ? '保存' : actions[action] }}
+            {{ submitLabels[action] }}
           </button>
         </div>
       </form>
@@ -304,7 +299,7 @@ async function submitAction() {
   gap: 8px;
 }
 .document-bar { flex: 1; min-width: 0; padding-left: 18px; border-left: 1px solid var(--border); }
-button, input, select {
+button, input {
   min-height: 31px;
   padding: 5px 9px;
   color: var(--text-secondary);
@@ -319,22 +314,14 @@ button:hover:not(:disabled) { color: var(--primary-strong); background: var(--su
 .document-bar > button { height: 34px; padding-inline: 11px; font-size: 13px; border-color: transparent; }
 .document-bar > .create { color: var(--primary-strong); background: #eeefff; font-weight: 600; }
 .document-bar > .create:hover:enabled { background: #e1e4ff; }
-.document-picker, .document-picker label, .save-status { display: flex; align-items: center; }
-.document-picker { border-radius: 8px; background: var(--surface-soft); color: var(--text-muted); border: 1px solid var(--border); }
-.document-picker label:first-child { gap: 8px; padding-inline: 10px; cursor: text; }
-.document-picker input { padding: 0; background: transparent; border: 0; color: var(--text-primary); font-size: 14px; font-weight: 600; width: clamp(135px, 12vw, 280px); text-overflow: ellipsis; }
-.document-picker input:focus { outline: none; }
-.document-picker:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; background: white; }
-.document-switch { position: relative; justify-content: center; width: 34px; height: 32px; border-left: 1px solid var(--border); border-radius: 0 7px 7px 0; }
-.document-switch:is(:hover, :focus-within) { background: #e7eaff; color: var(--primary-strong); }
-.document-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .doc-name button, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.save-status { gap: 5px; margin-left: 6px; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+.save-status { display: flex; align-items: center; gap: 5px; margin-left: 6px; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
 .save-status svg { color: #098467; }
 .save-status.notice { position: absolute; inset: 100% 0 auto; justify-content: center; margin: 0; padding: 4px; background: #fff6df; color: #804509; white-space: normal; }
 
 dialog {
   padding: 0;
+  white-space: normal;
   overflow: hidden;
   color: var(--text-primary);
   border: 1px solid var(--border);
@@ -400,6 +387,8 @@ time, footer { color: var(--text-faint); font-size: 12px; }
 .row-actions button { padding-inline: 8px; border-color: transparent; background: transparent; }
 .empty-list { display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
 footer { padding-block: 14px; }
+.clear-all { border-color: transparent; padding-inline: 6px; margin-right: auto; }
+.clear-all + span { border-right: 1px solid var(--border); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
 .action-dialog { width: 460px; padding: 24px; }
 .action-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
 .action-dialog.is-preview { width: 730px; max-height: 90dvh; overflow: auto; }

@@ -13,6 +13,7 @@ export function useWorkDocuments(
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
   const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
   const active = computed(() => findDocument(library.value.activeId))
+  const trashSpace = computed(() => MAX_DOCUMENTS - (library.value.trash?.length ?? 0))
   const status = ref('正在读取文档…')
   const fileInput = ref<HTMLInputElement | null>(null)
   const importing = ref(false)
@@ -172,11 +173,22 @@ export function useWorkDocuments(
     const document = findDocument(id)
     if (!document) return
     const { documents, activeId, trash = [] } = library.value
-    if (trash.length >= MAX_DOCUMENTS) { status.value = '回收站已满，请先恢复或清空回收站。'; return false }
+    if (!trashSpace.value) { status.value = '回收站已满，请先恢复或清空回收站。'; return false }
     const items = documents.filter(item => item.id !== id)
     if (!items.length) items.push(createWorkDocument({ ...props.content, code: '' }))
     const next = items[Math.min(documents.indexOf(document), items.length - 1)]
     return commit({ documents: items, trash: [...trash, document], activeId: id === activeId ? next.id : activeId })
+  }
+  function clearDocuments() {
+    const { documents, trash = [] } = library.value
+    if (documents.length > trashSpace.value) {
+      status.value = '回收站空间不足，未移除任何文档。'
+      return false
+    }
+    // Keep the same editable starting point as deleting the last document.
+    // Commit once so a failed write cannot leave a partially emptied library.
+    const blank = createWorkDocument({ ...props.content, code: '' })
+    return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents] })
   }
   function restoreDocument(id: string) {
     const trash = library.value.trash ?? []
@@ -275,5 +287,5 @@ export function useWorkDocuments(
   return { library, active, status, fileInput, importing, writing, exportDocument, importDocument,
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
-    restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
+    clearDocuments: edit(clearDocuments), trashSpace, restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }
