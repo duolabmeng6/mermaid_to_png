@@ -95,7 +95,7 @@ export function importWorkDocument(source: string): WorkDocument {
 export function parseLibrary(source: string): DocumentLibrary {
   return validateLibrary(JSON.parse(source))
 }
-function validateLibrary(value: DocumentLibrary): DocumentLibrary {
+export function validateLibrary(value: DocumentLibrary): DocumentLibrary {
   if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length ||
       value.documents.length > MAX_DOCUMENTS) return fail()
   const ids = new Set<string>()

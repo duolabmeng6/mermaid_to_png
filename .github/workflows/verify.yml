@@ -50,6 +50,10 @@ jobs:
       - name: Install Playwright Firefox
         if: matrix.browser == 'firefox'
         run: pnpm exec playwright-core install --with-deps firefox
+      - name: Exercise standalone HTML without network access
+        run: |
+          pnpm run build:offline
+          node scripts/library.mjs --offline
       - name: Exercise desktop editor
         shell: bash
         run: |
@@ -63,6 +67,8 @@ jobs:
             node scripts/stability.mjs
             node scripts/document-locks.mjs
             node scripts/document-picker.mjs
+            node scripts/library.mjs
+            node scripts/webdav.mjs
             node scripts/assistant.mjs
             node scripts/group-order.mjs
           fi

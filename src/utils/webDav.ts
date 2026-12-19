@@ -1,0 +1,202 @@
+import { toBase64 } from './base64'
+import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, parseLibraryFile, type LibraryFile } from './libraryFile'
+import { importWorkDocument, MAX_DOCUMENT_FILE_BYTES, type WorkDocument } from './workDocuments'
+
+export interface DavConnection { base: string; username: string; password: string }
+export interface DavEntry { name: string; size: number | null; modified: number | null; etag: string }
+export type DavFile = { entry: DavEntry; source: string } &
+  ({ kind: 'library'; file: LibraryFile } | { kind: 'document'; document: WorkDocument })
+
+const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
+  '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
+const changed = '远端文件已变化，请刷新列表并重新查看后再操作。'
+const maxListingBytes = 2 * 1024 * 1024
+
+export function davConnection(input: DavConnection): DavConnection {
+  const value = input.base.trim()
+  let url: URL
+  try { url = new URL(value) } catch { throw new Error('请输入完整的 WebDAV 文件夹地址。') }
+  const local = ['localhost', '[::1]'].includes(url.hostname) || /^127\.\d+\.\d+\.\d+$/.test(url.hostname)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+    throw new Error('请使用 HTTPS 地址。只有本机服务可以使用 HTTP。')
+  }
+  if (!/^https?:\/\/[^/]/i.test(value) || url.username || url.password || /[?#\\\u0000-\u001f]|%(?:2f|5c)/i.test(value)) {
+    throw new Error('请使用不带账号、查询参数或片段的文件夹地址。')
+  }
+  const username = input.username.trim()
+  if (/[:\u0000-\u001f]/.test(username) || (!username && input.password)) throw new Error('请检查 WebDAV 用户名。')
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/'
+  return { base: url.href, username, password: input.password }
+}
+
+export const isLibraryName = (name: string) => name.endsWith(LIBRARY_EXTENSION)
+
+function checkName(name: string) {
+  if (!name || /[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]|%(?:2e|2f|5c|25)/i.test(name) ||
+    !(name.endsWith(DOCUMENT_EXTENSION) || isLibraryName(name))) {
+    throw new Error('文件名无效。只支持图像工坊的文档和文档库文件。')
+  }
+}
+
+export function remoteName(title: string, library: boolean) {
+  const text = title.trim()
+  if (!text || text.length > 80 || /[\\/:*?"<>|%]/.test(text)) {
+    throw new Error('请输入 1 至 80 字的文件名，不能包含路径或特殊符号。')
+  }
+  const name = text + (library ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION)
+  checkName(name)
+  if (new TextEncoder().encode(name).length > 255) throw new Error('文件名太长，请缩短后重试。')
+  return name
+}
+
+// Treat server hrefs as untrusted. Never send a credential, PUT or DELETE to a
+// URL from DAV XML. Only a decoded, direct child's filename can be reused.
+export function childName(base: string, href: string) {
+  if (!href || /[?#\\\u0000-\u001f]|%(?:2f|5c)|(?:^|\/)(?:\.|%2e){1,2}\//i.test(href)) return
+  try {
+    const directory = new URL(base)
+    const child = new URL(href, directory)
+    if (child.origin !== directory.origin || child.username || child.password) return
+    const path = decodeURIComponent(child.pathname)
+    const prefix = decodeURIComponent(directory.pathname)
+    if (!path.startsWith(prefix)) return
+    const name = path.slice(prefix.length)
+    checkName(name)
+    return name
+  } catch { return }
+}
+
+export function strongTag(value?: string | null) {
+  return value && /^"[\x21\x23-\x7e]*"$/.test(value) ? value : ''
+}
+
+function message(status: number) {
+  switch (status) {
+    case 401: return '认证失败，请检查用户名和应用密码。'
+    case 403: return '没有操作权限，请检查文件夹的读写权限。'
+    case 404: return '未找到远端文件或文件夹，请核对地址或刷新列表。'
+    case 405: case 501: return '服务器不支持该操作，请检查 WebDAV 路径和允许的方法。'
+    case 409: return '目标文件夹不存在或发生冲突，请检查后重试。'
+    case 412: return changed
+    case 413: return '上传的文件过大，请检查服务器的大小限制。'
+    case 423: return '远端文件已锁定，请稍后重试。'
+    case 507: return '远端空间不足。'
+    default: return 'WebDAV 服务未能完成操作，请刷新后检查。'
+  }
+}
+
+async function boundedText(response: Response, limit: number) {
+  if (!response.body) throw new Error('服务器返回了空内容。')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const tooLarge = '远端响应过大，请使用较小的文件或独立文件夹。'
+  let length = 0
+  let text = ''
+  try {
+    if (Number(response.headers.get('content-length')) > limit) throw new Error(tooLarge)
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) return text + decoder.decode()
+      length += value.length
+      if (length > limit) throw new Error(tooLarge)
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally { await reader.cancel().catch(() => {}) }
+}
+
+async function request(connection: DavConnection, signal: AbortSignal,
+  method: 'PROPFIND' | 'GET' | 'PUT' | 'DELETE', name = '', body?: string, etag?: string) {
+  const { base, username, password } = davConnection(connection)
+  if (method !== 'PROPFIND') checkName(name)
+  const headers: Record<string, string> = {}
+  if (username) headers.Authorization = 'Basic ' + toBase64(new TextEncoder().encode(username + ':' + password))
+  if (method === 'PROPFIND') {
+    headers.Depth = '1'
+    headers['Content-Type'] = 'application/xml; charset=utf-8'
+  } else if (method === 'PUT') {
+    headers['Content-Type'] = 'application/json; charset=utf-8'
+    if (!etag) headers['If-None-Match'] = '*'
+  }
+  if (etag) headers['If-Match'] = etag
+  const timeout = AbortSignal.timeout(30_000)
+  const combined = AbortSignal.any([signal, timeout])
+  try {
+    const response = await fetch(base + encodeURIComponent(name), {
+      method, headers, body, signal: combined, credentials: 'omit', referrerPolicy: 'no-referrer',
+      cache: 'no-store', redirect: 'error',
+    })
+    const allowed = method === 'PROPFIND' ? [207] : method === 'GET' ? [200] : [200, 201, 204]
+    if (!allowed.includes(response.status)) {
+      await response.body?.cancel().catch(() => {})
+      throw new Error('HTTP ' + response.status + ' · ' + message(response.status))
+    }
+    const limit = method === 'PROPFIND' ? maxListingBytes : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
+    const source = method === 'GET' || method === 'PROPFIND' ? await boundedText(response, limit) : ''
+    if (method === 'PUT' || method === 'DELETE') await response.body?.cancel().catch(() => {})
+    combined.throwIfAborted()
+    return { source, etag: strongTag(response.headers.get('etag')) }
+  } catch (error) {
+    if (signal.aborted) throw signal.reason
+    if (timeout.aborted) throw new Error('连接超时，请刷新确认远端状态。')
+    if (error instanceof TypeError) throw new Error('无法读取 WebDAV 响应，请检查网络、地址、证书和跨域权限（CORS）。')
+    throw error
+  }
+}
+
+export async function listDav(connection: DavConnection, signal: AbortSignal): Promise<DavEntry[]> {
+  const { base } = davConnection(connection)
+  const { source } = await request(connection, signal, 'PROPFIND', '', directoryBody)
+  if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('不支持带文档类型声明的目录响应。')
+  const xml = new DOMParser().parseFromString(source, 'application/xml')
+  const root = xml.documentElement
+  if (root.localName !== 'multistatus' || root.namespaceURI !== 'DAV:') {
+    throw new Error('目录响应无效，请使用 WebDAV 地址而非网盘网页地址。')
+  }
+  const elements = (item: Element, key: string) => Array.from(item.getElementsByTagNameNS('DAV:', key))
+  const text = (item: Element, key: string) => elements(item, key)[0]?.textContent?.trim() || ''
+  const results = new Map<string, DavEntry>()
+  for (const entry of elements(root, 'response')) {
+    const name = childName(base, text(entry, 'href'))
+    if (!name || elements(entry, 'collection').length) continue
+    const properties = elements(entry, 'propstat').filter(p => /^HTTP\/\S+\s+200\b/i.test(text(p, 'status')))
+    if (!properties.length) continue
+    const prop = (key: string) => properties.map(p => text(p, key)).find(Boolean) ?? ''
+    const modified = Date.parse(prop('getlastmodified'))
+    const size = prop('getcontentlength')
+    results.set(name, {
+      name, etag: strongTag(prop('getetag')), modified: Number.isFinite(modified) ? modified : null,
+      size: /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) ? Number(size) : null,
+    })
+  }
+  return [...results.values()].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.name.localeCompare(b.name))
+}
+
+export async function readDav(connection: DavConnection, entry: DavEntry, signal: AbortSignal): Promise<DavFile> {
+  const { source, etag } = await request(connection, signal, 'GET', entry.name)
+  if (etag && entry.etag && etag !== entry.etag) throw new Error(changed)
+  const file = { entry: { ...entry, etag: etag || entry.etag }, source }
+  try {
+    return isLibraryName(entry.name)
+      ? { ...file, kind: 'library', file: parseLibraryFile(source) }
+      : { ...file, kind: 'document', document: importWorkDocument(source) }
+  } catch { throw new Error('远端文件内容损坏或格式不匹配，未执行操作。') }
+}
+
+export async function createDav(connection: DavConnection, name: string, source: string, signal: AbortSignal) {
+  checkName(name)
+  const entries = await listDav(connection, signal)
+  if (entries.some(item => item.name.normalize().toLowerCase() === name.normalize().toLowerCase())) {
+    throw new Error('远端存在同名文件。请改名，或从列表选择「更新」。')
+  }
+  await request(connection, signal, 'PUT', name, source)
+}
+
+export async function changeDav(connection: DavConnection, file: DavFile, source: string | null, signal: AbortSignal) {
+  const { entry } = file
+  if (!strongTag(entry.etag)) throw new Error('服务器未提供强 ETag，请另存新文件。')
+  // Some servers ignore conditional headers. Also re-read to catch changes
+  // between the confirmation preview and the write on those implementations.
+  const latest = await readDav(connection, entry, signal)
+  if (file.source !== latest.source) throw new Error(changed)
+  await request(connection, signal, source === null ? 'DELETE' : 'PUT', entry.name, source ?? undefined, entry.etag)
+}

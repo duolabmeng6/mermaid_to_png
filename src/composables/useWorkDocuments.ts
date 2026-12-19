@@ -1,10 +1,12 @@
 import { createDocumentLock } from '../utils/documentLock'
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, MAX_DOCUMENTS, createWorkDocument,
-  importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle,
+  importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
 import { documentTemplates } from '../data/examples'
 import { saveBlob } from '../utils/exportDiagram'
+import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, importLibrary, libraryFileName,
+  parseLibraryFile, serializeLibraryFile, type ImportMode, type LibraryFile } from '../utils/libraryFile'
 
 export function useWorkDocuments(
   props: { content: DocumentContent; disabled: boolean },
@@ -19,6 +21,8 @@ export function useWorkDocuments(
   const importing = ref(false)
   const pending = ref(0)
   const writing = computed(() => pending.value > 0)
+  const temporary = ref(false)
+  const temporaryNotice = '浏览器禁止本地存储，文档只在本页保留。离开前请导出全部文档。'
   let timer: number | undefined
   let ready = false
   let disposed = false
@@ -51,10 +55,10 @@ export function useWorkDocuments(
   // Queue this tab's work only. A waiting tab may still see the old value
   // while Chrome propagates a large localStorage write across processes.
   let tail = Promise.resolve()
-  const lock = createDocumentLock(() => expectedStored)
+  let lock: ReturnType<typeof createDocumentLock>
   function write<T>(action: () => T, finalSave = false) {
     if (!lock) return action()
-    const result = tail.then(() => lock(() => disposed && !finalSave ? false : action())).catch(error => {
+    const result = tail.then(() => lock!(() => disposed && !finalSave ? false : action())).catch(error => {
       if (error instanceof LibraryConflict) {
         markConflict()
         return false
@@ -80,6 +84,12 @@ export function useWorkDocuments(
     window.clearTimeout(timer)
     try {
       if (storageConflict) throw new LibraryConflict()
+      if (temporary.value) {
+        validateLibrary(next)
+        status.value = temporaryNotice
+        emit('saved', false)
+        return true
+      }
       expectedStored = saveLibrary(localStorage, next, { source: expectedStored, valid: validSnapshot, purgeTrash })
       validSnapshot = true
       savedSuccessfully = true
@@ -159,19 +169,37 @@ export function useWorkDocuments(
       status.value = '源码超过文档大小上限，已单独导出源码，不包含出图设置。'
       return
     }
-    saveBlob(new Blob([serializeWorkDocument(document)], { type: 'application/json' }), `${name}.mermaid-studio.json`)
+    saveBlob(new Blob([serializeWorkDocument(document)], { type: 'application/json' }), name + DOCUMENT_EXTENSION)
   }
-  async function importDocument(event: Event) {
+  function exportAll(includeTrash = false) {
+    capture()
+    const source = serializeLibraryFile(library.value, includeTrash)
+    saveBlob(new Blob([source], { type: 'application/json' }), libraryFileName() + LIBRARY_EXTENSION)
+  }
+  function importAll(file: LibraryFile, mode: ImportMode) {
+    capture()
+    // Recheck capacity and duplicate matches under the same lock as the write.
+    let next: DocumentLibrary
+    try { next = importLibrary(library.value, file.library, mode) }
+    catch (error) { status.value = (error as Error).message; return false }
+    return next === library.value || commit(next)
+  }
+  async function importDocument(event: Event, all = false) {
     const input = event.target as HTMLInputElement
     const file = input.files?.[0]
     if (!file) return
     importing.value = true
     try {
-      if (file.size > MAX_DOCUMENT_FILE_BYTES) throw new Error('文档超过 31 MiB，请拆分后导入。')
-      const document = importWorkDocument(await file.text())
+      if (file.size > (all ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES)) {
+        throw new Error(all ? '文档库文件超过 64 MiB。' : '文档超过 31 MiB，请拆分后导入。')
+      }
+      const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+      if (all || file.name.endsWith(LIBRARY_EXTENSION)) return parseLibraryFile(source)
+      const document = importWorkDocument(source)
       if (!disposed) return await write(() => addDocument(document))
     } catch (error) {
-      if (!disposed) status.value = error instanceof SyntaxError ? '文件不是有效 JSON，请选择导出的可编辑文档。' : error instanceof Error ? error.message : '导入失败。'
+      if (!disposed) return { error: error instanceof SyntaxError || error instanceof TypeError
+        ? '文件不是有效 JSON，请选择本工具导出的文件。' : error instanceof Error ? error.message : '导入失败。' }
     } finally { importing.value = false; input.value = '' }
   }
   function removeDocument(id = library.value.activeId) {
@@ -219,7 +247,7 @@ export function useWorkDocuments(
     status.value = conflictMessage
   }
   function flush() {
-    if (!ready || storageConflict || (!capture() && savedSuccessfully)) return
+    if (!ready || temporary.value || storageConflict || (!capture() && savedSuccessfully)) return
     window.clearTimeout(timer)
     savedSuccessfully = false
     // Never bypass a pending write with an unlocked unload-time snapshot.
@@ -236,6 +264,7 @@ export function useWorkDocuments(
     if (!ready || !capture()) return
     savedSuccessfully = false
     emit('saved', false)
+    if (temporary.value) { status.value = temporaryNotice; return }
     if (storageConflict) { status.value = storageConflict; return }
     status.value = '正在保存…'
     window.clearTimeout(timer)
@@ -257,7 +286,14 @@ export function useWorkDocuments(
           recovered = true
         } else if (expectedStored !== null) throw new Error('损坏的文档库')
       }
-    } catch { storageConflict = '本地文档损坏或不可读取，请先导出当前文档备份；原始存储未覆盖。' }
+    } catch (error) {
+      // Some browsers deny storage to file:// pages. Keep file-based editing
+      // available, without treating a corrupt library or quota failure as a new one.
+      if (expectedStored === null && error instanceof DOMException && error.name === 'SecurityError') {
+        temporary.value = true
+      } else storageConflict = '本地文档损坏或不可读取，请先导出当前文档备份；原始存储未覆盖。'
+    }
+    if (!temporary.value) lock = createDocumentLock(() => expectedStored)
     if (loaded) {
       library.value = loaded
       activate(active.value!)
@@ -289,7 +325,8 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, temporary, fileInput, importing, writing, exportDocument, importDocument,
+    exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument) => addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: edit(clearDocuments), trashSpace, restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }

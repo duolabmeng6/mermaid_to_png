@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef } from 'vue'
 import {
-  ArrowUp, ShieldCheck, Box, ChartGantt, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
-  Network, Pencil, Plus, RotateCcw, Search, Trash2, Workflow, X,
+  ArrowUp, ShieldCheck, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
+  Download, Network, Pencil, Plus, RotateCcw, Search, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
 import { useWorkDocuments } from '../composables/useWorkDocuments'
 import { getThemePreset } from '../data/themePresets'
 import DocumentPicker from './DocumentPicker.vue'
+import type { ImportMode, LibraryFile } from '../utils/libraryFile'
+import type { DavConnection } from '../utils/webDav'
 import { documentTemplates } from '../data/examples'
 import {
   MAX_DOCUMENTS, MAX_TITLE_LENGTH, searchDocuments, availableTitle,
@@ -14,9 +16,13 @@ import {
 } from '../utils/workDocuments'
 
 const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
+const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
+const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
+const offlineUrl = import.meta.env.MODE === 'production' ? import.meta.env.BASE_URL + 'mermaid-studio.html' : ''
 const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number] }>()
-const { library, active, status, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
-  exportDocument, importDocument, removeDocument, clearDocuments, trashSpace, restoreDocument, emptyTrash, createFromDiagram } = useWorkDocuments(props, emit)
+const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
+  exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
+  trashSpace, restoreDocument, emptyTrash, createFromDiagram } = useWorkDocuments(props, emit)
 defineExpose({ createFromDiagram })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
@@ -28,6 +34,8 @@ const nameInput = ref<HTMLInputElement>()
 const editingTitle = ref(false)
 const busy = computed(() => props.disabled || importing.value || (writing.value && !editingTitle.value))
 const showTrash = ref(false)
+const showDav = ref(false)
+const connection = shallowRef<DavConnection>()
 const query = ref('')
 const sort = ref<DocumentSort>('updatedAt')
 const descending = ref(true)
@@ -50,6 +58,57 @@ const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
 const invalid = ref(false)
 const actionError = ref('')
+const transfer = shallowRef<'export' | { file: LibraryFile; name: string }>()
+const transferError = ref('')
+const transferNotice = ref('')
+let pickingLibrary = false
+
+function chooseFile(all: boolean) {
+  pickingLibrary = all
+  fileInput.value?.click()
+}
+async function readFile(event: Event) {
+  const name = (event.target as HTMLInputElement).files?.[0]?.name ?? ''
+  transferNotice.value = ''
+  const result = await importDocument(event, pickingLibrary)
+  pickingLibrary = false
+  if (result === true) manager.value?.close()
+  else if (result && managerOpen.value) {
+    if ('error' in result) transferError.value = result.error
+    else showImport(result, name)
+  }
+}
+function showImport(file: LibraryFile, name: string) {
+  transferError.value = ''
+  transfer.value = { file, name }
+}
+function downloadAll(includeTrash: boolean) {
+  try {
+    exportAll(includeTrash)
+    if (transfer.value === 'export') transfer.value = undefined
+    transferNotice.value = '已生成文档库文件'
+  } catch {
+    const text = '无法导出文档库，请检查源码大小，必要时单独导出超长文档。'
+    transferError.value = text
+  }
+}
+function requestExport() {
+  transferError.value = ''
+  if (trash.value.length) transfer.value = 'export'
+  else downloadAll(false)
+}
+async function applyImport(mode: ImportMode) {
+  if (!transfer.value || transfer.value === 'export' || busy.value) return
+  const count = library.value.documents.length
+  if (!await importAll(transfer.value.file, mode)) {
+    transferError.value = status.value
+    return
+  }
+  transfer.value = undefined
+  changeList(false)
+  const added = library.value.documents.length - count
+  transferNotice.value = mode === 'replace' ? '已替换本地文档' : added ? `已新增 ${added} 份文档` : '合并完成，无新增文档'
+}
 
 async function renameActive(event: Event) {
   const input = event.target as HTMLInputElement
@@ -61,8 +120,11 @@ async function renameActive(event: Event) {
   } finally { editingTitle.value = false }
 }
 
-function changeList(deleted: boolean) {
+function changeList(deleted: boolean, remote = false) {
   showTrash.value = deleted
+  showDav.value = remote
+  transferError.value = ''
+  transferNotice.value = ''
   query.value = ''
 }
 
@@ -142,10 +204,11 @@ async function submitAction() {
     </button>
     <button type="button" class="create" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
     <input ref="fileInput" type="file" accept=".json,application/json" hidden
-      @change="async event => { if (await importDocument(event)) manager?.close() }" />
-    <span role="status" class="save-status" :title="normalStatus ? '仅在当前浏览器保存，源码不会上传' : status" :class="{ notice: !normalStatus }">
+      @change="readFile" @cancel="pickingLibrary = false" />
+    <span role="status" class="save-status" :title="normalStatus ? '自动保存仅写入当前浏览器' : status" :class="{ notice: !normalStatus }">
       <ShieldCheck v-if="status === '已保存'" :size="15" aria-hidden="true" />{{ status === '已保存' ? '已保存到本地' : status }}
-      <button v-if="!normalStatus" type="button" @click="exportDocument()">导出当前文档</button>
+      <button v-if="temporary" type="button" @click="requestExport">导出全部文档</button>
+      <button v-else-if="!normalStatus" type="button" @click="exportDocument()">导出当前文档</button>
     </span>
 
     <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="!manager?.open && (managerOpen = false)">
@@ -153,25 +216,34 @@ async function submitAction() {
       <header>
         <FolderOpen :size="21" class="purple" />
         <h3 id="document-manager-title">管理文档</h3>
+        <a v-if="offlineUrl" :href="offlineUrl" class="offline" download="Mermaid 图像工坊.html" title="下载后双击打开，文档请单独导出">
+          <Download :size="14" />下载离线版
+        </a>
         <button v-if="showTrash" type="button" class="danger" :disabled="busy || !trash.length" @click="ask('empty')">
           <Trash2 :size="15" />清空回收站
         </button>
-        <template v-else>
-          <button type="button" :disabled="busy" @click="fileInput?.click()"><FileUp :size="15" />导入文档</button>
+        <template v-else-if="!showDav">
+          <button type="button" :disabled="busy" @click="chooseFile(false)"><FileUp :size="15" />导入单份文档</button>
           <button type="button" class="primary" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
         </template>
         <form method="dialog"><button class="icon" aria-label="关闭文档管理"><X :size="18" /></button></form>
       </header>
       <div class="filters">
         <div role="group" aria-label="文档范围">
-          <button type="button" :aria-pressed="!showTrash" @click="changeList(false)">我的文档 <span>{{ library.documents.length }}</span></button>
+          <button type="button" :aria-pressed="!showTrash && !showDav" @click="changeList(false)">我的文档 <span>{{ library.documents.length }}</span></button>
           <button type="button" :aria-pressed="showTrash" @click="changeList(true)">回收站 <span>{{ trash.length }}</span></button>
+          <button type="button" :aria-pressed="showDav" @click="changeList(false, true)"><Cloud :size="15" />WebDAV</button>
         </div>
-        <label class="search">
+        <label v-if="!showDav || connection" class="search">
           <Search :size="16" aria-hidden="true" />
-          <input v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
+          <input v-model="query" type="search" :aria-label="showDav ? '搜索远端文件' : '搜索文档名称或源码'"
+            :placeholder="showDav ? '搜索远端文件' : '搜索文档名称或源码'" autofocus />
         </label>
       </div>
+      <WebDavPanel v-if="showDav" v-model:connection="connection" :library="library" :disabled="busy"
+        :status="status" :query="query" :import-document="importRemote" @archive="showImport" @clear="query = ''"
+        @opened="manager?.close()" />
+      <template v-else>
       <div class="document-list">
         <table v-if="results.length">
           <caption class="visually-hidden">{{ showTrash ? '回收站' : '我的文档' }}</caption>
@@ -229,12 +301,22 @@ async function submitAction() {
         <button v-if="!showTrash" type="button" class="danger clear-all" :disabled="busy" @click="ask('clear')">
           <Trash2 :size="15" aria-hidden="true" />清空全部文档
         </button>
-        <span>{{ query.trim() ? '找到 ' + results.length + ' 份 · ' : '' }}已用 {{ items.length }} / {{ MAX_DOCUMENTS }} 份</span>
-        <span role="status">{{ status }}</span>
+        <div v-if="!showTrash" class="transfers">
+          <button type="button" :disabled="busy" @click="requestExport"><Download :size="15" />导出全部文档</button>
+          <button type="button" :disabled="busy" @click="chooseFile(true)"><Upload :size="15" />导入全部文档</button>
+        </div>
+        <span class="count">{{ query.trim() ? '找到 ' + results.length + ' 份 · ' : '' }}已用 {{ items.length }} / {{ MAX_DOCUMENTS }} 份</span>
+        <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
+        <span v-else role="status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
         <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
       </footer>
       </template>
+      </template>
     </dialog>
+
+    <LibraryTransfer v-if="transfer" :incoming="transfer === 'export' ? undefined : transfer"
+      :library="library" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
+      @download="downloadAll" @apply="applyImport" />
 
     <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="!prompt?.open && (target = undefined)">
       <form @submit.prevent="submitAction">
@@ -388,8 +470,12 @@ time, footer { color: var(--text-faint); font-size: 12px; }
 .row-actions button { padding-inline: 8px; border-color: transparent; background: transparent; }
 .empty-list { display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
 footer { padding-block: 14px; }
-.clear-all { border-color: transparent; padding-inline: 6px; margin-right: auto; }
-.clear-all + span { border-right: 1px solid var(--border); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
+.offline { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); text-decoration: none; margin-right: 8px; }
+.offline:hover { color: var(--primary-strong); }
+.clear-all { border-color: transparent; padding-inline: 6px; }
+.transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: 1px solid var(--border); padding-left: 10px; }
+.transfers button { padding-inline: 9px; color: var(--text-secondary); border-color: transparent; }
+.count { border-right: 1px solid var(--border); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
 .action-dialog { width: 460px; padding: 24px; }
 .action-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
 .action-dialog.is-preview { width: 730px; max-height: 90dvh; overflow: auto; }

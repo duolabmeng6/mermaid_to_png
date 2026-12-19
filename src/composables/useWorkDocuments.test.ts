@@ -65,14 +65,17 @@ function find(root: Host, predicate: (node: Host) => boolean): Host | undefined 
     if (match) return match
   }
 }
-async function setup(existing?: string, backup?: string, locks?: unknown) {
+async function setup(existing?: string, backup?: string, locks?: unknown, blockStorage = false) {
   vi.useFakeTimers()
   const data = new Map<string, string>()
   if (existing !== undefined) data.set(LIBRARY_KEY, existing)
   if (backup !== undefined) data.set(BACKUP_KEY, backup)
   const events: Record<string, (event: any) => void> = {}
   vi.stubGlobal('localStorage', {
-    getItem: (key: string) => data.get(key) ?? null,
+    getItem: (key: string) => {
+      if (blockStorage) throw new DOMException('Denied', 'SecurityError')
+      return data.get(key) ?? null
+    },
     setItem: (key: string, value: string) => {
       data.set(key, value)
     },
@@ -479,4 +482,76 @@ it('关闭页面与页面隐藏不能绕过另一个标签持有的锁', async (
   expect(controls.status.value).toContain('其他标签页')
   expect(data.get(LIBRARY_KEY)).toBe(original)
   expect(data.has(BACKUP_KEY)).toBe(false)
+})
+
+it('浏览器拒绝存储权限时可以临时迁移和编辑，禁止假报保存成功并在离开时提示', async () => {
+  const { controls: c, data, content, saved, events } = await setup(undefined, undefined, undefined, true)
+  const doc = createWorkDocument(initial, '临时文档')
+  const incoming = { version: 1 as const, activeId: doc.id, documents: [doc] }
+  expect(c.temporary.value).toBe(true)
+  expect(c.importAll({ library: incoming, exportedAt: doc.updatedAt }, 'replace')).toBe(true)
+  content.value.code = '本页编辑'
+  await nextTick()
+  expect(c.duplicate()).toBe(true)
+  expect(c.library.value.documents.map(item => item.code)).toEqual(['本页编辑', '本页编辑'])
+  const preventDefault = vi.fn()
+  events.beforeunload({ preventDefault })
+  expect(preventDefault).toHaveBeenCalled()
+  expect(saved.value).toBe(false)
+  expect(data.size).toBe(0)
+  expect(c.status.value).toContain('文档只在本页保留')
+})
+
+it('导入无效或超限文件不会改变保存状态，文件选择器允许再次选择同一个文件', async () => {
+  const { controls: c, data, saved } = await setup()
+  const before = data.get(LIBRARY_KEY)
+  for (const file of [
+    new File(['{'], '损坏.json'), new File([new Uint8Array([255])], '编码.json'),
+    { size: 64 * 1024 * 1024 + 1 },
+  ]) {
+    const target = { files: [file], value: 'input' }
+    const result = await c.importDocument({ target } as unknown as Event, true)
+    expect(result).toMatchObject({ error: expect.stringMatching(/JSON|64 MiB/) })
+    expect(target.value).toBe('')
+    expect(c.importing.value).toBe(false)
+    expect(c.status.value).toBe('已保存')
+    expect(saved.value).toBe(true)
+    expect(data.get(LIBRARY_KEY)).toBe(before)
+  }
+})
+
+it('文档库导入只提交一次，替换当前编辑器时若空间不足则完整保留原库', async () => {
+  const { controls: c, data, content, loaded } = await setup()
+  content.value.code = '手动编辑'
+  await nextTick()
+  const a = createWorkDocument(initial, 'A')
+  const b = createWorkDocument({ ...initial, code: '新内容' }, 'B')
+  const file = { exportedAt: new Date().toISOString(), library: { version: 1 as const, documents: [a, b], activeId: b.id } }
+  expect(c.importAll(file, 'merge')).toBe(true)
+  const merged = data.get(LIBRARY_KEY)!
+  expect(content.value.code).toBe('手动编辑')
+  expect(parseLibrary(merged).documents).toHaveLength(3)
+  const original = localStorage.setItem
+  localStorage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
+  expect(c.importAll(file, 'replace')).toBe(false)
+  expect(data.get(LIBRARY_KEY)).toBe(merged)
+  expect(c.library.value.documents).toHaveLength(3)
+  expect(content.value.code).toBe('手动编辑')
+  localStorage.setItem = original
+  expect(c.importAll(file, 'replace')).toBe(true)
+  expect(data.get(BACKUP_KEY)).toBe(merged)
+  expect(c.library.value.documents).toHaveLength(2)
+  expect(loaded.value).toBe(c.library.value.documents[1].id)
+  expect(content.value.code).toBe('新内容')
+})
+
+it('预览导入之后另一标签页先写入时，不覆盖其他标签页的数据', async () => {
+  const { controls: c, data } = await setup()
+  const remote = createWorkDocument(initial, '来自另一页')
+  const other = { version: 1 as const, documents: [remote], activeId: remote.id }
+  data.set(LIBRARY_KEY, JSON.stringify(other))
+  expect(c.importAll({ library: other, exportedAt: remote.updatedAt }, 'replace')).toBe(false)
+  expect(c.status.value).toContain('其他标签页')
+  expect(c.active.value?.title).not.toBe(remote.title)
+  expect(parseLibrary(data.get(LIBRARY_KEY)!).activeId).toBe(remote.id)
 })

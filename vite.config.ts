@@ -25,6 +25,6 @@ function diagramAssets(): Plugin {
 }
 export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
-  plugins: [vue(), diagramAssets()],
+  plugins: [vue(), mode !== 'offline' && diagramAssets()],
   build: { chunkSizeWarningLimit: 670 },
 }))

@@ -8,7 +8,17 @@
 
 [![Mermaid 图像工坊界面截图](docs/images/mermaid-to-png-screenshot.png)](https://my.rongyiapi.com/mermaid_to_png/)
 
-[交互验收清单](docs/acceptance.md) · [测试与性能报告](docs/verification.md)
+[交互验收清单](docs/acceptance.md) · [离线使用和 WebDAV 配置](docs/offline-webdav.md) · [测试与性能报告](docs/verification.md)
+
+## 离线使用与整库迁移
+
+1. 打开[管理文档](docs/images/document-manager.png)，点右上角“下载离线版”，保存 HTML。也可[直接下载离线压缩包](https://my.rongyiapi.com/mermaid_to_png/mermaid-studio.zip)并解压。双击 HTML 即可离线编辑、预览和导出图片。程序文件不包含个人文档。
+2. 在原浏览器点“导出全部文档”，将源码、出图设置、修改时间和当前选择保存为一个 `.mermaid-library.json`。搜索条件不影响范围。回收站可选，默认不包含。
+3. 在离线版或另一台设备点[导入全部文档](docs/images/library-import.png)。默认合并，保留同名但内容或设置不同的文档，跳过重复项。要恢复导出时打开的文档，可选“替换我的文档”，先下载本地副本再确认。
+
+网页版、不同浏览器和不同文件路径可能各有一份本地存储。更换 HTML 或清理浏览器前请先导出。备份不包含 AI 设置、对话、密钥或 WebDAV 配置。
+
+如有自己的 WebDAV 服务，打开[管理文档 → WebDAV](docs/images/webdav.png)即可手动上传、查看、下载、导入、更新或删除文件。浏览器直接访问指定文件夹，应用密码只在本页使用。联网和跨域要求见[连接指南](docs/offline-webdav.md)。
 
 ## 用 AI 助手绘图
 
@@ -49,6 +59,8 @@ pnpm dev
 pnpm run build
 pnpm preview
 ```
+
+生产构建同时生成 `dist/mermaid-studio.html`。只生成离线版可运行 `pnpm run build:offline`。离线版内嵌应用脚本和样式，无需安装 Node.js 即可打开。
 
 ## GitHub Pages 发布
 
@@ -103,7 +115,7 @@ flowchart LR
 - 点击管理窗口左下角的[清空全部文档](docs/images/clear-documents.png)，核对数量后选择“全部移到回收站”。这会移走“我的文档”中的全部文档，包括搜索未命中的文档，然后打开一份新的空白文档。
 - 回收站可容纳 50 份。剩余空间不足时，会提示需要腾出的数量，所有文档都保留原位。可在回收站恢复并打开、直接导出，或确认后永久删除单份或全部记录。
 
-每份文档包含源码、主题、排版、图片背景、PNG 倍率和外围留白。导入会创建新文档，不覆盖已有内容。首次启用文档库时会迁移原有浏览器草稿。
+每份文档包含源码、主题、排版、图片背景、PNG 倍率和外围留白。导入单份文档会创建新文档，保留已有内容。首次启用文档库时会迁移原有浏览器草稿。
 
 文档自动保存到本地浏览器，最多 50 份。每次写入前保留上一次有效文档库，存储空间紧张时尝试压缩备份。永久删除或清空回收站也会清理相应备份。
 

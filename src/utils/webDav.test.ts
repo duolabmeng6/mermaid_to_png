@@ -1,0 +1,129 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as fc from 'fast-check'
+import {
+  changeDav, childName, davConnection, listDav, readDav, remoteName, strongTag, type DavEntry,
+} from './webDav'
+import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
+import { serializeLibraryFile } from './libraryFile'
+
+const base = 'https://example.test/dav/%E5%9B%BE/'
+const auth = { base, username: '测试用户', password: 'example:密码' }
+const signal = new AbortController().signal
+const entry: DavEntry = { name: remoteName('图 1', false), etag: '"a"', size: null, modified: null }
+const doc = createWorkDocument({ settings: readSettings(), code: 'flowchart TD\nA --> B' }, '订单')
+const source = serializeWorkDocument(doc)
+const result = (body = source, tag = entry.etag) => new Response(body, { headers: { etag: tag } })
+function mock() {
+  const fn = vi.fn<typeof fetch>()
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+afterEach(() => vi.unstubAllGlobals())
+
+describe('WebDAV 地址和文档范围', () => {
+  it('只允许 HTTPS 和回环地址，拒绝内嵌凭据、参数和路径歧义', () => {
+    for (const address of ['http://127.0.0.1:8090', 'http://[::1]', 'http://localhost', 'https://example.test/dav']) {
+      expect(davConnection({ ...auth, base: address }).base).toBe(address + '/')
+    }
+    for (const address of ['file:///dav', 'http://example.test', 'http://127.1.1.1.example.test',
+      'https://a:b@example.test/', 'https://example.test/dav?key', base + '#token', base + 'a%2Ffile', 'https:host']) {
+      expect(() => davConnection({ ...auth, base: address })).toThrow()
+    }
+    expect(() => davConnection({ ...auth, username: 'a:b' })).toThrow(/用户名/)
+    expect(() => davConnection({ ...auth, username: '' })).toThrow(/用户名/)
+  })
+  it('支持文件夹内中文绝对或相对 href，拒绝跨站、遍历、二次编码、非工坊文件和双向控制符', () => {
+    const name = encodeURIComponent(entry.name)
+    for (const href of [name, base + name, '/dav/图/' + name]) expect(childName(base, href)).toBe(entry.name)
+    for (const href of ['https://other.test/dav/图/', '//example.test/elsewhere/', '/dav/图2/', '../图/',
+      'sub/', 'sub/../', '%2e%2e/图/', 'a%2f', 'a%252f', 'a%5c', '%00', '%E2%80%AE', 'bad%', 'https://u@example.test/dav/图/']) {
+      expect(childName(base, href + name)).toBeUndefined()
+    }
+    for (const href of [name + '?x', name + '#y', 'foo.json', 'a.zip', 'file.html', name + '/']) {
+      expect(childName(base, href)).toBeUndefined()
+    }
+  })
+  it('任意合法上传名编码后只对应当前文件夹中的一份文件', () => {
+    fc.assert(fc.property(fc.stringMatching(/^[a-zA-Z0-9_ .-]{1,64}$/), fc.boolean(), (value, all) => {
+      fc.pre(!!value.trim())
+      const name = remoteName(value, all)
+      expect(childName(base, encodeURIComponent(name))).toBe(name)
+    }))
+    for (const invalid of ['', ' ', '目录/图', 'a?b', 'a%2fb', 'a'.repeat(81), '图'.repeat(80)]) {
+      expect(() => remoteName(invalid, false)).toThrow()
+    }
+  })
+  it('只接受带双引号的强 ETag', () => {
+    expect(strongTag('"v-1:22"')).toBe('"v-1:22"')
+    for (const invalid of ['*', 'W/"w"', '"x", "y"', '"a"\n', 'v1', undefined]) expect(strongTag(invalid)).toBe('')
+  })
+})
+
+describe('WebDAV 传输', () => {
+  it('使用 UTF-8 Basic，仅在指定服务器请求头发送，禁止重定向和 Cookie', async () => {
+    const fetch = mock().mockResolvedValueOnce(result())
+    const file = await readDav(auth, entry, signal)
+    expect(file.kind).toBe('document')
+    const [url, options] = fetch.mock.calls[0]
+    expect(url).toBe(base + encodeURIComponent(entry.name))
+    expect(options).toMatchObject({
+      method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store',
+      headers: { Authorization: 'Basic ' + btoa(String.fromCharCode(...new TextEncoder().encode(auth.username + ':' + auth.password))) },
+    })
+    expect(options?.body).toBeUndefined()
+    await expect(readDav(auth, { ...entry, name: '../' + entry.name }, signal)).rejects.toThrow(/文件名/)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('目录只取一层，匿名时不发认证头，拒绝外部实体和超长目录', async () => {
+    const fetch = mock().mockResolvedValueOnce(new Response('<!DOCTYPE root>', { status: 207 }))
+      .mockResolvedValueOnce(new Response('x', { status: 207, headers: { 'Content-Length': '999999999' } }))
+      .mockResolvedValueOnce(new Response('图'.repeat(710000), { status: 207, headers: { 'Content-Length': '1' } }))
+    await expect(listDav({ base, username: '', password: '' }, signal)).rejects.toThrow(/类型声明/)
+    const options = fetch.mock.calls[0][1]
+    expect(options).toMatchObject({ method: 'PROPFIND', headers: { Depth: '1' } })
+    expect(options?.headers).not.toHaveProperty('Authorization')
+    for (let i = 0; i < 2; i++) await expect(listDav(auth, signal)).rejects.toThrow(/过大/)
+  })
+  it('没有强版本时允许下载，禁止改删，错误格式和截断文件不会写入', async () => {
+    const data = serializeLibraryFile({ version: 1, activeId: doc.id, documents: [doc] })
+    const fetch = mock().mockResolvedValueOnce(result(data, 'W/"a"')).mockResolvedValueOnce(result(data))
+      .mockResolvedValueOnce(result('{'))
+    const file = await readDav(auth, { ...entry, name: remoteName('库', true), etag: '' }, signal)
+    expect(file.kind).toBe('library')
+    for (const text of [source, null]) await expect(changeDav(auth, file, text, signal)).rejects.toThrow(/强 ETag/)
+    for (let i = 0; i < 2; i++) await expect(readDav(auth, entry, signal)).rejects.toThrow(/损坏/)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+  it('重新核对内容和版本，服务端 ETag 重用也能阻止旧确认覆盖新内容', async () => {
+    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(result(source + ' '))
+      .mockResolvedValueOnce(result(source, '"b"'))
+    const file = await readDav(auth, entry, signal)
+    for (const text of [source, null]) await expect(changeDav(auth, file, text, signal)).rejects.toThrow(/已变化/)
+    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'GET'])
+  })
+  it('有强版本才执行条件更新和删除，最终写入冲突原样报告', async () => {
+    const fetch = mock().mockImplementation(async (_, options) =>
+      options?.method === 'GET' ? result() : new Response(null, { status: options?.method === 'PUT' ? 204 : 412 }))
+    const file = await readDav(auth, { ...entry, etag: '' }, signal)
+    await changeDav(auth, file, source, signal)
+    await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/412.*已变化/)
+    expect(fetch.mock.calls[2][1]).toMatchObject({ method: 'PUT', body: source, headers: { 'If-Match': '"a"' } })
+    expect(fetch.mock.calls[4][1]).toMatchObject({ method: 'DELETE', body: undefined, headers: { 'If-Match': '"a"' } })
+  })
+  it('错误只展示安全提示，取消后不继续处理响应', async () => {
+    const fetch = mock()
+    for (const status of [401, 403, 404, 405, 409, 413, 423, 507]) {
+      fetch.mockResolvedValueOnce(new Response('sensitive server response', { status }))
+      const request = readDav(auth, entry, signal)
+      await expect(request).rejects.toThrow('HTTP ' + status)
+      await expect(request).rejects.not.toThrow('sensitive')
+    }
+    fetch.mockRejectedValueOnce(new TypeError('secret'))
+    await expect(readDav(auth, entry, signal)).rejects.toThrow(/CORS/)
+    const abort = new AbortController()
+    fetch.mockResolvedValueOnce(result())
+    const reading = readDav(auth, entry, abort.signal)
+    abort.abort()
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
