@@ -44,6 +44,26 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await close()
   }
   const link = dialog.locator('a[download]')
+  for (const config of ['---\nconfig:\n  htmlLabels: true\n---', '%%{init: {"htmlLabels":true}}%%']) {
+    const source = config + '\nflowchart LR\n  A["发货<br/>复核"] -->|申报| B[退回]'
+    await load(source)
+    const xml = (await download(exportSvg)).toString()
+    const labels = await page.evaluate(xml => {
+      const svg = new DOMParser().parseFromString(xml, 'image/svg+xml')
+      if (svg.querySelector('parsererror, foreignObject')) throw Error('Expected SVG text for offline export')
+      return [...svg.querySelectorAll('g.node text, g.edgeLabel text')].map(el => el.textContent).sort()
+    }, xml)
+    assert.deepEqual(labels, ['发货复核', '申报', '退回'])
+    const size = await view()
+    await png.click()
+    await dialog.locator('img').evaluate(img => img.decode())
+    const scale = Number(await scales.getAttribute('value'))
+    const pad = Number(await margins.getAttribute('value'))
+    assert.deepEqual(dimensions(await download(link)), pixels(size, scale, pad))
+    await close()
+    assert.equal(await editor.inputValue(), source)
+  }
+  console.log('Frontmatter and init directives preserve SVG text, PNG pixels and editable source')
   let run = 0
   await fc.assert(
     fc.asyncProperty(fc.integer({ min: 55, max: 100 }), directions, async (count, dir) => {
