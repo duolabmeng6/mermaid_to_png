@@ -1,5 +1,6 @@
-# 项目记忆索引
+# 项目记忆
 
-## 架构与产品约定
-
-- [本地 Mermaid 渲染与图片导出](architecture/2026-08/local-mermaid-export.md) — 记录纯前端架构、Markdown 多图输入、中文双栏界面和单图/批量图片导出的长期约定；适用于本项目后续开发与评审。
+- [本地编辑与出图](architecture/2026-08/local-mermaid-export.md)
+- [交互验收](../../docs/acceptance.md)
+- [历史问题与回归检查](../../docs/verification.md#回归覆盖)
+- [变更记录，2026 年 8 月](logs/2026-08.md) · [9 月](logs/2026-09.md)
