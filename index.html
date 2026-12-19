@@ -2,10 +2,12 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <!-- This page handles personal model credentials. Only run scripts served by the app's own origin. -->
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="纯本地运行的 Mermaid 图表预览与高清 PNG、SVG 导出工具"
+      content="在浏览器内编辑、预览和导出 Mermaid 图表，可连接自己的 AI 模型服务。"
     />
     <meta name="theme-color" content="#f5f6fa" />
     <link rel="icon" href="/src/icon.svg" type="image/svg+xml" />

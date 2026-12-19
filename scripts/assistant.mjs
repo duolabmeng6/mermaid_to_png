@@ -17,6 +17,8 @@ const eventStream = content => [
 // The CI browser has no real API credentials. Intercept every service request,
 // including preset hosts, before the page can make an external connection.
 await studio(async ({ page, editor, button, ready, load, shot }) => {
+  const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  assert.match(policy, /(?:^|;)\s*script-src\s+'self'\s*(?:;|$)/)
   const calls = []
   const questions = []
   let release
