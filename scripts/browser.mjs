@@ -74,10 +74,14 @@ try {
   assert.equal(await dialog.locator('textarea').inputValue(), '文档验收')
   await escape()
   await menu('设置节点外观')
+  const fill = dialog.getByLabel('填充色', { exact: true })
+  await fill.fill('#123abc')
+  assert.equal((await dialog.locator('.color-field').first().innerText()).trim(), '#123ABC')
   await dialog.locator('input[type=number]').last().fill('23')
   await click('应用外观')
   await ready()
   assert.match(await editor.inputValue(), /font-size:23px/)
+  assert.match(await editor.inputValue(), /fill:#123abc/)
   await menu('设置节点外观')
   await dialog.getByRole('button', { name: '恢复默认' }).click()
   await ready()
@@ -161,6 +165,7 @@ try {
     await click('导出 PNG')
     await dialog.getByLabel('PNG 清晰度').selectOption('1')
     await dialog.getByLabel('PNG 四周留白').selectOption('16')
+    assert.equal(await dialog.locator('.png-preview-image.is-transparent').count(), Number(background === 'transparent'))
     await click('复制图片')
     await dialog.locator('.copy-message').filter({ hasText: '图片已复制' }).waitFor()
     const corner = await dialog.locator('img').evaluate(async (img) => {
@@ -224,6 +229,11 @@ try {
     await nodes.nth(1).click({ button: 'right' })
     await page.getByRole('menuitem').filter({ hasText: item }).click()
     await page.locator('dialog[open]').waitFor()
+    if (item.startsWith('新增')) {
+      const description = await page.locator('.node-edit-form p').innerText()
+      assert.match(description, /分支/)
+      assert.doesNotMatch(description, /node_\d+/)
+    }
     await inspect(item)
     await escape()
   }
@@ -289,6 +299,12 @@ try {
       const rect = await select.boundingBox()
       assert.ok(rect.width >= 110 && rect.x + rect.width <= width && rect.y + rect.height <= height)
     }
+    const preview = await dialog.locator('.png-preview-image').boundingBox()
+    const settings = await dialog.locator('.png-preview-actions').boundingBox()
+    const copy = await button('复制图片').boundingBox()
+    const save = await dialog.locator('a[download]').boundingBox()
+    assert.ok(preview.x + preview.width <= settings.x && settings.x + settings.width <= width)
+    assert.ok(Math.abs(copy.width - save.width) < 1 && save.y + save.height <= height)
     await inspect('png' + width)
     await escape()
   }

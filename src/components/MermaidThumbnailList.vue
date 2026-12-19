@@ -101,6 +101,7 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
 
 <template>
   <aside class="thumbnail-list" aria-label="图表缩略图">
+    <header>图表<span>{{ activeDiagramIndex + 1 }} / {{ diagrams.length }}</span></header>
     <ol ref="list">
       <li v-for="(diagram, index) in diagrams" :key="index" :data-index="index">
         <button
@@ -143,6 +144,8 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
 
 <style scoped>
 .thumbnail-list { overflow-y: auto; }
+header { display: flex; justify-content: space-between; align-items: center; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+header span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 
 ol {
   display: grid;
@@ -160,7 +163,7 @@ ol {
   overflow: hidden;
   color: var(--text-primary);
   text-align: left;
-  border: 2px solid transparent;
+  border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-soft);
   cursor: pointer;
@@ -174,7 +177,8 @@ ol {
 
 .thumbnail-card.is-active {
   border-color: var(--primary);
-  background: #f7f6ff;
+  background: #eff0ff;
+  color: var(--primary-strong);
   box-shadow: 0 0 0 2px rgb(100 100 232 / 12%);
 }
 

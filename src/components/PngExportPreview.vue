@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download } from '@lucide/vue'
+import { Copy, Download, Image, Scan, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getPngOptions, createDownloadName, createPngBlob } from '../utils/exportDiagram'
 import { copyPng } from '../utils/copyPng'
@@ -99,30 +99,44 @@ watch([scale, padding], () => {
   <button class="png-check-button" type="button" :disabled="disabled || busy" @click="open"><Download :size="15" aria-hidden="true" />导出 PNG</button>
   <dialog ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="handleClose">
     <header>
-      <div><h3 id="png-preview-title">PNG 导出效果</h3><p>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</p></div>
-      <button type="button" @click="close" autofocus>关闭</button>
+      <Image :size="20" aria-hidden="true" />
+      <h3 id="png-preview-title">PNG 导出预览</h3>
+      <button type="button" @click="close" autofocus aria-label="关闭" title="关闭"><X :size="18" /></button>
     </header>
     <div class="png-preview-actions">
+      <strong>导出设置</strong>
       <label v-if="highestAvailableScale" class="png-setting">
-        <span>PNG 清晰度</span>
+        <span>清晰度</span>
         <select aria-label="PNG 清晰度" v-model="scale">
           <option v-for="value in options.scales" :key="value" :value="value">{{ scaleLabels[value] }}</option>
         </select>
       </label>
       <label v-if="highestAvailableScale" class="png-setting">
-        <span>PNG 留白</span>
+        <span>四周留白</span>
         <select aria-label="PNG 四周留白" v-model="padding">
           <option v-for="value in options.paddings" :key="value" :value="value">{{ paddingLabels[value] }}</option>
         </select>
       </label>
       <span v-if="highestAvailableScale && highestAvailableScale < 4">当前图最高支持 {{ highestAvailableScale }}×</span>
-      <button type="button" :disabled="!imageUrl" :aria-pressed="actualSize" @click="actualSize = !actualSize">{{ actualSize ? '适应窗口' : '查看原始像素' }}</button>
-      <span>棋盘格表示透明区域，不会出现在图片中。</span>
-      <button type="button" :disabled="!imageUrl || copying" @click="copyImage">{{ copying ? '复制中…' : '复制图片' }}</button>
-      <a v-if="imageUrl" :href="imageUrl" :download="createDownloadName('png')">下载这张 PNG</a>
+      <div class="output-info">
+        <strong>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
+        <span v-if="backgroundColor === 'transparent'">透明背景 · 棋盘格仅用于预览</span>
+        <span v-else><i :style="{ backgroundColor }" />背景色 {{ backgroundColor }}</span>
+      </div>
+      <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
+      <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
+        <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}
+      </button>
+      <a v-if="imageUrl" :href="imageUrl" :download="createDownloadName('png')">
+        <Download :size="16" aria-hidden="true" />下载这张 PNG
+      </a>
     </div>
-    <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
-    <div class="png-preview-image" :class="{ 'is-actual': actualSize }" :aria-busy="busy">
+    <div class="preview-tools">
+      <button type="button" :disabled="!imageUrl" :aria-pressed="actualSize" @click="actualSize = !actualSize">
+        <Scan :size="15" aria-hidden="true" />{{ actualSize ? '适应窗口' : '查看原始像素' }}
+      </button>
+    </div>
+    <div class="png-preview-image" :class="{ 'is-actual': actualSize, 'is-transparent': backgroundColor === 'transparent' }" :aria-busy="busy">
       <p v-if="busy" role="status">正在生成 PNG，请稍候…</p>
       <p v-else-if="error" role="alert">{{ error }}</p>
       <img v-else-if="imageUrl" :src="imageUrl" alt="包含背景和四周留白的实际 PNG 导出效果" />
@@ -136,20 +150,43 @@ watch([scale, padding], () => {
 .png-check-button:hover:not(:disabled) { background: #4342ba; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, a:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
-.png-preview-dialog { box-sizing: border-box; width: min(1100px, calc(100vw - 32px)); max-height: 90dvh; padding: 0; border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-primary); background: var(--surface); }
-.png-preview-dialog::backdrop { background: rgb(20 24 40 / 55%); }
-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px; }
-h3 { margin: 0; font-size: 16px; }
-header p { margin: 6px 0 0; font-size: 12px; color: var(--text-faint); }
-.png-preview-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 0 16px 12px; }
-.png-setting { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650; color: var(--text-secondary); }
-.png-setting select { min-width: 110px; min-height: 34px; padding: 7px 26px 7px 9px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); }
-.png-setting select:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
-.png-preview-actions span { font-size: 11px; color: var(--text-faint); }
-a { margin-left: auto; color: #fff; background: #5553d8; }
-.copy-message { margin: 0; padding: 0 16px 12px; font-size: 12px; line-height: 1.5; }
-.png-preview-image { overflow: auto; max-height: 64dvh; min-height: 100px; padding: 16px; --grid-color: #e7e8ed; text-align: center; }
-img { display: block; width: auto; height: auto; max-width: 100%; max-height: 60dvh; margin: auto; }
+.png-preview-dialog {
+  width: min(1100px, calc(100vw - 48px));
+  height: min(760px, 88dvh);
+  padding: 0;
+  white-space: normal;
+  grid-template: 58px minmax(0, 1fr) 48px / minmax(0, 1fr) 282px;
+}
+.png-preview-dialog[open] { display: grid; }
+header, .preview-tools, .output-info span, button, a { display: flex; align-items: center; gap: 8px; }
+header { grid-column: 1 / -1; padding: 0 18px; color: var(--primary-strong); border-bottom: 1px solid var(--border); }
+.png-preview-dialog > header button { margin-left: auto; padding: 7px; border-color: transparent; }
+h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
+.png-preview-actions {
+  grid-area: 2 / 2 / 4 / 3;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  font-size: 14px;
+}
+.png-setting { display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.png-setting select { padding: 8px; border: 1px solid var(--border-strong); border-radius: 8px; background: white; color: var(--text-primary); font: inherit; cursor: pointer; }
+.output-info { display: grid; gap: 6px; border-radius: 8px; background: var(--surface-soft); padding: 12px; margin-bottom: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.output-info i { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; }
+.output-info span, .copy-message, .png-preview-actions > span { margin: 0; font-size: 12px; color: var(--text-muted); }
+.png-preview-actions :is(button, a) { justify-content: center; min-height: 39px; font-size: 13px; }
+dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { background: var(--surface-hover); color: var(--primary-strong); }
+a { color: white; background: var(--primary-strong); border-color: transparent; }
+a:hover { background: #403ec3; }
+.preview-tools { grid-area: 3 / 1; justify-content: center; border-top: 1px solid var(--border); }
+.preview-tools button { border: 0; }
+.png-preview-image { grid-area: 2 / 1; overflow: auto; display: flex; padding: 20px; --grid-color: #e7eaf1; }
+.png-preview-image:not(.is-transparent) { background-color: var(--surface-soft); }
+img { flex: none; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
+.png-preview-image:not(.is-transparent) img { box-shadow: 0 3px 16px #1f305117; }
 .is-actual img { max-width: none; max-height: none; }
-.png-preview-image p { padding: 12px; background: var(--surface); font-size: 13px; }
+.png-preview-image p { margin: auto; padding: 12px; background: var(--surface); font-size: 13px; }
 </style>

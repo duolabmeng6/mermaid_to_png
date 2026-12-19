@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { StickyNote } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { normalizeNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 const props = defineProps<{ source: string }>()
@@ -30,10 +31,10 @@ defineExpose({ open })
 
 <template>
   <dialog ref="dialog" aria-labelledby="node-note-title" @close="!dialog?.open && emit('closed')">
-    <form @submit.prevent="save">
-      <h3 id="node-note-title">备注与链接</h3>
+    <form class="node-options" @submit.prevent="save">
+      <h3 id="node-note-title"><StickyNote :size="19" aria-hidden="true" />备注与链接</h3>
       <p class="node-title">{{ label }}</p>
-      <p>备注随源码和文档保存，不显示在 PNG 中。清空字段并保存可移除。</p>
+      <p>备注随文档保存，导出的 PNG 不含备注。清空后保存即可移除。</p>
       <label>备注<textarea v-model="annotation.note" maxlength="4000" rows="6" /></label>
       <label>资料链接<input v-model="annotation.url" type="url" maxlength="2048" placeholder="https://…" /></label>
       <a v-if="safeLink" :href="safeLink" target="_blank" rel="noopener noreferrer">在新标签页打开链接</a>
@@ -44,18 +45,8 @@ defineExpose({ open })
 </template>
 
 <style scoped>
-dialog { width: min(520px, calc(100vw - 32px)); max-height: 85dvh; box-sizing: border-box; padding: 20px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); color: var(--text-primary); }
-dialog::backdrop { background: rgb(20 24 40 / 45%); }
-form { display: grid; gap: 12px; }
-h3, p { margin: 0; }
-h3 { font-size: 17px; }
-p { color: var(--text-faint); font-size: 12px; line-height: 1.6; }
-.node-title { color: var(--text-primary); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
-label { display: grid; gap: 7px; font-size: 12px; }
-input, textarea { box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 13px/1.5 var(--font-sans); }
+dialog { width: 520px; max-height: 85dvh; padding: 22px; }
+.node-options .node-title { background: var(--surface-soft); color: var(--text-primary); padding: 8px 12px; border-radius: 8px; max-height: 90px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { resize: vertical; }
 a { color: var(--primary-strong); font-size: 12px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; }
-button { padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-secondary); cursor: pointer; font: 600 12px var(--font-sans); }
-button[type='submit'] { color: white; background: #5553d8; }
 </style>

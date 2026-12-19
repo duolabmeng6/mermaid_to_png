@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronDown, ChevronRight, ListTree, X } from '@lucide/vue'
 import { nextTick, ref, watch } from 'vue'
 import type { MindmapNodeSummary } from '../utils/editMindmapNode'
 import { isComposingKey } from '../utils/editorInteraction'
@@ -31,8 +32,8 @@ watch(() => props.nodes, () => { focused.value = Math.min(focused.value, Math.ma
 
 <template>
   <aside class="mindmap-outline" aria-label="脑图大纲">
-    <header><strong>脑图大纲</strong><button type="button" aria-label="关闭大纲" @click="emit('close')">关闭</button></header>
-    <p>上下键导航，左右键展开或折叠；点击文字定位画布。</p>
+    <header><strong><ListTree :size="16" aria-hidden="true" />脑图大纲</strong><button type="button" aria-label="关闭大纲" @click="emit('close')" title="关闭大纲"><X :size="16" /></button></header>
+    <p>↑ ↓ 选择 · ← → 折叠 / 展开</p>
     <div ref="tree" role="tree" aria-label="当前展开的节点层级" :aria-busy="disabled">
       <div v-for="node in nodes" :key="node.index" role="treeitem" :data-index="node.index"
         :tabindex="node.index === focused ? 0 : -1" :aria-level="node.depth + 1"
@@ -42,7 +43,7 @@ watch(() => props.nodes, () => { focused.value = Math.min(focused.value, Math.ma
         @focus="focused = node.index" @click="!disabled && locate(node.index)" @keydown="navigate($event, node.index)">
         <button v-if="node.subtreeSize > 1 || folded.has(node.index)" type="button" tabindex="-1"
           :aria-label="`${folded.has(node.index) ? '展开' : '折叠'} ${node.label}`" :disabled="disabled"
-          @click.stop="emit('toggle', `node_${node.index}`)" @keydown.stop>{{ folded.has(node.index) ? '+' : '−' }}</button>
+          @click.stop="emit('toggle', `node_${node.index}`)" @keydown.stop><ChevronRight v-if="folded.has(node.index)" :size="15" /><ChevronDown v-else :size="15" /></button>
         <span v-else class="leaf-dot" aria-hidden="true">·</span>
         <span class="node-label">{{ node.label }}</span>
         <small v-if="folded.has(node.index)">{{ folded.get(node.index) }} 项</small>
@@ -52,15 +53,19 @@ watch(() => props.nodes, () => { focused.value = Math.min(focused.value, Math.ma
 </template>
 
 <style scoped>
-.mindmap-outline { box-sizing: border-box; flex: 0 0 clamp(178px, 28%, 240px); min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: #fbfbfe; color: var(--text-secondary); }
+.mindmap-outline { box-sizing: border-box; flex: 0 0 clamp(178px, 28%, 240px); min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: var(--surface-soft); color: var(--text-secondary); }
 header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 12px; }
 p { margin: 0; padding: 0 12px 10px; color: var(--text-faint); font-size: 11px; line-height: 1.5; }
-button { border: 0; border-radius: 4px; padding: 3px 5px; background: transparent; color: var(--text-secondary); font: 12px var(--font-sans); cursor: pointer; }
-[role='treeitem'] { display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+button { border: 0; border-radius: 4px; display: grid; place-items: center; padding: 3px; background: transparent; color: var(--text-secondary); font: 12px var(--font-sans); cursor: pointer; }
+[role='treeitem'] { display: flex; align-items: center; gap: 5px; min-height: 34px; padding: 4px 8px; margin: 2px 5px; border-radius: 7px; font-size: 13px; cursor: pointer; }
 [role='treeitem']:hover, [role='treeitem'][aria-selected='true'] { background: #eeedff; color: #5145bd; }
 [role='treeitem']:focus-visible { outline: 2px solid #6366f1; outline-offset: -2px; }
 [role='treeitem'][aria-disabled='true'] { opacity: .6; cursor: progress; }
 [role='treeitem'] button, .leaf-dot { width: 18px; flex: 0 0 18px; text-align: center; }
+strong { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+button:hover { background: #e4e6f6; color: var(--primary-strong); }
+[role=treeitem] button { padding: 0; height: 22px; }
+.leaf-dot { font-size: 18px; color: #8791a8; }
 .node-label { white-space: pre-wrap; overflow-wrap: anywhere; }
 small { margin-left: auto; white-space: nowrap; color: var(--text-faint); }
 </style>

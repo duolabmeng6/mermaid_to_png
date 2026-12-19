@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   AlertTriangle,
-  ArrowDownUp,
+  ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown,
   FileCode2,
   FileArchive,
@@ -201,6 +201,12 @@ const nativeFocusGroup = 'focusGroup' in HTMLElement.prototype
 const menuCommand = !menuPopover ? {} : 'commandForElement' in HTMLButtonElement.prototype
   ? { commandfor: 'diagram-menu', command: 'toggle-popover' } : { popovertarget: 'diagram-menu' }
 const selectedMenuOpen = computed(() => contextMenu.value?.invoker instanceof HTMLButtonElement)
+function nodeCaption(id: string | null) {
+  if (!id) return '当前节点'
+  const label = editableNodes.value.get(id)?.label.trim().replace(/\s+/g, ' ') || id
+  return label.length > 30 ? label.slice(0, 30) + '…' : label
+}
+
 const menuTitle = computed(() => {
   const menu = contextMenu.value
   if (!menu) return ''
@@ -1793,10 +1799,11 @@ onBeforeUnmount(() => {
       <div role="menu" :focusgroup="nativeFocusGroup ? 'menu nomemory' : undefined" :aria-label="menuTitle">
         <p class="diagram-context-menu__title">
           {{ contextMenu.nodeIds.length > 1 ? '已选 ' + contextMenu.nodeIds.length + ' 个节点'
-             : !contextMenu.nodeId && !contextMenu.edge && !isMindmapDiagram ? '插入独立节点' : menuTitle }}
+             : contextMenu.nodeId ? nodeCaption(contextMenu.nodeId)
+             : !contextMenu.edge && !isMindmapDiagram ? '插入独立节点' : menuTitle }}
         </p>
         <template v-if="contextMenu.edge">
-          <DiagramMenuItem symbol="✎" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
+          <DiagramMenuItem :icon="Pencil" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
           <DiagramMenuItem :icon="Trash2" danger @click="deleteContextEdge">删除这条连线</DiagramMenuItem>
           <p class="diagram-context-menu__hint">
             {{ contextMenu.edge.fromNodeId }} → {{ contextMenu.edge.toNodeId }}
@@ -1807,7 +1814,7 @@ onBeforeUnmount(() => {
           </p>
         </template>
         <template v-else-if="contextMenu.nodeIds.length > 1">
-          <DiagramMenuItem v-if="!isMindmapDiagram" symbol="◧" @click="openNodeAppearance">设置选中节点外观</DiagramMenuItem>
+          <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置选中节点外观</DiagramMenuItem>
           <DiagramMenuItem :icon="Trash2" danger :disabled="!canDeleteSelectedNodes" @click="deleteSelectedNodes"
             :title="canDeleteSelectedNodes ? undefined : '脑图根节点不能删除，请取消根节点选择'">
             删除选中节点（{{ contextMenu.nodeIds.length }}）
@@ -1820,18 +1827,18 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <template v-if="contextMenu.nodeId">
-            <DiagramMenuItem symbol="✎" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
-            <DiagramMenuItem v-if="!isMindmapDiagram" symbol="◧" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
-            <DiagramMenuItem symbol="✎" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
+            <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
+            <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
+            <DiagramMenuItem :icon="Pencil" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
             <DiagramMenuItem :icon="Info" @click="openNodeInspector">查看节点信息</DiagramMenuItem>
             <hr aria-hidden="true" />
           </template>
           <template v-if="isMindmapDiagram && contextMenu.nodeId">
-            <DiagramMenuItem :symbol="contextFoldedCount ? '+' : '−'" :disabled="!canFoldContextNode" @click="toggleContextBranch">
+            <DiagramMenuItem :icon="contextFoldedCount ? ChevronRight : ChevronDown" :disabled="!canFoldContextNode" @click="toggleContextBranch">
               {{ contextFoldedCount ? '展开分支（' + contextFoldedCount + ' 个节点）' : '折叠下级分支' }}
             </DiagramMenuItem>
-            <DiagramMenuItem symbol="↑" :disabled="!contextSibling(-1)" @click="shiftContextNode(-1)">分支上移</DiagramMenuItem>
-            <DiagramMenuItem symbol="↓" :disabled="!contextSibling(1)" @click="shiftContextNode(1)">分支下移</DiagramMenuItem>
+            <DiagramMenuItem :icon="ArrowUp" :disabled="!contextSibling(-1)" @click="shiftContextNode(-1)">分支上移</DiagramMenuItem>
+            <DiagramMenuItem :icon="ArrowDown" :disabled="!contextSibling(1)" @click="shiftContextNode(1)">分支下移</DiagramMenuItem>
             <DiagramMenuItem :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">新增子节点</DiagramMenuItem>
             <template v-if="contextMenu.nodeId !== 'node_0'">
               <DiagramMenuItem :icon="ListPlus" @click="openInsertNodeEditor('rectangle', 'sibling')">新增同级节点</DiagramMenuItem>
@@ -1889,16 +1896,16 @@ onBeforeUnmount(() => {
             {{
               isMindmapDiagram
                 ? editingNode.relation === 'sibling'
-                  ? `将插在节点 ${editingNode.afterNodeId} 的子树之后，层级保持一致`
-                  : `将作为节点 ${editingNode.afterNodeId} 的子节点插入`
+                  ? `在「${nodeCaption(editingNode.afterNodeId)}」后新增同级节点`
+                  : `在「${nodeCaption(editingNode.afterNodeId)}」下新增子节点`
                 : editingNode.afterNodeId
-                  ? `将连接在节点 ${editingNode.afterNodeId} 之后`
+                  ? `连接到「${nodeCaption(editingNode.afterNodeId)}」之后`
                   : '将作为独立节点插入'
             }}
             · 位置由 Mermaid 自动排版
           </p>
           <p v-else>
-            {{ isMindmapDiagram ? '脑图节点' : '节点' }} {{ editingNode.nodeId }} · 只读查看当前节点文字；如需修改，将进入画布内编辑。
+            {{ isMindmapDiagram ? '脑图节点' : '节点 ' + editingNode.nodeId }} · 点击「编辑此节点」可在画布上修改文字。
           </p>
         </div>
         <textarea
@@ -1942,7 +1949,7 @@ onBeforeUnmount(() => {
         <div>
           <h3 id="delete-confirm-title">确认删除节点？</h3>
           <p v-if="deleteConfirmation">
-            将删除“{{ deleteConfirmation.label.replace(/\s+/g, ' ') }}”{{ deleteConfirmation.suffix }}；删除后可以用编辑器的撤销按钮恢复。
+            将删除“{{ deleteConfirmation.label.replace(/\s+/g, ' ') }}”{{ deleteConfirmation.suffix }}。可通过顶部的「撤销」恢复。
           </p>
         </div>
         <div class="node-edit-actions">
@@ -1967,7 +1974,7 @@ onBeforeUnmount(() => {
         <div>
           <h3 id="move-node-title">移动节点及子树</h3>
           <p>
-            选择新的父节点；当前节点和全部下级内容会一起移动，操作后可以撤销。
+            选择新的父节点。当前节点和全部分支将一起移动。
           </p>
         </div>
         <label class="node-edit-field">
@@ -2510,7 +2517,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-strong);
   border-radius: 11px;
   background: rgb(255 255 255 / 98%);
-  box-shadow: 0 16px 42px rgb(25 31 58 / 22%);
+  box-shadow: 0 12px 32px rgb(25 31 58 / 15%);
   backdrop-filter: blur(10px);
 }
 
@@ -2523,7 +2530,18 @@ onBeforeUnmount(() => {
   font-weight: 650;
 }
 
+.diagram-context-menu__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: 12px;
+}
 .diagram-context-menu__hint {
+  margin-top: 4px;
+  background: var(--surface-soft);
+  border-radius: 7px;
+  line-height: 1.55;
   padding-top: 7px;
   font-weight: 500;
 }
@@ -2548,7 +2566,7 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   outline: none;
   background: transparent;
-  font: 600 12.5px/1.2 var(--font-sans);
+  font: 500 13px/1.2 var(--font-sans);
   text-align: left;
   cursor: pointer;
 }
@@ -2624,11 +2642,13 @@ onBeforeUnmount(() => {
 }
 
 .node-edit-form h3 {
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .node-edit-form p {
-  margin-top: 5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  margin-top: 7px;
   color: var(--text-faint);
   font-size: 12px;
 }

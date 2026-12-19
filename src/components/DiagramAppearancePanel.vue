@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FileDown, FileUp, Undo2, Redo2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
@@ -37,12 +38,12 @@ function redo() {
 }
 const presetId = computed(() => matchAppearancePreset(props.modelValue, props.mindmap))
 const fields = computed(() => [
-  { key: 'width' as const, label: '文字宽度', hint: '调宽以减少自动换行；手动换行保留。' },
-  { key: 'padding' as const, label: '节点留白', hint: props.mindmap ? '改变框内空间，也会影响图外留白。' : '改变框内空间，高度随文字自适应。' },
-  { key: 'fontSize' as const, label: '字号', hint: '放大文字后，可适当增加文字宽度。' },
+  { key: 'width' as const, label: '文字宽度', hint: '调宽可减少换行' },
+  { key: 'padding' as const, label: '节点留白', hint: props.mindmap ? '框内及图外留白' : '文字与边框的距离' },
+  { key: 'fontSize' as const, label: '字号', hint: '节点文字大小' },
   ...(!props.mindmap ? [
-    { key: 'nodeSpacing' as const, label: '节点间距', hint: '同一层级的节点之间距离。' },
-    { key: 'rankSpacing' as const, label: '层级间距', hint: '前后层级的节点之间距离。' },
+    { key: 'nodeSpacing' as const, label: '节点间距', hint: '同层节点之间' },
+    { key: 'rankSpacing' as const, label: '层级间距', hint: '相邻层级之间' },
   ] : []),
 ])
 
@@ -90,19 +91,22 @@ async function importSettings(event: Event) {
         :aria-pressed="presetId === preset.id" :title="preset.description"
         @click="applyPreset(preset.settings)">{{ preset.name }}</button>
       <div class="appearance-files">
-        <button type="button" :disabled="!past.length" @click="undo">撤销排版</button>
-        <button type="button" :disabled="!future.length" @click="redo">重做</button>
-        <button type="button" @click="exportSettings">导出配置</button>
-        <button type="button" :disabled="importing" @click="fileInput?.click()">{{ importing ? '读取中…' : '导入配置' }}</button>
+        <button type="button" :disabled="!past.length" @click="undo"><Undo2 :size="14" aria-hidden="true" />撤销排版</button>
+        <button type="button" :disabled="!future.length" @click="redo"><Redo2 :size="14" aria-hidden="true" />重做</button>
+        <button type="button" @click="exportSettings"><FileDown :size="14" aria-hidden="true" />导出配置</button>
+        <button type="button" :disabled="importing" @click="fileInput?.click()"><FileUp :size="14" aria-hidden="true" />{{ importing ? '读取中…' : '导入配置' }}</button>
         <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="importSettings" />
       </div>
     </div>
     <div class="appearance-fields">
       <label v-for="field in fields" :key="field.key" class="appearance-field">
-        <span>{{ field.label }} <small>px</small></span>
-        <input type="number" :min="appearanceLimits[field.key][0]" :max="appearanceLimits[field.key][1]"
+        <span>{{ field.label }}</span>
+        <span class="measure">
+          <input type="number" :min="appearanceLimits[field.key][0]" :max="appearanceLimits[field.key][1]"
           step="1" placeholder="自动" :aria-label="`${field.label}（像素）`"
           :value="modelValue[field.key] ?? ''" @change="update(field.key, $event)" />
+          <small aria-hidden="true">px</small>
+        </span>
         <small>{{ field.hint }}</small>
       </label>
     </div>
@@ -112,17 +116,22 @@ async function importSettings(event: Event) {
 </template>
 
 <style scoped>
-.appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--border); background: #f8f9fd; color: var(--text-secondary); }
+.appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--border); background: white; color: var(--text-secondary); }
 .appearance-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-button { padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }
-button:hover, button[aria-pressed='true'] { background: #eeedff; border-color: #a49ceb; color: #5145bd; }
+button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }
+button:hover:enabled, button[aria-pressed='true'] { background: #eeedff; border-color: #a49ceb; color: #5145bd; }
 button:focus-visible, input:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: not-allowed; }
-.appearance-files { display: flex; flex-wrap: wrap; gap: 7px; margin-left: auto; }
-.appearance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 9px; }
+.appearance-files { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
+.appearance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; margin-top: 9px; }
 .appearance-field { display: grid; align-content: start; gap: 4px; font-size: 12px; font-weight: 650; }
-.appearance-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 500 13px var(--font-sans); }
+.appearance-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 24px 7px 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 500 13px var(--font-sans); }
 .appearance-field small { font-size: 11px; font-weight: 400; color: var(--text-faint); line-height: 1.5; }
 .appearance-note, .appearance-message { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-faint); }
 .appearance-message { color: var(--text-primary); }
+.measure { position: relative; }
+.measure small { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.appearance-presets > button { background: var(--surface-soft); }
+.appearance-presets > button[aria-pressed=true] { background: #eeedff; }
+.appearance-note { padding-top: 7px; border-top: 1px solid var(--border); }
 </style>

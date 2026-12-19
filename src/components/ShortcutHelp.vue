@@ -29,7 +29,7 @@ const shortcuts = [
     <section :id="id" class="shortcut-help__panel" :popover="native ? 'auto' : undefined" aria-label="快捷键说明">
       <strong>画布与编辑器快捷键</strong>
       <dl>
-        <template v-for="[keys, action] in shortcuts" :key="keys"><dt>{{ keys }}</dt><dd>{{ action }}</dd></template>
+        <template v-for="[keys, action] in shortcuts" :key="keys"><dt><kbd>{{ keys }}</kbd></dt><dd>{{ action }}</dd></template>
       </dl>
     </section>
   </component>
@@ -58,7 +58,7 @@ const shortcuts = [
   }
 }
 details section { position: absolute; top: calc(100% + 8px); right: 0; }
-dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 12px 0 0; }
-dt { color: var(--primary-strong); font-weight: 650; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 12px 0 0; }
+kbd { display: inline-block; font: 500 11px var(--font-sans); color: var(--text-secondary); border: 1px solid var(--border); border-bottom-width: 2px; background: var(--surface-soft); padding: 2px 6px; border-radius: 5px; }
 dd { margin: 0; color: var(--text-secondary); }
 </style>
