@@ -413,6 +413,9 @@ function schedulePendingNodeFocusRestore() {
   void nextTick(() => window.requestAnimationFrame(() => {
     if (request !== pendingNode || inlineEditingNode.value || !isDiagramInteractionCurrent()) return
     pendingNode = undefined
+    // A click or keyboard action may already have moved focus out of the canvas.
+    const focused = document.activeElement
+    if (focused && focused !== document.body && !previewPanel.value?.contains(focused)) return
     const fallback = request.insertion?.parent
     const node = findEditableNodeById(request.id) ?? (fallback && findEditableNodeById(fallback))
     if (!node) return previewStage.value?.focus({ preventScroll: true })

@@ -32,7 +32,19 @@ await studio(async ({ page, load, node, inline }) => {
       await page.keyboard.press('Tab')
       await inline.waitFor()
       await verify()
-      await inline.press('Escape')
+      if (index !== 1) {
+        await inline.press('Escape')
+        await page.waitForFunction(() => document.activeElement?.classList.contains('is-node-editable'))
+        return
+      }
+      // The next edit can begin before the pending canvas focus frame runs.
+      await inline.evaluate(async input => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        await Promise.resolve()
+        document.querySelector('.code-input').focus()
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      })
+      assert.ok(await page.locator('.code-input').evaluate(el => el === document.activeElement))
     },
   ), { seed: 918, numRuns: 12, endOnFailure: true })
   console.log('Compound routes OK')
