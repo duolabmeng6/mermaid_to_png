@@ -70,8 +70,12 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   let composing = false
   let checkAfterDialog = false
 
+  function choosingDocument() {
+    return !!document.querySelector('dialog[open], .document-picker.expanded')
+  }
+
   function editing() {
-    return composing || !!document.querySelector('dialog[open], .inline-node-editor, .document-title input:focus')
+    return composing || choosingDocument() || !!document.querySelector('.inline-node-editor, .document-title input:focus')
   }
 
   const linkedDocuments = computed(() => {
@@ -151,7 +155,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     if (!session || temporary.value) throw new Error(localError)
     const found = byName(name)
     if (found) {
-      if (!await docs.selectDocument(found.id)) throw new Error(localError)
+      if (!await docs.selectDocument(found.id, signal)) throw new Error(localError)
       tags.delete(found.id)
       checkAfterDialog = true
       return
@@ -334,7 +338,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     void run(currentId.value, link.value.auto && link.value.dirty && !timers.has(currentId.value) ? 'auto' : intent)
   }
   function afterDialogClose() {
-    if (document.querySelector('dialog[open]')) return
+    if (choosingDocument()) return
     if (checkAfterDialog) checkActive()
     checkAfterDialog = false
   }
@@ -344,7 +348,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         void run(doc.id, 'auto')
       }
     }
-    if (document.querySelector('dialog[open]')) checkAfterDialog = !!link.value && connected.value
+    if (choosingDocument()) checkAfterDialog = !!link.value && connected.value
     else checkActive()
   }
   function networkChanged() {
@@ -367,7 +371,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   })
   watch(connection, () => { reset(); if (connection.value) reconnect() }, { flush: 'sync' })
   watch(currentId, () => {
-    if (document.querySelector('dialog[open]')) checkAfterDialog = !!link.value && connected.value
+    if (choosingDocument()) checkAfterDialog = !!link.value && connected.value
     else checkActive()
   }, { flush: 'post' })
   const events = new AbortController()

@@ -77,6 +77,7 @@ jobs:
             node scripts/stability.mjs
             node scripts/document-locks.mjs
             node scripts/document-picker.mjs
+            node scripts/remote-picker.mjs
             node scripts/selectors.mjs
             node scripts/library.mjs
             node scripts/webdav.mjs

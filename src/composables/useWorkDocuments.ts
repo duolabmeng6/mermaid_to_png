@@ -124,8 +124,8 @@ export function useWorkDocuments(
     if (switching) activate(active.value!)
     return true
   }
-  function selectDocument(id: string) {
-    if (!findDocument(id)) return false
+  function selectDocument(id: string, signal?: AbortSignal) {
+    if (signal?.aborted || !findDocument(id)) return false
     return id === library.value.activeId || commit({ activeId: id })
   }
   function addDocument(document: WorkDocument, trash = library.value.trash) {

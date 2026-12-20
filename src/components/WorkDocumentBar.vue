@@ -29,7 +29,7 @@ const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
-const emit = defineEmits<{ cleared: [count: number]; settings: [entry: SettingsEntry] }>()
+const emit = defineEmits<{ cleared: [count: number]; imported: [message: string]; settings: [entry: SettingsEntry] }>()
 const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
@@ -38,6 +38,7 @@ const { connection } = sync
 const syncAction = ref<'bind' | 'compare' | 'unlink'>()
 defineExpose({ navigate })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
+const picker = ref<InstanceType<typeof DocumentPicker>>()
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
 const prompt = ref<HTMLDialogElement>()
@@ -153,6 +154,7 @@ async function applyImport(mode: ImportMode) {
   changeList('local')
   const added = library.value.documents.length - count
   transferNotice.value = mode === 'replace' ? '已替换本地文档' : added ? `已新增 ${added} 份文档` : '合并完成，无新增文档'
+  if (!managerOpen.value) emit('imported', transferNotice.value)
 }
 
 async function renameActive(event: Event) {
@@ -182,6 +184,7 @@ async function openManager(next: Scope = 'local') {
   manager.value?.showModal()
 }
 function navigate(destination: SettingsDestination) {
+  if (destination === 'picker') return picker.value?.showRemote()
   if (destination === 'local' || destination === 'dav') return openManager(destination)
   if (destination === 'export') return requestExport()
   syncAction.value = destination
@@ -260,8 +263,9 @@ async function submitAction() {
 
 <template>
   <section class="document-bar" aria-label="文档工作区" :aria-busy="writing || importing">
-    <DocumentPicker :documents="library.documents" :active="active" :disabled="busy"
-      :state-of="sync.stateOf" @select="selectDocument" @rename="renameActive" @remote="openManager('dav')" />
+    <DocumentPicker ref="picker" :documents="library.documents" :active="active" :disabled="busy" :sync="sync"
+      @select="selectDocument" @rename="renameActive" @remote="openManager('dav')" @archive="showImport"
+      @connect="emit('settings', 'picker')" />
     <button type="button" class="manage" :disabled="busy" @click="openManager()">
       <FolderOpen :size="16" aria-hidden="true" />管理文档
     </button>

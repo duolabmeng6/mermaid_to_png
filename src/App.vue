@@ -625,7 +625,7 @@ onBeforeUnmount(() => {
       </div>
 
       <WorkDocumentBar ref="documentBar" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
-        @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
+        @imported="showToast($event, 'success')" @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">
           <button

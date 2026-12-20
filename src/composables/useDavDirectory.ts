@@ -154,3 +154,30 @@ export function useDavDirectory() {
   return { connection, entries, connect, disconnect, expired, expire, refresh, invalidate,
     profile, saving, restoring, remember, forget, warning, isFresh: () => performance.now() - readAt < 10_000 }
 }
+
+export function useDavListing(directory: ReturnType<typeof useDavDirectory>) {
+  const refreshing = shallowRef(false)
+  const error = shallowRef('')
+  let listing: AbortController | undefined
+
+  function cancelListing() {
+    listing?.abort()
+    refreshing.value = false
+  }
+  async function refresh(afterWrite = false) {
+    const session = directory.connection.value
+    if (!session) return
+    cancelListing()
+    listing = new AbortController()
+    const { signal } = listing
+    error.value = ''
+    refreshing.value = true
+    try { await directory.refresh(signal) }
+    catch (e) {
+      if (!signal.aborted && !directory.expire(session, e)) error.value = afterWrite ? '操作已完成，但列表刷新失败，请重新刷新。' :
+        e instanceof Error ? e.message : '无法刷新，请重试。'
+    } finally { if (!signal.aborted) refreshing.value = false }
+  }
+  onBeforeUnmount(cancelListing)
+  return { refreshing, error, refresh, cancelListing }
+}

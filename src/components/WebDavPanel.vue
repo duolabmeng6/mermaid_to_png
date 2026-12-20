@@ -3,8 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import {
   Cloud, CloudUpload, Download, Eye, FileJson, Files, FolderOpen, LoaderCircle, RefreshCw, Search, Trash2, Upload, X,
 } from '@lucide/vue'
-import { changeDav, createDav, DavDeleteConfirmation, isLibraryName, readDav, remoteName,
+import { changeDav, createDav, DavDeleteConfirmation, displayName, isLibraryName, readDav, remoteName,
   type DavEntry, type DavFile } from '../utils/webDav'
+import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
 import { serializeWorkDocument, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
@@ -28,10 +29,9 @@ const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
   return term ? entries.value.filter(e => displayName(e).toLowerCase().includes(term)) : entries.value
 })
-const refreshing = ref(false)
+const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
 const loadingName = ref('')
 const pending = ref(false)
-const error = ref('')
 const notice = ref('')
 const dialog = ref<HTMLDialogElement>()
 const selected = shallowRef<DavFile>()
@@ -52,11 +52,7 @@ const extension = computed(() => isLibrary.value ? LIBRARY_EXTENSION : DOCUMENT_
 const blocked = computed(() => pending.value || props.disabled)
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 let current: AbortController | undefined
-let listing: AbortController | undefined
 
-function displayName(file: DavEntry) {
-  return file.name.slice(0, -(isLibraryName(file.name) ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION).length)
-}
 function describeSize(size: number | null) {
   return size === null ? '' : size < 1024 ? size + ' B' : (size / 1024).toFixed(1) + ' KB'
 }
@@ -81,20 +77,6 @@ async function run<T>(task: (signal: AbortSignal) => Promise<T>, file = '') {
     loadingName.value = ''
     pending.value = false
   }
-}
-async function refresh(afterWrite = false) {
-  const session = connection.value
-  listing?.abort()
-  listing = new AbortController()
-  const { signal } = listing
-  if (!afterWrite) notice.value = ''
-  error.value = ''
-  refreshing.value = true
-  try { await directory.refresh(signal) }
-  catch (e) {
-    if (!signal.aborted && !directory.expire(session, e)) error.value = afterWrite ? '操作已完成，但列表刷新失败，请重新刷新。' :
-      e instanceof Error ? e.message : '无法刷新，请重试。'
-  } finally { if (!signal.aborted) refreshing.value = false }
 }
 function openRemote(item: DavEntry) {
   void run(async signal => {
@@ -178,8 +160,7 @@ function cleanupDialog() {
 }
 function cancel() {
   current?.abort()
-  listing?.abort()
-  refreshing.value = false
+  cancelListing()
 }
 watch(connection, () => {
   cancel()
@@ -216,7 +197,7 @@ onBeforeUnmount(() => {
           <Search :size="16" aria-hidden="true" />
           <input v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索远端文件" />
         </label>
-        <button type="button" class="quiet" aria-label="刷新" :disabled="blocked || refreshing || !online" @click="refresh()">
+        <button type="button" class="quiet" aria-label="刷新" :disabled="blocked || refreshing || !online" @click="notice = ''; refresh()">
           <RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? '刷新中' : '刷新' }}
         </button>
         <button type="button" :disabled="blocked || !online" @click="show('upload')"><Upload :size="15" />上传备份</button>

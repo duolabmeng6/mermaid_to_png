@@ -1,7 +1,7 @@
 <script lang="ts">
 type Tab = 'local' | 'dav' | 'ai'
-export type SettingsEntry = Tab | 'connect' | 'bind'
-export type SettingsDestination = 'local' | 'dav' | 'bind' | 'unlink' | 'compare' | 'export'
+export type SettingsEntry = Tab | 'connect' | 'bind' | 'picker'
+export type SettingsDestination = 'local' | 'dav' | 'bind' | 'unlink' | 'compare' | 'export' | 'picker'
 </script>
 
 <script setup lang="ts">
@@ -27,7 +27,7 @@ const tabs = {
   ai: { name: 'AI 助手', icon: Sparkles, caption: '配置兼容 OpenAI 的对话接口' },
 }
 const dialog = ref<HTMLDialogElement>()
-const tab = ref<Tab>(props.entry === 'connect' || props.entry === 'bind' ? 'dav' : props.entry)
+const tab = ref<Tab>(props.entry === 'local' || props.entry === 'ai' ? props.entry : 'dav')
 const { library, status, temporary, writing, importing } = props.documents
 const { connection, online } = props.sync
 const linked = computed(() => library.value.documents.filter(doc => doc.sync).length)
@@ -45,7 +45,7 @@ function close(action?: SettingsDestination) {
 }
 function connected() {
   if (props.entry === 'connect') close()
-  if (props.entry === 'bind') close('bind')
+  if (props.entry === 'bind' || props.entry === 'picker') close(props.entry)
 }
 function saved(value: AssistantSettings | null) {
   emit('saved', value)
@@ -55,7 +55,7 @@ watch(() => props.ai, () => { aiRevision.value++ })
 onMounted(() => {
   const modal = dialog.value!
   modal.showModal()
-  if (props.entry === 'connect' || props.entry === 'bind') {
+  if (props.entry === 'connect' || props.entry === 'bind' || props.entry === 'picker') {
     const input = modal.querySelector<HTMLInputElement>('.dav-settings input[type=url]')
     const field = input?.value ? modal.querySelector<HTMLInputElement>('#dav-password') : input
     field?.focus()

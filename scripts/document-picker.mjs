@@ -59,7 +59,7 @@ async function checkPicker(fallback) {
     return row.top >= list.top - 1 && row.bottom <= list.bottom + 1
   }))
   await search.press('ArrowDown')
-  await page.waitForFunction(() => document.querySelector('[role=listbox]').scrollTop === 0)
+  await page.waitForFunction(() => document.querySelector('.choices ul').scrollTop === 0)
   assert.ok(await panel.getByRole('listbox').evaluate(el => el.scrollWidth <= el.clientWidth))
   await search.fill('没有这个名称')
   await panel.getByText('没有找到匹配的文档').waitFor()

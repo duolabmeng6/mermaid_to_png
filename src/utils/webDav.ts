@@ -58,6 +58,10 @@ export function davConnection(input: DavConnection): DavConnection {
 
 export const isLibraryName = (name: string) => name.endsWith(LIBRARY_EXTENSION)
 
+export function displayName(file: DavEntry) {
+  return file.name.slice(0, -(isLibraryName(file.name) ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION).length)
+}
+
 function checkName(name: string) {
   if (!name || /[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]|%(?:2e|2f|5c|25)/i.test(name) ||
     !(name.endsWith(DOCUMENT_EXTENSION) || isLibraryName(name))) {

@@ -1,66 +1,72 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
-import {
-  Box, ChartGantt, Check, ChevronDown, Cloud, File, Files, FileText, MessagesSquare,
-  Network, Pencil, Search, SearchX, Workflow,
-} from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { ChevronDown, Cloud, HardDrive, LoaderCircle, Pencil, FileText, RefreshCw, Search, SearchX } from '@lucide/vue'
+import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { isComposingKey } from '../utils/editorInteraction'
-import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
-import { diagramHeader } from '../utils/mermaidSourceLines'
+import { displayName, isLibraryName, readDav, type DavEntry } from '../utils/webDav'
 import { MAX_TITLE_LENGTH, searchDocuments, type WorkDocument } from '../utils/workDocuments'
+import type { LibraryFile } from '../utils/libraryFile'
+import PickerRows from './PickerRows.vue'
 
-const props = defineProps<{ documents: WorkDocument[]; active?: WorkDocument; disabled: boolean; stateOf: DavSync['stateOf'] }>()
-const emit = defineEmits<{ select: [id: string]; rename: [event: Event]; remote: [] }>()
+const props = defineProps<{ documents: WorkDocument[]; active?: WorkDocument; disabled: boolean; sync: DavSync }>()
+const emit = defineEmits<{
+  select: [id: string]; rename: [event: Event]; remote: []; connect: []; archive: [file: LibraryFile, name: string]
+}>()
+const { directory, connection, online } = props.sync
+const { entries, expired, restoring } = directory
+const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
 const id = useId()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
+const localRows = ref<InstanceType<typeof PickerRows>>()
 const open = ref(false)
 const query = ref('')
 const cursor = ref(0)
-const modified = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-})
+const loading = ref('')
+const key = computed(() => query.value.trim().toLowerCase())
+const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt', true))
+const locals = computed(() => !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
+const remote = computed(() => !key.value ? entries.value : entries.value.filter(item => displayName(item).toLowerCase().includes(key.value)))
+const count = computed(() => locals.value.length + remote.value.length)
+const remoteIndex = computed(() => cursor.value - locals.value.length)
+const highlighted = computed(() => !count.value ? undefined :
+  remoteIndex.value < 0 ? id + '-local-' + cursor.value : id + '-dav-' + remoteIndex.value)
+let read: AbortController | undefined
 
-// Inspect only a short prefix when opening the picker, even for multi-MiB documents.
-function describe(code: string) {
-  if (!code) return { icon: File, type: '空白文档', tone: 'slate' }
-  const blocks = extractMermaidBlocks(code.slice(0, 2048))
-  if (blocks.length > 1) return { icon: Files, type: '多图文档', tone: 'blue' }
-  const header = diagramHeader(blocks[0]?.code ?? '')?.text ?? ''
-  if (/^(flowchart|graph)\b/.test(header)) return { icon: Workflow, type: '流程图', tone: 'indigo' }
-  if (/^mindmap\b/.test(header)) return { icon: Network, type: '脑图', tone: 'teal' }
-  if (/^sequenceDiagram\b/.test(header)) return { icon: MessagesSquare, type: '时序图', tone: 'blue' }
-  if (/^classDiagram\b/.test(header)) return { icon: Box, type: '类图', tone: 'amber' }
-  if (/^gantt\b/.test(header)) return { icon: ChartGantt, type: '甘特图', tone: 'teal' }
-  return { icon: FileText, type: '文档', tone: 'slate' }
+function cancelRead() {
+  read?.abort()
+  loading.value = ''
 }
-const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt', true).map(doc => ({
-  id: doc.id, title: doc.title, date: modified.format(new Date(doc.updatedAt)), ...describe(doc.code),
-  storage: doc.sync ? props.stateOf(doc).title : '仅本地',
-})))
-const matches = computed(() => {
-  const key = query.value.trim().toLowerCase()
-  return key ? recent.value.filter(doc => doc.title.toLowerCase().includes(key)) : recent.value
+watch(query, () => { cursor.value = 0; cancelRead(); error.value = '' }, { flush: 'sync' })
+watch(remote, (items, previous) => {
+  if (!open.value || remoteIndex.value < 0) return
+  const name = previous[remoteIndex.value]?.name
+  const index = items.findIndex(item => item.name === name)
+  cursor.value = index < 0 ? 0 : locals.value.length + index
 })
-const highlighted = computed(() => matches.value[cursor.value] && id + '-item-' + cursor.value)
-
-function reveal() {
-  nextTick(() => {
-    if (open.value && highlighted.value) document.getElementById(highlighted.value)?.scrollIntoView({ block: 'nearest' })
-  })
-}
-
-watch(query, () => { cursor.value = 0; reveal() }, { flush: 'sync' })
+watch(connection, () => { cancelListing(); cancelRead(); error.value = '' })
+watch(online, available => {
+  if (!available) { cancelRead(); cancelListing() }
+  else if (open.value) void refresh()
+})
+onBeforeUnmount(cancelRead)
 
 function setOpen(show: boolean) {
   open.value = show
-  if (!show) return
+  if (!show) {
+    cancelRead()
+    cancelListing()
+    void nextTick(props.sync.afterDialogClose)
+    return
+  }
   query.value = ''
-  cursor.value = Math.max(0, matches.value.findIndex(doc => doc.id === props.active?.id))
+  error.value = ''
+  cursor.value = Math.max(0, locals.value.findIndex(doc => doc.id === props.active?.id))
+  if (connection.value && online.value && !directory.isFresh()) void refresh()
   if (native && !CSS.supports('top: anchor(bottom)')) {
     const { bottom, left } = root.value!.getBoundingClientRect()
     Object.assign(panel.value!.style, { top: bottom + 8 + 'px', left: left + 'px' })
@@ -68,10 +74,17 @@ function setOpen(show: boolean) {
   if (!native) nextTick(focusSearch)
 }
 
+function showRemote() {
+  if (native) panel.value?.showPopover()
+  else setOpen(true)
+  if (remote.value.length) cursor.value = locals.value.length
+}
+defineExpose({ showRemote })
+
 function focusSearch() {
   if (!open.value) return
+  localRows.value?.reveal()
   search.value?.focus({ preventScroll: true })
-  reveal()
 }
 
 function close(restoreFocus = false) {
@@ -86,8 +99,36 @@ function toggle(event: MouseEvent) {
   else if (!native) setOpen(!open.value)
 }
 
-function choose(doc?: { id: string }) {
-  if (!doc || props.disabled) return
+async function chooseRemote(item: DavEntry) {
+  const session = connection.value
+  if (!session || loading.value === item.name || (!online.value && !props.sync.byName(item.name))) return
+  cancelRead()
+  read = new AbortController()
+  const { signal } = read
+  loading.value = item.name
+  error.value = ''
+  try {
+    if (isLibraryName(item.name)) {
+      const file = await readDav(session, item, signal)
+      if (file.kind === 'library' && !signal.aborted && connection.value === session) {
+        close(true)
+        emit('archive', file.file, item.name)
+      }
+    } else {
+      await props.sync.openRemote(item.name, signal)
+      if (!signal.aborted) close(true)
+    }
+  } catch (e) {
+    if (!signal.aborted && !directory.expire(session, e)) error.value = e instanceof Error ? e.message : '打开失败，请重试。'
+  } finally {
+    if (!signal.aborted) loading.value = ''
+  }
+}
+
+function choose(index: number) {
+  if (props.disabled || index < 0 || index >= count.value) return
+  const doc = locals.value[index]
+  if (!doc) return void chooseRemote(remote.value[index - locals.value.length])
   close(true)
   if (doc.id !== props.active?.id) emit('select', doc.id)
 }
@@ -95,17 +136,15 @@ function choose(doc?: { id: string }) {
 function navigate(event: KeyboardEvent) {
   if (event.target instanceof HTMLButtonElement && event.key !== 'Escape') return
   if (isComposingKey(event) || event.ctrlKey || event.metaKey || event.altKey) return
-  const count = matches.value.length
   switch (event.key) {
     case 'Escape': close(true); break
     case 'Tab':
       if (!event.shiftKey) return
       close(true)
       break
-    case 'Enter': choose(matches.value[cursor.value]); break
+    case 'Enter': choose(cursor.value); break
     case 'ArrowDown': case 'ArrowUp':
-      if (count) cursor.value = (cursor.value + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
-      reveal()
+      if (count.value) cursor.value = (cursor.value + (event.key === 'ArrowDown' ? 1 : -1) + count.value) % count.value
       break
     default: return
   }
@@ -151,27 +190,44 @@ function cancelRename(event: KeyboardEvent) {
         <label class="switch-search">
           <Search :size="17" aria-hidden="true" />
           <input ref="search" v-model="query" type="search" role="combobox" aria-label="搜索文档名称"
-            autocomplete="off" placeholder="搜索文档名称" aria-autocomplete="list" aria-expanded="true"
+            autocomplete="off" :placeholder="connection ? '搜索本地文档和远端文件' : '搜索文档名称'" aria-autocomplete="list" aria-expanded="true"
             :aria-controls="id + '-list'" :aria-activedescendant="highlighted" />
         </label>
-        <div class="switch-caption" @mousedown.prevent>
-          <span role="status">{{ query.trim() ? '搜索结果' : '本地文档' }} · {{ matches.length }} 份</span>
-          <button type="button" class="remote-link" @click="close(); emit('remote')"><Cloud :size="14" />远端 WebDAV</button>
+        <div :id="id + '-list'" role="listbox" aria-label="文档列表" class="choices"
+          :class="{ split: locals.length && remote.length }" @mousedown.prevent>
+          <div class="switch-caption">
+            <span><HardDrive :size="15" />本地文档 <b>{{ locals.length }}</b></span>
+          </div>
+          <PickerRows v-if="locals.length" ref="localRows" label="本地文档" :items="locals" :sync="sync" :cursor="cursor"
+            :prefix="id + '-local-'" @highlight="cursor = $event" @choose="choose" />
+          <div v-else class="no-match"><SearchX :size="17" />没有找到匹配的文档</div>
+          <div class="switch-caption dav">
+            <span :title="connection?.base"><Cloud :size="16" />远端 WebDAV <b v-if="connection">{{ remote.length }}</b></span>
+            <template v-if="connection">
+              <button type="button" class="remote-link" title="管理远端文件" @click="close(true); emit('remote')">管理</button>
+              <button v-if="loading" type="button" @click="cancelRead(); focusSearch()">取消读取</button>
+              <button v-else type="button" title="刷新远端列表" aria-label="刷新远端列表" :aria-disabled="!online || refreshing"
+                @click="online && !refreshing && refresh()">
+                <RefreshCw :size="14" :class="{ spinning: refreshing }" />
+              </button>
+            </template>
+            <span v-else-if="restoring" class="wait"><LoaderCircle :size="14" class="spinning" />连接中</span>
+            <button v-else type="button" class="connect" @click="close(true); emit('connect')">
+              {{ expired || directory.profile.value?.credential ? '重新连接' : '连接 WebDAV' }}
+            </button>
+          </div>
+          <div v-if="error" class="warning" role="alert">{{ error }}</div>
+          <div v-else-if="connection && !online" class="warning" role="status">已离线，可打开已关联的本地文档。</div>
+          <div v-else-if="!connection && !restoring && (expired || directory.warning.value)" class="warning" role="status">
+            {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
+          </div>
+          <PickerRows v-if="remote.length" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
+            :cursor="remoteIndex" :prefix="id + '-dav-'" @highlight="cursor = locals.length + $event"
+            @choose="choose(locals.length + $event)" />
+          <div v-else-if="connection && !error" class="no-match" role="status">
+            {{ refreshing ? '正在读取目录…' : key ? '没有匹配的远端文件' : '这里还没有工坊文档' }}
+          </div>
         </div>
-        <ul :id="id + '-list'" role="listbox" aria-label="本地文档" @mousedown.prevent>
-          <li v-for="(doc, index) in matches" :id="id + '-item-' + index" :key="doc.id"
-            role="option" :aria-label="doc.title" :aria-description="[doc.type, doc.storage, doc.date].filter(Boolean).join(' · ')"
-            :aria-selected="doc.id === active?.id" :class="{ highlighted: index === cursor }"
-            @pointermove="cursor = index" @click="choose(doc)">
-            <span class="kind" :class="doc.tone"><component :is="doc.icon" :size="17" aria-hidden="true" /></span>
-            <span class="summary">
-              <strong :title="doc.title">{{ doc.title }}</strong>
-              <small>{{ doc.type }} · {{ doc.storage }} · {{ doc.date }}</small>
-            </span>
-            <Check v-if="doc.id === active?.id" :size="17" :stroke-width="2.5" aria-hidden="true" />
-          </li>
-        </ul>
-        <div v-if="!matches.length" class="no-match" @mousedown.prevent><SearchX :size="21" />没有找到匹配的文档</div>
         <div class="key-hints" aria-hidden="true" @mousedown.prevent>
           <span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>Enter</kbd>打开</span><span><kbd>Esc</kbd>关闭</span>
         </div>
@@ -182,7 +238,7 @@ function cancelRename(event: KeyboardEvent) {
 
 <style scoped>
 .document-picker, .document-title, .document-switch, .switch-search, .switch-caption,
-[role=option], .key-hints, .key-hints span { display: flex; align-items: center; }
+.switch-caption span, .switch-caption button, .no-match, .key-hints, .key-hints span { display: flex; align-items: center; }
 .document-picker {
   position: relative;
   anchor-name: --document-picker;
@@ -211,7 +267,7 @@ input:focus { outline: none; }
 .document-switch[aria-expanded=true] svg { rotate: 180deg; }
 .switch-panel {
   position: absolute; inset: calc(100% + 9px) auto auto -1px;
-  width: max(100%, 340px); margin: 0; padding: 10px 8px 0;
+  width: max(100%, 388px); margin: 0; padding: 10px 8px 0;
   border: 1px solid var(--border-strong); border-radius: 14px;
   box-shadow: 0 14px 38px #1a25451c, 0 2px 7px #1a25450d;
   background: var(--surface); color: var(--text-secondary); overflow: hidden;
@@ -220,8 +276,8 @@ input:focus { outline: none; }
   position: fixed; inset: auto;
   position-anchor: --document-picker;
   top: calc(anchor(bottom) + 8px); left: anchor(left);
-  width: 340px;
-  width: max(anchor-size(width), 340px);
+  width: 388px;
+  width: max(anchor-size(width), 388px);
 }
 .switch-search {
   gap: 9px; margin-inline: 2px; padding: 0 10px; height: 36px;
@@ -230,28 +286,29 @@ input:focus { outline: none; }
 }
 .switch-search:focus-within { color: var(--primary-strong); border-color: #b3b6fa; background: white; }
 .switch-search input { flex: 1; }
-.switch-caption, .key-hints, small { font-size: 11.5px; color: var(--text-faint); }
-.switch-caption { justify-content: space-between; padding: 12px 10px 6px; font-weight: 500; }
-ul { margin: 0; padding: 0; list-style: none; max-height: min(320px, 100dvh - 220px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-[role=option] { gap: 11px; padding: 8px 11px 8px 9px; border-radius: 9px; cursor: pointer; }
-[role=option].highlighted { background: var(--surface-hover); }
-[role=option][aria-selected=true] { color: var(--primary-strong); }
-[role=option][aria-selected=true].highlighted { background: #eff0ff; }
-.kind { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; }
-.indigo { color: #5551ce; background: #e7e8ff; }
-.teal { color: #097968; background: #ddf6ee; }
-.blue { color: #126eb2; background: #e3f1ff; }
-.amber { color: #a85811; background: #fff0d7; }
-.slate { color: #62728c; background: #ecf0f6; }
-.summary { flex: 1; min-width: 0; display: grid; gap: 2px; }
-strong { overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 600; }
-.no-match { display: grid; justify-items: center; gap: 8px; padding: 26px 0; font-size: 13px; color: var(--text-muted); }
+.switch-caption, .key-hints { font-size: 11.5px; color: var(--text-muted); }
+.switch-caption { gap: 2px; padding: 4px 6px 4px 10px; min-height: 38px; font-weight: 600; }
+.switch-caption span { gap: 7px; margin-right: auto; }
+.switch-caption svg { flex: none; }
+.switch-caption b { font-size: 11px; color: var(--text-muted); font-weight: 550; }
+.switch-caption.dav { margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--border); }
+.switch-caption .wait { gap: 5px; margin: 0 4px 0 0; font-weight: 450; }
+.switch-caption button {
+  padding: 4px 7px; border: none; border-radius: 6px; min-height: 26px;
+  font: 550 12px var(--font-sans); color: var(--primary-strong); background: none; cursor: pointer;
+}
+.switch-caption button:hover { background: var(--surface-hover); }
+.switch-caption .connect { background: #f1f1ff; padding-inline: 10px; }
+.switch-caption [aria-disabled=true] { opacity: .6; cursor: default; }
+.choices ul { max-height: min(324px, 100dvh - 310px); }
+.choices.split ul { max-height: min(216px, (100dvh - 310px) / 2); }
+.no-match { justify-content: center; gap: 8px; padding: 17px 0; font-size: 12px; color: var(--text-muted); }
+.warning { border-radius: 7px; background: #fff5e6; color: #924b03; padding: 7px 10px; margin: 3px; font-size: 12px; line-height: 1.55; }
 .key-hints { gap: 16px; margin: 8px -8px 0; padding: 9px 15px; background: var(--surface-soft); border-top: 1px solid var(--border); }
 .key-hints span { gap: 4px; }
 kbd { border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 4px; background: white; font: 11px var(--font-sans); }
-.remote-link {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: none; border-radius: 6px;
-  font: 550 12px var(--font-sans); color: var(--primary-strong); background: none; cursor: pointer;
+@media (prefers-reduced-motion: no-preference) {
+  .spinning { animation: spin 1.2s linear infinite; }
 }
-.remote-link:hover { background: var(--surface-hover); }
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>
