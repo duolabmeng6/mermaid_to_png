@@ -51,15 +51,15 @@ async function checkPicker(fallback) {
   await page.reload()
   await loaded()
   await open()
-  assert.equal(await panel.getByRole('option').count(), 80)
+  assert.equal(await selected.getAttribute('aria-setsize'), '80')
   assert.equal(await selected.getAttribute('aria-label'), '项目 79')
   assert.ok(await selected.evaluate(el => {
     const row = el.getBoundingClientRect()
-    const list = el.parentElement.getBoundingClientRect()
+    const list = el.closest('[role=group]').getBoundingClientRect()
     return row.top >= list.top - 1 && row.bottom <= list.bottom + 1
   }))
   await search.press('ArrowDown')
-  await page.waitForFunction(() => document.querySelector('.choices ul').scrollTop === 0)
+  await page.waitForFunction(() => document.querySelector('.choices .rows').scrollTop === 0)
   assert.ok(await panel.getByRole('listbox').evaluate(el => el.scrollWidth <= el.clientWidth))
   await search.fill('没有这个名称')
   await panel.getByText('没有找到匹配的文档').waitFor()

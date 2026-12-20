@@ -28,9 +28,12 @@ const query = ref('')
 const cursor = ref(0)
 const loading = ref('')
 const key = computed(() => query.value.trim().toLowerCase())
-const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt', true))
+const recent = computed(() => open.value ? searchDocuments(props.documents, '', 'updatedAt', true) : [])
 const locals = computed(() => !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
-const remote = computed(() => !key.value ? entries.value : entries.value.filter(item => displayName(item).toLowerCase().includes(key.value)))
+const remote = computed(() => {
+  if (!open.value) return []
+  return !key.value ? entries.value : entries.value.filter(item => displayName(item).toLowerCase().includes(key.value))
+})
 const count = computed(() => locals.value.length + remote.value.length)
 const remoteIndex = computed(() => cursor.value - locals.value.length)
 const highlighted = computed(() => !count.value ? undefined :
@@ -42,11 +45,16 @@ function cancelRead() {
   loading.value = ''
 }
 watch(query, () => { cursor.value = 0; cancelRead(); error.value = '' }, { flush: 'sync' })
-watch(remote, (items, previous) => {
-  if (!open.value || remoteIndex.value < 0) return
-  const name = previous[remoteIndex.value]?.name
-  const index = items.findIndex(item => item.name === name)
-  cursor.value = index < 0 ? 0 : locals.value.length + index
+watch([locals, remote, key], ([docs, files, term], [oldDocs, oldFiles, oldTerm]) => {
+  if (!open.value || term !== oldTerm) return
+  if (!oldDocs.length && !oldFiles.length) return
+  const selected = oldDocs[cursor.value]
+  if (selected) cursor.value = Math.max(0, docs.findIndex(doc => doc.id === selected.id))
+  else {
+    const name = oldFiles[cursor.value - oldDocs.length]?.name
+    const index = files.findIndex(item => item.name === name)
+    cursor.value = index < 0 ? 0 : docs.length + index
+  }
 })
 watch(connection, () => { cancelListing(); cancelRead(); error.value = '' })
 watch(online, available => {
@@ -300,8 +308,8 @@ input:focus { outline: none; }
 .switch-caption button:hover { background: var(--surface-hover); }
 .switch-caption .connect { background: #f1f1ff; padding-inline: 10px; }
 .switch-caption [aria-disabled=true] { opacity: .6; cursor: default; }
-.choices ul { max-height: min(324px, 100dvh - 310px); }
-.choices.split ul { max-height: min(216px, (100dvh - 310px) / 2); }
+.choices .rows { max-height: min(324px, 100dvh - 310px); }
+.choices.split .rows { max-height: min(216px, (100dvh - 310px) / 2); }
 .no-match { justify-content: center; gap: 8px; padding: 17px 0; font-size: 12px; color: var(--text-muted); }
 .warning { border-radius: 7px; background: #fff5e6; color: #924b03; padding: 7px 10px; margin: 3px; font-size: 12px; line-height: 1.55; }
 .key-hints { gap: 16px; margin: 8px -8px 0; padding: 9px 15px; background: var(--surface-soft); border-top: 1px solid var(--border); }

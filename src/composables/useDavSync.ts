@@ -312,7 +312,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
 
   // Track edits across quick document switches without serializing the whole
   // library on every keystroke. Timers never carry credentials or document text.
-  watch(() => library.value.documents.map(doc => [doc.id, doc.sync, doc.updatedAt, doc.sync?.dirty] as const), rows => {
+  watch(() => library.value.documents.map(doc => [doc.id, doc.sync, doc.sync?.auto ? doc.updatedAt : '', doc.sync?.dirty] as const), rows => {
     const ids = new Set(rows.map(row => row[0]))
     for (const id of [...jobs.keys(), ...errors.keys(), ...conflicts.keys(), ...timers.keys(), ...tags.keys()]) {
       if (!ids.has(id)) forget(id)

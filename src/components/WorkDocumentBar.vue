@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
 import {
   ArrowUp, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
+import { useListWindow } from '../composables/useListWindow'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'
 import type { SettingsDestination, SettingsEntry } from './SystemSettings.vue'
@@ -69,6 +70,8 @@ const results = computed(() => {
   const list = searchDocuments(items.value, query.value, sort.value, descending.value)
   return filter.value === 'all' ? list : list.filter(doc => !!doc.sync === (filter.value === 'linked'))
 })
+const { list, rows, start, padding, reset } = useListWindow(() => results.value, 70)
+watch([query, sort, descending, scope, filter], reset)
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
@@ -335,8 +338,8 @@ async function submitAction() {
                   @click="filter = key">{{ label }}</button>
               </div>
             </div>
-            <div class="document-list">
-              <table v-if="results.length">
+            <div ref="list" class="document-list">
+              <table v-if="results.length" :style="padding" :aria-rowcount="results.length + 1">
                 <caption class="visually-hidden">{{ scopeTitle[scope] }}</caption>
                 <thead>
                   <tr>
@@ -352,7 +355,7 @@ async function submitAction() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="doc in results" :key="doc.id" :aria-current="doc.id === library.activeId ? 'true' : undefined">
+                  <tr v-for="(doc, index) in rows" :key="doc.id" :aria-rowindex="start + index + 2" :aria-current="doc.id === library.activeId ? 'true' : undefined">
                     <td>
                       <div class="doc-info">
                         <span class="document-icon"><FileText :size="17" aria-hidden="true" /></span>
@@ -552,10 +555,10 @@ button.destructive:hover:not(:disabled) { color: white; background: #981431; }
 .search { position: relative; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }
 .search input { width: 275px; height: 36px; padding-left: 34px; font-size: 13px; }
-.document-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
-table { table-layout: fixed; width: 100%; border-spacing: 0; text-align: left; }
+.document-list { overflow-anchor: none; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
+table { height: calc(36px + var(--list-height)); table-layout: fixed; width: 100%; border-spacing: 0; text-align: left; }
 thead { position: sticky; top: 0; background: var(--surface-soft); }
-th { color: var(--text-faint); font-size: 12px; font-weight: 600; }
+th { height: 36px; color: var(--text-faint); font-size: 12px; font-weight: 600; }
 th.location-col { width: 153px; }
 th.updatedAt { width: 176px; }
 th:last-child { width: 126px; padding-right: 24px; text-align: right; }
@@ -565,7 +568,9 @@ th svg { opacity: .35; }
 th[aria-sort] svg { color: var(--primary-strong); opacity: 1; }
 th[aria-sort=descending] svg { rotate: 180deg; }
 th:first-child, td:first-child { padding-left: 22px; }
-td { padding-block: 13px; padding-right: 14px; }
+tbody::before, tbody::after { display: table-row; content: ''; height: var(--before); }
+tbody::after { height: var(--after); }
+td { height: var(--row-height); padding-block: 0; padding-right: 14px; }
 tr + tr td { border-top: 1px solid var(--border); }
 tbody tr:hover { background: #fafaff; }
 .doc-info { gap: 12px; }

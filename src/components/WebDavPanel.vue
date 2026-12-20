@@ -5,6 +5,7 @@ import {
 } from '@lucide/vue'
 import { changeDav, createDav, DavDeleteConfirmation, displayName, isLibraryName, readDav, remoteName,
   type DavEntry, type DavFile } from '../utils/webDav'
+import { useListWindow } from '../composables/useListWindow'
 import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
@@ -29,6 +30,8 @@ const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
   return term ? entries.value.filter(e => displayName(e).toLowerCase().includes(term)) : entries.value
 })
+const { list, rows, padding, reset } = useListWindow(() => filtered.value, 70)
+watch(query, reset)
 const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
 const loadingName = ref('')
 const pending = ref(false)
@@ -205,7 +208,7 @@ onBeforeUnmount(() => {
           <CloudUpload :size="15" />关联当前文档
         </button>
       </div>
-      <div class="remote-list">
+      <div ref="list" class="remote-list" :style="padding">
         <div v-if="!filtered.length" class="empty">
           <FolderOpen :size="28" />
           <strong>{{ refreshing ? '正在读取目录…' : query.trim() ? '没有匹配的远端文件' : '这里还没有工坊文档' }}</strong>
@@ -217,39 +220,41 @@ onBeforeUnmount(() => {
             <span class="remote-name">远端文件名</span><span class="location">本机关联</span>
             <span class="modified">远端修改时间</span><span class="actions">操作</span>
           </div>
-          <div v-for="item in filtered" :key="item.name" class="remote-row">
-            <div class="remote-name">
-              <span class="kind"><component :is="isLibraryName(item.name) ? Files : FileJson" :size="17" /></span>
-              <div>
-                <button type="button" class="quiet" :title="item.name" :disabled="blocked || !online"
-                  @click="inspect(item, 'view')">{{ displayName(item) }}</button>
-                <small>{{ isLibraryName(item.name) ? '文档库备份' : '工坊文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
+          <div class="file-list">
+            <div v-for="item in rows" :key="item.name" class="remote-row">
+              <div class="remote-name">
+                <span class="kind"><component :is="isLibraryName(item.name) ? Files : FileJson" :size="17" /></span>
+                <div>
+                  <button type="button" class="quiet" :title="item.name" :disabled="blocked || !online"
+                    @click="inspect(item, 'view')">{{ displayName(item) }}</button>
+                  <small>{{ isLibraryName(item.name) ? '文档库备份' : '工坊文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
+                </div>
               </div>
-            </div>
-            <div class="location">
-              <span v-if="byName(item.name)" class="tag linked" :title="byName(item.name)?.title">已关联本机</span>
-              <span v-else class="tag">{{ isLibraryName(item.name) ? '备份' : '仅远端' }}</span>
-            </div>
-            <time class="modified">{{ item.modified === null ? '—' : time.format(new Date(item.modified)) }}</time>
-            <div class="actions">
-              <button v-if="loadingName === item.name" type="button" class="quiet" @click="current?.abort()">
-                <LoaderCircle class="spinning" :size="14" />取消读取
-              </button>
-              <template v-else>
-                <button v-if="!isLibraryName(item.name) && canLink" type="button" class="quiet accent"
-                  :disabled="blocked || (!online && !byName(item.name))" @click="openRemote(item)">
-                  {{ byName(item.name) ? '继续编辑' : '打开编辑' }}
+              <div class="location">
+                <span v-if="byName(item.name)" class="tag linked" :title="byName(item.name)?.title">已关联本机</span>
+                <span v-else class="tag">{{ isLibraryName(item.name) ? '备份' : '仅远端' }}</span>
+              </div>
+              <time class="modified">{{ item.modified === null ? '—' : time.format(new Date(item.modified)) }}</time>
+              <div class="actions">
+                <button v-if="loadingName === item.name" type="button" class="quiet" @click="current?.abort()">
+                  <LoaderCircle class="spinning" :size="14" />取消读取
                 </button>
-                <button v-else type="button" class="quiet accent" :disabled="blocked || !online" @click="inspect(item, 'view')">查看</button>
-                <FileActions v-if="!byName(item.name)" :name="item.name" :disabled="blocked || !online">
-                  <button v-if="!isLibraryName(item.name) && canLink" type="button" @click="inspect(item, 'view')"><Eye :size="14" />查看</button>
-                  <button type="button" @click="inspect(item, 'update')"><CloudUpload :size="14" />更新远端文件</button>
-                  <hr />
-                  <button type="button" class="danger" @click="inspect(item, 'remove')"><Trash2 :size="14" />删除远端文件</button>
-                </FileActions>
-                <button v-else type="button" class="quiet inspect" aria-label="查看" title="查看远端文件"
-                  :disabled="blocked || !online" @click="inspect(item, 'view')"><Eye :size="16" /></button>
-              </template>
+                <template v-else>
+                  <button v-if="!isLibraryName(item.name) && canLink" type="button" class="quiet accent"
+                    :disabled="blocked || (!online && !byName(item.name))" @click="openRemote(item)">
+                    {{ byName(item.name) ? '继续编辑' : '打开编辑' }}
+                  </button>
+                  <button v-else type="button" class="quiet accent" :disabled="blocked || !online" @click="inspect(item, 'view')">查看</button>
+                  <FileActions v-if="!byName(item.name)" :name="item.name" :disabled="blocked || !online">
+                    <button v-if="!isLibraryName(item.name) && canLink" type="button" @click="inspect(item, 'view')"><Eye :size="14" />查看</button>
+                    <button type="button" @click="inspect(item, 'update')"><CloudUpload :size="14" />更新远端文件</button>
+                    <hr />
+                    <button type="button" class="danger" @click="inspect(item, 'remove')"><Trash2 :size="14" />删除远端文件</button>
+                  </FileActions>
+                  <button v-else type="button" class="quiet inspect" aria-label="查看" title="查看远端文件"
+                    :disabled="blocked || !online" @click="inspect(item, 'view')"><Eye :size="16" /></button>
+                </template>
+              </div>
             </div>
           </div>
         </template>
@@ -368,8 +373,10 @@ button:disabled { opacity: .55; cursor: default; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }
 .search input { width: 275px; height: 36px; padding-left: 34px; }
 .notice { color: #087758; }
-.remote-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
-.heading, .remote-row { padding: 13px 22px; gap: 0; }
+.remote-list { overflow-anchor: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
+.heading, .remote-row { padding-inline: 22px; gap: 0; }
+.file-list { height: var(--list-height); padding-top: var(--before); }
+.remote-row { height: var(--row-height); }
 .remote-row + .remote-row { border-top: 1px solid var(--border); }
 .remote-row:hover { background: #fafaff; }
 .heading { padding-block: 0; height: 36px; color: var(--text-muted); font-size: 12px; font-weight: 600; background: var(--surface-soft); position: sticky; top: 0; z-index: 1; }

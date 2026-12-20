@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import {
   Box, ChartGantt, Check, Cloud, File, Files, FileText, LoaderCircle, MessagesSquare, Network, Workflow,
 } from '@lucide/vue'
+import { useListWindow } from '../composables/useListWindow'
 import type { DavSync } from '../composables/useDavSync'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { diagramHeader } from '../utils/mermaidSourceLines'
@@ -18,11 +19,7 @@ const props = defineProps<{
   pending?: string
 }>()
 const emit = defineEmits<{ highlight: [index: number]; choose: [index: number] }>()
-const list = ref<HTMLElement>()
-const offset = ref(0)
-const height = 54
-const windowStart = computed(() => props.items.length > 100 ? Math.max(0, offset.value - 6) : 0)
-const windowEnd = computed(() => props.items.length > 100 ? Math.min(props.items.length, offset.value + 14) : props.items.length)
+const { list, start, rows, padding, reset, reveal } = useListWindow(() => props.items, 54)
 const modified = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 })
@@ -66,53 +63,41 @@ function remoteInfo(item: DavEntry) {
   }
 }
 
-const visible = computed(() => props.items.slice(windowStart.value, windowEnd.value).map((item, i) => ({
-  index: windowStart.value + i, ...('name' in item ? remoteInfo(item) : localInfo(item)),
+const visible = computed(() => rows.value.map((item, i) => ({
+  index: start.value + i, ...('name' in item ? remoteInfo(item) : localInfo(item)),
 })))
 
-function reveal() {
-  const el = list.value
-  if (!el || props.cursor < 0 || props.cursor >= props.items.length) return
-  const top = props.cursor * height
-  if (top < el.scrollTop) el.scrollTop = top
-  else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight
-  offset.value = Math.floor(el.scrollTop / height)
-}
-watch(() => props.items, () => {
-  if (list.value) list.value.scrollTop = 0
-  offset.value = 0
-})
-watch([() => props.items, () => props.cursor], reveal, { flush: 'post' })
-const observer = new ResizeObserver(reveal)
-onMounted(() => { observer.observe(list.value!); reveal() })
-onBeforeUnmount(() => observer.disconnect())
-defineExpose({ reveal })
+const showCurrent = () => reveal(props.cursor)
+watch(() => props.items, reset)
+watch([() => props.items, () => props.cursor], showCurrent, { flush: 'post' })
+onMounted(showCurrent)
+defineExpose({ reveal: showCurrent })
 </script>
 
 <template>
-  <ul ref="list" role="group" :aria-label="label" :style="{ '--row-height': height + 'px' }"
-    @scroll="offset = Math.floor(list!.scrollTop / height)" @mousedown.prevent>
-    <li v-if="windowStart" role="presentation" :style="{ height: windowStart * height + 'px' }"></li>
-    <li v-for="row in visible" :id="prefix + row.index" :key="row.key" role="option"
-      :aria-label="row.title" :aria-description="[row.detail, row.action].filter(Boolean).join(' · ')"
-      :aria-posinset="row.index + 1" :aria-setsize="items.length" :aria-selected="row.active"
-      :aria-disabled="row.disabled" :class="{ highlighted: cursor === row.index }"
-      @pointermove="emit('highlight', row.index)" @click="!row.disabled && emit('choose', row.index)">
-      <span class="kind" :class="row.tone"><component :is="row.icon" :size="17" aria-hidden="true" /></span>
-      <span class="summary">
-        <strong :title="row.title">{{ row.title }}</strong>
-        <small>{{ row.detail }}</small>
-      </span>
-      <LoaderCircle v-if="row.pending" class="spinning" :size="16" />
-      <Check v-else-if="row.active" :size="17" :stroke-width="2.5" aria-hidden="true" />
-      <span v-else-if="row.action" class="action">{{ row.action }}</span>
-    </li>
-    <li v-if="windowEnd < items.length" role="presentation" :style="{ height: (items.length - windowEnd) * height + 'px' }"></li>
-  </ul>
+  <div ref="list" class="rows" role="group" :aria-label="label" @mousedown.prevent>
+    <ul role="presentation" :style="padding">
+      <li v-for="row in visible" :id="prefix + row.index" :key="row.key" role="option"
+        :aria-label="row.title" :aria-description="[row.detail, row.action].filter(Boolean).join(' · ')"
+        :aria-posinset="row.index + 1" :aria-setsize="items.length" :aria-selected="row.active"
+        :aria-disabled="row.disabled" :class="{ highlighted: cursor === row.index }"
+        @pointermove="emit('highlight', row.index)" @click="!row.disabled && emit('choose', row.index)">
+        <span class="kind" :class="row.tone"><component :is="row.icon" :size="17" aria-hidden="true" /></span>
+        <span class="summary">
+          <strong :title="row.title">{{ row.title }}</strong>
+          <small>{{ row.detail }}</small>
+        </span>
+        <LoaderCircle v-if="row.pending" class="spinning" :size="16" />
+        <Check v-else-if="row.active" :size="17" :stroke-width="2.5" aria-hidden="true" />
+        <span v-else-if="row.action" class="action">{{ row.action }}</span>
+      </li>
+    </ul>
+  </div>
 </template>
 
 <style scoped>
-ul { margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.rows { overflow-anchor: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+ul { height: var(--list-height); margin: 0; padding: var(--before) 0 0; list-style: none; overflow: clip; }
 [role=option] { display: flex; align-items: center; gap: 11px; height: var(--row-height); padding: 0 11px 0 9px; border-radius: 9px; cursor: pointer; }
 [role=option].highlighted { background: var(--surface-hover); }
 [role=option][aria-selected=true] { color: var(--primary-strong); }
