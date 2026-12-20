@@ -2,7 +2,7 @@ import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
 import { copyTitle, isSourceFile, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
 import { createDocumentLock } from '../utils/documentLock'
-import { sameLink, type DavLink } from '../utils/davSyncState'
+import { sameLink, type DavLink, type UploadReceipt } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
   withRevision, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
@@ -18,13 +18,14 @@ type TabConflict = { source: string; other?: WorkDocument }
 type SyncEdit =
   | { kind: 'ack'; link: DavLink; sent: string; pendingUpload?: string }
   | { kind: 'cancelUpload'; account: string }
+  | { kind: 'created'; account: string; pendingUpload?: string; receipt: UploadReceipt }
   | { kind: 'pull'; link: DavLink; expected: string; incoming: WorkDocument; keepBoth: boolean }
   | { kind: 'auto'; enabled: boolean }
   | { kind: 'confirmEmpty' }
   | { kind: 'unlink' }
 
 function unlinked(doc: WorkDocument) {
-  const { sync: _, restoreHint: _hint, pendingUpload: _upload, ...local } = toRaw(doc)
+  const { sync: _, restoreHint: _hint, pendingUpload: _upload, uploadReceipt: _receipt, ...local } = toRaw(doc)
   return local
 }
 
@@ -207,6 +208,10 @@ export function useWorkDocuments(
     let copy: WorkDocument | undefined
     if (update.kind === 'cancelUpload') {
       if (!doc.pendingUpload || doc.pendingUpload !== update.account) return false
+    } else if (update.kind === 'created') {
+      if (doc.sync || doc.pendingUpload !== update.pendingUpload || doc.pendingUpload && doc.pendingUpload !== update.account) return false
+      next.pendingUpload = update.account
+      next.uploadReceipt = update.receipt
     } else if (update.kind === 'confirmEmpty') {
       if (!doc.sync?.holdEmpty || doc.code.trim() || active.value !== doc) return false
       next.sync = { ...doc.sync }
@@ -216,6 +221,7 @@ export function useWorkDocuments(
       next.sync = { ...doc.sync, auto: update.enabled }
     } else if (update.kind === 'ack') {
       if (doc.pendingUpload !== update.pendingUpload || doc.pendingUpload && doc.pendingUpload !== update.link.account) return false
+      if (doc.uploadReceipt && (doc.uploadReceipt.name !== update.link.name || doc.uploadReceipt.digest !== update.link.digest)) return false
       if (all.some(item => item.id !== id && item.sync?.account === update.link.account &&
         item.sync.name === update.link.name)) return false
       next.sync = { ...update.link, dirty: serializeWorkDocument(doc) !== update.sent }
@@ -240,6 +246,15 @@ export function useWorkDocuments(
     if (current && !copy && update.kind === 'pull') activate(next, true)
     return true
   }
+  // Recording a remote acknowledgement only changes local metadata. It must
+  // still take the write lock, but it must not disable an unrelated button
+  // between pointerdown and click or be discarded while a ZIP is exporting.
+  const editSync = edit(applySync)
+  function recordSync(...args: Parameters<typeof applySync>) {
+    const { kind } = args[2]
+    return kind === 'created' || kind === 'ack' ? write(() => applySync(...args)) : editSync(...args)
+  }
+
   // A recovery copy is local metadata; it does not set sync.dirty.
   function rememberRecovery(id: string, expected: string, item: DiagramRecovery) {
     capture()
@@ -611,7 +626,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
+    exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),

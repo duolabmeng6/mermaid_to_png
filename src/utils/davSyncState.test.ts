@@ -121,6 +121,25 @@ describe('WebDAV 三方同步决策', () => {
     expect(JSON.stringify(parseLibraryFile(JSON.stringify(hostile)))).not.toContain(link.account)
   })
 
+  it('上传回执仅保存在本机，损坏的回执不能重新触发首次上传', () => {
+    const receipt = { name: link.name, digest: link.digest }
+    const doc = { ...createWorkDocument({ code: 'test', settings: readSettings() }), pendingUpload: link.account,
+      uploadReceipt: { ...receipt, ignored: true } }
+    const library = { version: 1 as const, activeId: doc.id, documents: [doc,
+      { ...doc, id: 'bad-name', uploadReceipt: { ...receipt, name: '../file.mermaid-studio.json' } },
+      { ...doc, id: 'bad-digest', uploadReceipt: { ...receipt, digest: 'oops' } },
+      { ...doc, id: 'orphan', pendingUpload: undefined },
+      { ...doc, id: 'linked', sync: link },
+    ], trash: [{ ...doc, id: 'deleted' }] }
+    const restored = parseLibrary(JSON.stringify(library))
+    expect(restored.documents.map(item => item.uploadReceipt)).toEqual([receipt, undefined, undefined, undefined, undefined])
+    expect(restored.documents.map(item => item.pendingUpload)).toEqual([link.account, undefined, undefined, undefined, undefined])
+    expect(restored.trash?.[0].uploadReceipt).toBeUndefined()
+    expect(serializeWorkDocument(doc)).not.toContain('uploadReceipt')
+    expect(serializeLibraryFile(library, true)).not.toContain('uploadReceipt')
+    expect(JSON.stringify(parseLibraryFile(JSON.stringify({ ...JSON.parse(serializeLibraryFile(library)), ...library })))).not.toContain('uploadReceipt')
+  })
+
   it('无法验证的本机元数据降级为普通本地文档', () => {
     for (const patch of [{ account: 'bad' }, { digest: null }, { name: '../x.mermaid-studio.json' },
       { name: '%2fx.mermaid-studio.json' }, { name: 'x.mermaid-library.json' }, { auto: 'true' },

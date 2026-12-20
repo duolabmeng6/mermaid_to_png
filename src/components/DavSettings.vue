@@ -190,6 +190,9 @@ function disconnect() {
                 '本机的这份文档已切换为手动同步。按 ' + shortcut + ' 上传修改。' }}
             </AutoUploadSwitch>
           </template>
+          <p v-else-if="doc?.uploadReceipt" class="warning">
+            {{ sync.error.value || '已上传「' + doc.uploadReceipt.name + '」。连接原目录后会核对文件，确认一致才会继续同步。' }}
+          </p>
           <p v-else-if="doc?.pendingUpload" class="warning">
             {{ !connected ? '当前目录或账号与创建时不同。请连接原目录，或取消待上传后再选择其他目录。'
               : sync.error.value || '这份文档已保存在本地，连接恢复后将自动上传最新内容。' }}
@@ -225,7 +228,7 @@ function disconnect() {
       <button type="button" :class="{ primary: link && !conflict }" @click="emit('navigate', 'dav')">
         <FolderOpen :size="15" />打开远端文档<ChevronRight :size="14" />
       </button>
-      <button v-if="doc?.pendingUpload" type="button" :disabled="blocked" @click="sync.cancelUpload(doc.id)">取消待上传</button>
+      <button v-if="doc?.pendingUpload" type="button" :disabled="blocked" @click="sync.cancelUpload(doc.id)">{{ doc.uploadReceipt ? '取消核对，保留两端文件' : '取消待上传' }}</button>
       <button v-else-if="!link && canLink" type="button" class="primary" :disabled="blocked || !canRequest" @click="emit('navigate', 'bind')">
         <CloudUpload :size="15" />关联当前文档
       </button>

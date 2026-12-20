@@ -1,7 +1,7 @@
 import { unzlibSync, zlibSync } from 'fflate'
 import { fromBase64, toBase64 } from './base64'
 import { readRecovery, type DiagramRecovery } from './diagramIssue'
-import { storedLink, type DavLink } from './davSyncState'
+import { storedLink, storedReceipt, type DavLink, type UploadReceipt } from './davSyncState'
 import { isMermaidTheme } from '../data/themePresets'
 import { readDiagramAppearance, type NodeSizing } from './diagramAppearance'
 import type { DiagramLayout } from './applyDiagramLayout'
@@ -21,6 +21,8 @@ export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
   /** Local-only fingerprint for a requested first upload. No address or credentials. */
   pendingUpload?: string
+  /** The server accepted creation. Verify this exact file before linking it. */
+  uploadReceipt?: UploadReceipt
   id: string; title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
 }
 
@@ -135,7 +137,10 @@ export function parseLibrary(source: string): DocumentLibrary {
     if (!link) {
       const account = value.documents[index].pendingUpload
       if (!doc.restoreHint && !value.documents[index].sync && typeof account === 'string' && /^[0-9a-f]{64}$/.test(account)) {
+        const receipt = storedReceipt(value.documents[index].uploadReceipt)
+        if (value.documents[index].uploadReceipt !== undefined && !receipt) return
         doc.pendingUpload = account
+        if (receipt) doc.uploadReceipt = receipt
       }
       return
     }

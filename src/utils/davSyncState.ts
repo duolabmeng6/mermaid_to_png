@@ -1,8 +1,8 @@
 /** Local-only link. Portable files never carry an account, an upload policy or a sync target. */
-export interface DavLink {
+export interface UploadReceipt { name: string; digest: string }
+
+export interface DavLink extends UploadReceipt {
   account: string
-  name: string
-  digest: string
   syncedAt: string
   auto: boolean
   dirty: boolean
@@ -15,12 +15,22 @@ export async function fingerprint(text: string) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+const hash = (text: unknown) => typeof text === 'string' && /^[0-9a-f]{64}$/.test(text)
+
+// Keep only the remote filename and the fingerprint of the acknowledged PUT.
+// A malformed local receipt is never grounds to read an arbitrary remote path.
+export function storedReceipt(value?: UploadReceipt): UploadReceipt | undefined {
+  if (!value) return
+  const { name, digest } = value
+  if (!hash(digest) || typeof name !== 'string' || !name.endsWith('.mermaid-studio.json') ||
+    /[\\/\u0000-\u001f\u007f]|%(?:2e|2f|5c|25)/i.test(name)) return
+  return { name, digest }
+}
+
 export function storedLink(value?: DavLink): DavLink | undefined {
   if (!value) return
   const { account, name, digest, syncedAt, auto, dirty } = value
-  const hash = (text: unknown) => typeof text === 'string' && /^[0-9a-f]{64}$/.test(text)
-  if (!hash(account) || !hash(digest) || typeof name !== 'string' || !name.endsWith('.mermaid-studio.json') ||
-    /[\\/\u0000-\u001f\u007f]|%(?:2e|2f|5c|25)/i.test(name) ||
+  if (!hash(account) || !storedReceipt(value) ||
     typeof syncedAt !== 'string' || !Number.isFinite(Date.parse(syncedAt)) ||
     typeof auto !== 'boolean' || typeof dirty !== 'boolean') return
   return { account, name, digest, syncedAt, auto, dirty, ...(dirty && value.holdEmpty === true && { holdEmpty: true as const }) }

@@ -512,7 +512,7 @@ async function submitAction() {
                         <FileActions :name="doc.title">
                           <template v-if="!showTrash">
                             <button v-if="doc.pendingUpload" type="button" :disabled="busy || sync.isBusy(doc.id)"
-                              @click="sync.cancelUpload(doc.id)"><X :size="14" />取消待上传</button>
+                              @click="sync.cancelUpload(doc.id)"><X :size="14" />{{ doc.uploadReceipt ? '取消核对，保留两端文件' : '取消待上传' }}</button>
                             <button v-else-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                               @click="linkDocument(doc)"><Cloud :size="14" />{{ doc.id === library.activeId ? '关联到 WebDAV' : '打开并关联' }}</button>
                             <button v-else-if="doc.sync && doc.id === library.activeId" type="button" @click="emit('settings', 'dav')">
@@ -571,7 +571,7 @@ async function submitAction() {
           <div class="match-details">
             <span class="document-icon"><FileText :size="18" /></span>
             <div><strong>{{ target.title }}</strong>
-              <small>{{ time.format(new Date(target.updatedAt)) }} 更新 · {{ target.sync ? '已关联 WebDAV' : target.pendingUpload ? '待上传' : '本地文档' }}</small>
+              <small>{{ time.format(new Date(target.updatedAt)) }} 更新 · {{ target.sync ? '已关联 WebDAV' : target.uploadReceipt ? '云端待核对' : target.pendingUpload ? '待上传' : '本地文档' }}</small>
             </div>
           </div>
           <p class="details">

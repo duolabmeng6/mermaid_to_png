@@ -25,7 +25,7 @@ const waiting = computed(() => active.value?.pendingUpload)
 const action = computed(() => {
   if (showReconnect.value) return restoring.value ? { label: '重连中…', icon: LoaderCircle } : { label: '立即重连', icon: RefreshCw }
   if (restoring.value) return { label: '连接中…', icon: LoaderCircle }
-  if (saving.value && !link.value) return { label: '上传中…', icon: LoaderCircle }
+  if (saving.value && !link.value) return { label: active.value?.uploadReceipt ? '核对中…' : '上传中…', icon: LoaderCircle }
   if (waiting.value && !online.value) return { label: '等待联网', icon: Cloud }
   if (waiting.value && !connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
   if (active.value?.restoreHint) return { label: '另存至云端', icon: CloudUpload }
@@ -36,6 +36,7 @@ const action = computed(() => {
   return { label: error.value ? '重试同步' : '立即同步', icon: RefreshCw }
 })
 const hint = computed(() => {
+  if (active.value?.uploadReceipt) return '已上传，连接原目录后核对文件。内容一致才会开启自动同步。'
   if (waiting.value) return '仅在连接原 WebDAV 目录和账号后上传。点击保存状态可以取消。'
   if (!online.value) return '联网后可继续同步'
   if (showReconnect.value) return 'WebDAV 暂时不可用，' + retryText.value
@@ -113,13 +114,14 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       <template v-if="waiting">
         <p v-if="error" role="alert" class="warning">{{ error }}</p>
         <p v-else-if="connection && !connected" class="warning">当前目录或账号与创建时不同，文档不会上传到这里。</p>
+        <p v-else-if="active?.uploadReceipt" class="note">已上传「{{ active.uploadReceipt.name }}」。连接原目录后会核对内容，确认一致才会继续同步。</p>
         <p v-else class="note">已保存到本地。连接原来的账号和目录后会上传最新内容，后续自动同步。</p>
         <button v-if="online && !connected" type="button" class="primary" @click="configure">
           <Cloud :size="15" />连接原 WebDAV 目录
         </button>
         <button v-if="online && connected && error" type="button" class="primary" :disabled="busy || disabled || !canRequest"
           @click="show('bind')"><CloudUpload :size="15" />选择云端文件名</button>
-        <button type="button" :disabled="busy || disabled" @click="sync.cancelUpload(active!.id)">取消待上传</button>
+        <button type="button" :disabled="busy || disabled" @click="sync.cancelUpload(active!.id)">{{ active?.uploadReceipt ? '取消核对，保留两端文件' : '取消待上传' }}</button>
       </template>
       <template v-else-if="showReconnect">
         <p class="warning">本地文档已保留。{{ retryText }}<br />恢复后会继续同步已开启自动上传的文档。</p>

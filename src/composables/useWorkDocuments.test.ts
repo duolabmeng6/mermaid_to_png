@@ -165,6 +165,28 @@ describe('按文档接收标签页变更', () => {
 })
 
 describe('WebDAV 与本地写入的交错', () => {
+  it('上传回执和确认仍要加锁，等待期间文档按钮保持可用，过期的确认不能覆盖新目标', async () => {
+    const request = vi.fn(async (_: string, _options: unknown, run: (lock: object) => unknown) => run({}))
+    const { controls, data } = await setup(undefined, undefined, { request })
+    const doc = controls.active.value!
+    const sent = serializeWorkDocument(doc)
+    const account = '1'.repeat(64)
+    const receipt = { name: 'demo.mermaid-studio.json', digest: 'a'.repeat(64) }
+    const link = { ...receipt, account, syncedAt: new Date().toISOString(), auto: true, dirty: false }
+    const created = controls.applySync(doc.id, undefined, { kind: 'created', account, receipt })
+    expect(controls.writing.value).toBe(false)
+    expect(await created).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents[0].uploadReceipt).toEqual(receipt)
+    const ack = { kind: 'ack' as const, link, sent, pendingUpload: account }
+    expect(await controls.applySync(doc.id, undefined, { ...ack, link: { ...link, digest: 'b'.repeat(64) } })).toBe(false)
+    const accepted = controls.applySync(doc.id, undefined, ack)
+    expect(controls.writing.value).toBe(false)
+    expect(await accepted).toBe(true)
+    expect(controls.active.value!.sync).toEqual(link)
+    expect(controls.active.value!.uploadReceipt).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(4)
+  })
+
   async function linked() {
     const test = await setup()
     const doc = test.controls.active.value!

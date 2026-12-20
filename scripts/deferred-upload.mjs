@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { app, base, calls, files, options, password, server, username, store } from './dav-fixture.mjs'
+import { app, base, calls, files, options, pauseNext, password, server, username, store } from './dav-fixture.mjs'
 import { launch } from './launch.mjs'
 
 const browser = await launch()
@@ -170,6 +170,50 @@ try {
   assert.equal(count(), 5)
   assert.deepEqual(errors, [])
   console.log('WebDAV · multiple pending files survive a closed tab and resume once on automatic login OK')
+  // A successful first PUT followed by an interrupted GET must only
+  // resume verification on restart, including when the remote file changed.
+  for (const changed of [false, true]) {
+    const title = changed ? '已上传但被他人修改' : '已上传待核对'
+    const before = count()
+    await page.context().setOffline(true)
+    await create(title)
+    const pending = pauseNext('GET')
+    await page.context().setOffline(false)
+    try {
+      await pending.reached()
+      const doc = (await library()).documents.find(doc => doc.title === title)
+      assert.equal(doc.uploadReceipt.name, filename(title))
+      assert.equal(read(title).uploadReceipt, undefined)
+      assert.equal(read(title).code, code)
+      await page.goto('about:blank')
+    } finally { pending.release() }
+    const other = code + ' --> Z[财务总监复核]'
+    if (changed) store(filename(title), JSON.stringify({ ...read(title), code: other }))
+    await page.goto(app)
+    if (changed) {
+      await state('云端保存失败')
+      await badge.click()
+      const popover = l('.sync-panel')
+      await popover.getByText(/云端内容有变化/).waitFor()
+      await shot('receipt-conflict')
+      await click('取消核对，保留两端文件', popover)
+      await state('已保存到本地')
+      await page.keyboard.press('Escape')
+      assert.equal(read(title).code, other)
+      assert.equal(await editor.inputValue(), code)
+    } else {
+      await state('已同步')
+      assert.equal(read(title).code, code)
+      await shot('receipt-recovered')
+    }
+    assert.equal(count(), before + 1)
+    const doc = (await library()).documents.find(doc => doc.title === title)
+    assert.equal(doc.uploadReceipt, undefined)
+    assert.equal(doc.pendingUpload, undefined)
+    assert.equal(!!doc.sync, !changed)
+  }
+  assert.deepEqual(errors, [])
+  console.log('WebDAV · resume first PUT verification after restart, no duplicate, no overwrite on divergence OK')
 } catch (e) {
   await shot('deferred-error')
   throw e
