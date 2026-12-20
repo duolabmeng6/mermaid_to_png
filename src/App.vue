@@ -748,6 +748,7 @@ onBeforeUnmount(() => {
       </div>
 
       <WorkDocumentBar ref="documentBar" :diagram-invalid="!!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
+        @blank-created="locateSource(1)"
         @upload-error="showToast($event, 'error')" @imported="showToast($event, 'success')"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
@@ -873,6 +874,8 @@ onBeforeUnmount(() => {
           :diagram-title="activeDiagram?.title || documents.active.value?.title || '当前图'"
           :issue-hint="issue?.hint"
           @locate-source="locateSource(issue?.line)"
+          @assistant="assistant?.show()"
+          @start-diagram="!code.trim() && (code = $event)"
           :active-diagram-index="activeDiagramIndex"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"

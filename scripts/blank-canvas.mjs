@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { studio } from './studio.mjs'
+
+await studio(async ({ page, editor, node, inline, button, ready, shot }) => {
+  const click = name => button(name).click()
+  const canvas = page.locator('.starter')
+  const focused = locator => locator.and(page.locator(':focus')).waitFor()
+  const create = async manager => {
+    if (manager) {
+      await click('管理文档')
+      await page.locator('.manager[open]').getByRole('button', { name: '新建文档' }).click()
+    } else await click('新建文档')
+    await click('创建并打开')
+    await canvas.waitFor()
+    await focused(editor)
+    assert.equal(await editor.inputValue(), '')
+  }
+  await create(false)
+  await shot('blank-document')
+  await page.keyboard.insertText('flowchart LR\nA --> B')
+  await node('B').waitFor()
+  assert.equal(await canvas.count(), 0)
+  await create(true)
+  await click('画第一个节点')
+  await page.keyboard.insertText('不保留的输入')
+  await page.keyboard.press('Escape')
+  await focused(button('画第一个节点'))
+  assert.equal(await editor.inputValue(), '')
+  assert.ok(await button('撤销上一步操作').isDisabled())
+  for (const [choice, id, label] of [
+    ['画第一个节点', 'newNode1', '确认“退款”条件'],
+    ['从脑图开始', 'node_0', '本周计划'],
+  ]) {
+    await click(choice)
+    await page.keyboard.insertText(label)
+    assert.equal(await editor.inputValue(), '')
+    if (id === 'newNode1') await shot('first-label')
+    await page.keyboard.press('Enter')
+    await ready()
+    await focused(node(id))
+    assert.equal((await node(id).textContent()).trim(), label)
+    const code = await editor.inputValue()
+    await page.keyboard.press('Tab')
+    await inline.fill('下一步')
+    await inline.press('Enter')
+    await ready()
+    assert.ok((await editor.inputValue()).includes('下一步'))
+    await click('撤销上一步操作')
+    await ready()
+    assert.equal(await editor.inputValue(), code)
+    await click('撤销上一步操作')
+    await canvas.waitFor()
+    assert.equal(await editor.inputValue(), '')
+  }
+  await click('全屏预览')
+  await button('退出全屏').waitFor()
+  assert.ok(!await button('用一句话生成').isVisible())
+  await click('退出全屏')
+  await click('用一句话生成')
+  await focused(page.locator('#ai-chat textarea'))
+  await click('生成流程图')
+  assert.match(await page.locator('#ai-chat textarea').inputValue(), /退款/)
+  assert.equal(await editor.inputValue(), '')
+  console.log('Blank · immediate paste, first node, root topic, cancel, Tab, undo, AI and full screen OK')
+})

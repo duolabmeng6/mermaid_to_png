@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
-  FileCode2,
   FileArchive,
   FileDown,
   Image as ImageIcon,
@@ -31,6 +30,7 @@ import type {
   PngPadding,
   PngScale,
 } from '../types/diagram'
+import BlankCanvas from './BlankCanvas.vue'
 import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
@@ -169,6 +169,8 @@ const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
   locateSource: []
+  startDiagram: [source: string]
+  assistant: []
   exportSvg: []
   exportZip: []
   styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
@@ -488,6 +490,12 @@ function schedulePendingNodeFocusRestore() {
     node.focus({ preventScroll: true })
     if (request.insertion) node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }))
+}
+
+function startDiagram(source: string, id: string) {
+  if (props.activeDiagramCode || props.isExporting) return
+  setPendingNodeFocus(id)
+  emit('startDiagram', source)
 }
 
 function setPendingNodeFocus(id: string) {
@@ -1854,11 +1862,8 @@ onBeforeUnmount(() => {
         <p>{{ issueHint || '请检查这张图的 Mermaid 源码。' }}</p>
         <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
-      <div v-else-if="!svgMarkup && !isRendering" class="empty-state">
-        <span class="empty-icon"><FileCode2 :size="29" /></span>
-        <h3>预览会显示在这里</h3>
-        <p>在左侧粘贴 Markdown 文档或 Mermaid 代码，图表会自动生成。</p>
-      </div>
+      <BlankCanvas v-else-if="!svgMarkup && !isRendering" :fullscreen="isFullscreen"
+        @assistant="emit('assistant')" @start="startDiagram" />
 
       <div v-if="isRendering && !svgMarkup" class="loading-overlay" aria-live="polite">
         <span class="loading-icon"><LoaderCircle class="spinning" :size="22" /></span>

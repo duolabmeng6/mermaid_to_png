@@ -29,7 +29,12 @@ function close() {
 function focusChat() {
   if (open.value && !hidden.value) nextTick(() => document.querySelector<HTMLTextAreaElement>('#ai-chat textarea')?.focus())
 }
-defineExpose({ focusChat })
+function show() {
+  if (hidden.value) return
+  if (open.value) focusChat()
+  else toggle()
+}
+defineExpose({ focusChat, show })
 onMounted(() => {
   document.addEventListener('fullscreenchange', syncScreen)
   fullWindow.addEventListener('change', syncScreen)

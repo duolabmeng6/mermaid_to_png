@@ -32,6 +32,7 @@ const offlineUrl = import.meta.env.MODE === 'production'
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
 const emit = defineEmits<{
+  blankCreated: []
   cleared: [count: number]
   imported: [message: string]
   settings: [entry: SettingsEntry]
@@ -312,6 +313,7 @@ async function submitAction() {
   prompt.value?.close()
   if (action.value === 'clear') emit('cleared', count)
   if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
+  if (action.value === 'create' && templateId.value === 'blank') emit('blankCreated')
   if (action.value === 'create' && createInCloud.value && connection.value && readyForCloud.value) void saveToCloud()
 }
 </script>
