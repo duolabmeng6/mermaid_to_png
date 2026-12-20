@@ -245,7 +245,7 @@ try {
     assert.ok(await centered.count())
     assert.equal(await centered.first().evaluate((el) => getComputedStyle(el).textAnchor), 'middle')
   }
-  const search = page.getByLabel('查找当前展开的节点')
+  const search = page.getByLabel('查找节点')
   await search.fill('分支')
   await search.press('Enter')
   assert.ok(await search.evaluate((el) => el === document.activeElement))

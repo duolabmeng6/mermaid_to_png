@@ -4,6 +4,7 @@ import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/
 import MermaidEditor from './components/MermaidEditor.vue'
 import type { DiagramExample } from './types/diagram'
 import ShortcutHelp from './components/ShortcutHelp.vue'
+import { persistMindmapEdit } from './utils/mindmapView'
 import { useWorkDocuments } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
@@ -100,13 +101,30 @@ const isMarkdownInput = computed(() => {
 const loadedRevision = ref(0)
 const previewTarget = computed(() => JSON.stringify([documentId.value, loadedRevision.value, activeDiagramIndex.value,
   diagrams.value.length, isMarkdownInput.value, activeDiagram.value?.title]))
+// Local folding never enters documentContent, history, AI input or WebDAV.
+const localView = ref<string>()
+const exportScope = ref<'full' | 'visible'>('full')
+const viewCode = computed(() => localView.value ?? activeDiagramCode.value)
+const viewBlock = computed(() => activeDiagram.value && { ...activeDiagram.value, code: viewCode.value })
+const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fold:')
+  ? expandAllMindmapBranches(viewCode.value) : viewCode.value)
+watch([activeDiagramCode, previewTarget], () => { localView.value = undefined }, { flush: 'sync' })
+watch(previewTarget, () => { exportScope.value = 'full' })
 const { preview, errorMessage, isRendering } = useMermaidRenderer(
-  activeDiagramCode,
+  viewCode,
   theme,
   layout,
   nodeSizing,
   previewTarget,
 )
+
+const needFull = computed(() => exportScope.value === 'full' && fullCode.value !== viewCode.value)
+const renderedFull = useMermaidRenderer(computed(() => needFull.value ? fullCode.value ?? '' : ''),
+  theme, layout, nodeSizing, previewTarget)
+const exportImage = computed(() => !needFull.value ? preview.value
+  : renderedFull.isRendering.value || renderedFull.errorMessage.value ? null : renderedFull.preview.value)
+const exportError = computed(() => needFull.value && (fullCode.value === null || renderedFull.errorMessage.value)
+  ? '无法导出完整脑图，请检查隐藏内容或选择当前视图。' : '')
 
 const displayedErrorMessage = computed(() => {
   if (code.value.trim() && diagrams.value.length === 0) {
@@ -277,7 +295,7 @@ function handleGlobalHistoryShortcut(event: KeyboardEvent) {
 }
 
 async function exportAsSvg() {
-  const svg = preview.value?.exportSvg
+  const svg = exportImage.value?.exportSvg
   if (!svg || isRendering.value || displayedErrorMessage.value) return
 
   isExporting.value = true
@@ -406,17 +424,22 @@ async function exportAllAsZip() {
 }
 
 function commitDiagram(diagram: MermaidBlock, source: string | null, error: string) {
-  const next = source === null ? null : replaceMermaidBlockCode(code.value, diagram, source)
+  const original = activeDiagram.value
+  const body = source !== null && localView.value !== undefined && isMindmapSource(diagram.code)
+    ? persistMindmapEdit(activeDiagramCode.value, source) : source
+  const next = body === null || !original || diagram.code !== viewCode.value ? null
+    : replaceMermaidBlockCode(code.value, original, body)
   if (next === null) {
     if (error) showToast(error, 'error')
     return false
   }
   code.value = next
+  localView.value = source !== null && source !== body ? source : undefined
   return true
 }
 
 function annotateNode(nodeId: string, annotation: NodeAnnotation) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
   try {
     const source = isMindmapSource(diagram.code)
@@ -428,7 +451,7 @@ function annotateNode(nodeId: string, annotation: NodeAnnotation) {
 }
 
 function styleNodes(nodeIds: string[], appearance: NodeAppearance | null) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
   const updated = updateNodeAppearance(diagram.code, nodeIds, appearance)
   if (!commitDiagram(diagram, updated, '无法修改这些节点，请重新选择后再试。')) return
@@ -436,7 +459,7 @@ function styleNodes(nodeIds: string[], appearance: NodeAppearance | null) {
 }
 
 function editNodeLabel(nodeId: string, nextLabel: string) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return false
   const update = isMindmapSource(diagram.code) ? updateMindmapNodeLabel : updateFlowchartNodeLabel
   const next = update(diagram.code, nodeId, nextLabel)
@@ -451,7 +474,7 @@ function insertNode(
   afterNodeId: string | null,
   relation: 'child' | 'sibling',
 ) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return null
   const mindmap = isMindmapSource(diagram.code)
   const sibling = relation === 'sibling'
@@ -474,7 +497,7 @@ function insertNode(
 }
 
 function deleteNodes(nodeIds: string[]) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram || !nodeIds.length) return
   const mindmap = isMindmapSource(diagram.code)
   const remove = mindmap ? deleteMindmapNodes : deleteFlowchartNodes
@@ -488,7 +511,7 @@ function deleteNodes(nodeIds: string[]) {
 }
 
 function editEdgeLabel(edge: FlowchartEdge, label: string) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
   const updated = updateFlowchartEdgeLabel(diagram.code, edge, label)
   if (!commitDiagram(diagram, updated, '无法安全修改这条连线，请重新打开编辑。')) return
@@ -496,7 +519,7 @@ function editEdgeLabel(edge: FlowchartEdge, label: string) {
 }
 
 function deleteEdge(fromNodeId: string, toNodeId: string, occurrence = 0) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
 
   const nextDiagramCode = deleteFlowchartEdge(
@@ -515,7 +538,7 @@ function deleteEdge(fromNodeId: string, toNodeId: string, occurrence = 0) {
 }
 
 function moveNode(nodeId: string, newParentNodeId: string) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram || !isMindmapSource(diagram.code)) return
 
   const nextDiagramCode = moveMindmapNodeSource(diagram.code, nodeId, newParentNodeId)
@@ -529,7 +552,7 @@ function moveNode(nodeId: string, newParentNodeId: string) {
 }
 
 function connectNodes(fromNodeId: string, toNodeId: string) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
 
   const nextDiagramCode = insertFlowchartEdge(diagram.code, fromNodeId, toNodeId)
@@ -548,24 +571,26 @@ function connectNodes(fromNodeId: string, toNodeId: string) {
   )
 }
 
-function expandBranches() {
-  const diagram = activeDiagram.value
-  if (!diagram) return
-  const next = expandAllMindmapBranches(diagram.code)
-  if (next === null) { showToast('展开内容过大或存在异常，请逐个展开分支。', 'error'); return }
-  commitDiagram(diagram, next, '源码已经变化，请重新选择节点后再试。')
+function setView(source: string | null) {
+  if (source === null) { showToast('内容过大或异常，请逐个展开分支。', 'error'); return }
+  localView.value = source === activeDiagramCode.value ? undefined : source
 }
 
 function toggleBranch(nodeId: string) {
+  setView(toggleMindmapBranch(viewCode.value, nodeId))
+}
+
+function shareView() {
   const diagram = activeDiagram.value
-  if (!diagram) return
-  const next = toggleMindmapBranch(diagram.code, nodeId)
-  if (next === null) { showToast('这个节点暂时无法折叠或展开。', 'error'); return }
-  commitDiagram(diagram, next, '源码已经变化，请重新选择节点后再试。')
+  if (!diagram || localView.value === undefined || isRendering.value || displayedErrorMessage.value) return
+  const next = replaceMermaidBlockCode(code.value, diagram, viewCode.value)
+  if (next === null) { showToast('源码已变化，请重新选择分支。', 'error'); return }
+  code.value = next
+  showToast('已将当前展开状态写入文档，可撤销。', 'success')
 }
 
 function shiftNode(nodeId: string, direction: -1 | 1) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
   const next = shiftMindmapNode(diagram.code, nodeId, direction)
   if (next === null) return
@@ -573,7 +598,7 @@ function shiftNode(nodeId: string, direction: -1 | 1) {
 }
 
 function reorderNode(nodeId: string, targetNodeId: string) {
-  const diagram = activeDiagram.value
+  const diagram = viewBlock.value
   if (!diagram) return
 
   const nextDiagramCode = isMindmapSource(diagram.code)
@@ -748,7 +773,12 @@ onBeforeUnmount(() => {
           v-model:png-scale="pngScale"
           v-model:png-padding="pngPadding"
           :preview="preview"
-          :active-diagram-code="activeDiagramCode"
+          :active-diagram-code="viewCode"
+          :full-code="fullCode"
+          :local-view="localView !== undefined"
+          :export-image="exportImage"
+          :export-error="exportError"
+          v-model:export-scope="exportScope"
           :diagram-title="activeDiagram?.title || documents.active.value?.title || '当前图'"
           @locate-source="locateSource()"
           :active-diagram-index="activeDiagramIndex"
@@ -772,7 +802,8 @@ onBeforeUnmount(() => {
           @reorder-node="reorderNode"
           @shift-node="shiftNode"
           @toggle-branch="toggleBranch"
-          @expand-branches="expandBranches"
+          @set-view="setView"
+          @share-view="shareView"
           @move-node="moveNode"
         >
           <div id="preview-toast-host" role="status" aria-label="操作提示" aria-atomic="true">

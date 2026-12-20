@@ -56,6 +56,7 @@ import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePrev
 import type { NodeSizing } from '../utils/diagramAppearance'
 import DiagramAppearancePanel from './DiagramAppearancePanel.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
+import { revealMindmapNode } from '../utils/mindmapView'
 import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import MindmapOutline from './MindmapOutline.vue'
@@ -136,6 +137,10 @@ const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'di
 const props = defineProps<{
   preview: RenderedMermaidDiagram | null
   activeDiagramCode: string
+  fullCode: string | null
+  localView: boolean
+  exportImage: RenderedMermaidDiagram | null
+  exportError: string
   diagramTitle: string
   activeDiagramIndex: number
   editNodeLabel: (nodeId: string, label: string) => boolean
@@ -149,6 +154,7 @@ const props = defineProps<{
   batchProgressLabel: string
 }>()
 
+const exportScope = defineModel<'full' | 'visible'>('exportScope', { required: true })
 const theme = defineModel<MermaidTheme>('theme', { required: true })
 const layout = defineModel<DiagramLayout>('layout', { required: true })
 const nodeSizing = defineModel<NodeSizing>('nodeSizing', { required: true })
@@ -169,7 +175,8 @@ const emit = defineEmits<{
   reorderNode: [nodeId: string, targetNodeId: string]
   shiftNode: [nodeId: string, direction: -1 | 1]
   toggleBranch: [nodeId: string]
-  expandBranches: []
+  setView: [source: string | null]
+  shareView: []
   moveNode: [nodeId: string, newParentNodeId: string]
 }>()
 
@@ -270,9 +277,21 @@ const searchableNodes = computed(() => Array.from(editableNodes.value.values()))
 const searchIndex = ref(-1)
 const searchMatches = computed(() => {
   const query = nodeSearch.value.trim().toLocaleLowerCase()
-  return query ? searchableNodes.value.filter(node => node.label.toLocaleLowerCase().includes(query)) : []
+  if (!query) return []
+  const all = isMindmapDiagram.value && props.fullCode ? fullNodes.value : searchableNodes.value
+  return all.filter(node => node.label.toLocaleLowerCase().includes(query))
 })
-watch([nodeSearch, editableNodes], () => { searchIndex.value = -1 })
+let revealId: string | undefined
+const beforeSearch = ref<string>()
+watch([nodeSearch, () => props.fullCode], () => { searchIndex.value = -1; revealId = undefined })
+watch([() => props.fullCode, () => props.activeDiagramIndex], () => { beforeSearch.value = undefined })
+function restoreFolds() {
+  if (beforeSearch.value && !props.isRendering) {
+    emit('setView', beforeSearch.value)
+    beforeSearch.value = undefined
+    nodeSearch.value = ''
+  }
+}
 function prepareHistoryNavigation() {
   const nodeId = selectedNodeIds.values().next().value ?? getEditableNode(document.activeElement)?.dataset.id
   const node = nodeId && editableNodes.value.get(nodeId)
@@ -312,7 +331,15 @@ function locateSearchResult(direction: number) {
   searchIndex.value = searchIndex.value < 0
     ? direction > 0 ? 0 : searchMatches.value.length - 1
     : (searchIndex.value + direction + searchMatches.value.length) % searchMatches.value.length
-  locateNode(searchMatches.value[searchIndex.value].id)
+  const match = searchMatches.value[searchIndex.value]
+  if ('id' in match) return locateNode(match.id)
+  if (!foldedBranches.value.size) return locateNode('node_' + match.index)
+  const found = revealMindmapNode(props.activeDiagramCode, match.index)
+  if (!found) return
+  if (found.source === props.activeDiagramCode) return locateNode(found.id)
+  beforeSearch.value ??= props.activeDiagramCode
+  revealId = found.id
+  emit('setView', found.source)
 }
 
 const showDarkBackgroundWarning = computed(
@@ -335,6 +362,12 @@ const mindmapNodeOptions = computed(() => {
   if (!isMindmapDiagram.value) return []
   return getMindmapNodeStructure(props.activeDiagramCode)
 })
+const fullNodes = computed(() => props.fullCode && props.fullCode !== props.activeDiagramCode
+  ? getMindmapNodeStructure(props.fullCode) : mindmapNodeOptions.value)
+const exportOptions = computed(() => [
+  { value: 'full' as const, label: '完整脑图 ' + fullNodes.value.length + ' 个节点' },
+  { value: 'visible' as const, label: '当前视图 ' + mindmapNodeOptions.value.length + ' 个节点' },
+])
 const contextIndex = computed(() => getMindmapNodeIndexFromDomId(contextMenu.value?.nodeId ?? '') ?? -1)
 const moveTargetOptions = computed(() => {
   const nodes = mindmapNodeOptions.value
@@ -348,7 +381,7 @@ const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length 
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
-const canExport = computed(() => previewReady.value && !props.isExporting)
+const canExport = computed(() => previewReady.value && !!props.exportImage && !props.isExporting)
 const canExportAll = computed(() => props.diagramCount > 1 && !props.isExporting)
 
 const baseSizeLabel = computed(() => {
@@ -357,15 +390,15 @@ const baseSizeLabel = computed(() => {
 })
 
 const pngSizeError = computed(() => {
-  if (!props.preview) return ''
-  try { calculateCanvasSize(props.preview.dimensions, pngScale.value, pngPadding.value); return '' }
+  if (!props.exportImage) return ''
+  try { calculateCanvasSize(props.exportImage.dimensions, pngScale.value, pngPadding.value); return '' }
   catch (error) { return error instanceof Error ? error.message : '导出尺寸超出限制。' }
 })
 
 const outputSizeLabel = computed(() => {
-  if (!props.preview) return ''
-  const width = Math.ceil((props.preview.dimensions.width + pngPadding.value * 2) * pngScale.value)
-  const height = Math.ceil((props.preview.dimensions.height + pngPadding.value * 2) * pngScale.value)
+  if (!props.exportImage) return ''
+  const width = Math.ceil((props.exportImage.dimensions.width + pngPadding.value * 2) * pngScale.value)
+  const height = Math.ceil((props.exportImage.dimensions.height + pngPadding.value * 2) * pngScale.value)
   return `${width} × ${height} px`
 })
 
@@ -1431,6 +1464,7 @@ watch(
     clearOffset()
     prepareEditableNodes()
     if (nextSvg && previousSvg) restorePreviewPosition()
+    if (revealId) { locateNode(revealId); revealId = undefined }
     if (historyNodeAnchor !== undefined) {
       pendingNode = undefined
       const targetId = historyNodeAnchor ? resolveHistoryNode(historyNodeAnchor, searchableNodes.value) : null
@@ -1569,7 +1603,7 @@ onBeforeUnmount(() => {
           <FileDown v-else :size="16" />
           导出 SVG
         </button>
-        <PngExportPreview :svg="preview?.exportSvg ?? ''" :dimensions="preview?.dimensions ?? null"
+        <PngExportPreview :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
           v-model:scale="pngScale" v-model:padding="pngPadding" :background-color="backgroundColor" :disabled="!canExport" />
         <button
           v-if="diagramCount > 1"
@@ -1638,10 +1672,10 @@ onBeforeUnmount(() => {
 
       <div v-if="supportsNodes" class="node-search" role="search">
         <Search :size="14" aria-hidden="true" />
-        <input v-model="nodeSearch" type="search" aria-label="查找当前展开的节点" :placeholder="foldedBranches.size ? '查找展开节点' : '查找节点'"
+        <input v-model="nodeSearch" type="search" aria-label="查找节点" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
           @keydown="handleSearchKeydown" />
         <template v-if="nodeSearch.trim()">
-          <span role="status">{{ searchMatches.length ? `${searchIndex + 1}/${searchMatches.length}` : '无匹配' }}</span>
+          <span role="status">{{ !searchMatches.length ? '无匹配' : searchIndex < 0 ? '共 ' + searchMatches.length + ' 处' : (searchIndex + 1) + '/' + searchMatches.length }}</span>
           <button type="button" class="reset-view-button" :disabled="!searchMatches.length || isRendering" aria-label="上一个匹配节点" @click="locateSearchResult(-1)">↑</button>
           <button type="button" class="reset-view-button" :disabled="!searchMatches.length || isRendering" aria-label="下一个匹配节点" @click="locateSearchResult(1)">↓</button>
         </template>
@@ -1652,10 +1686,19 @@ onBeforeUnmount(() => {
         PNG {{ outputSizeLabel }}
       </span>
 
-      <span v-if="foldedBranches.size" class="fold-notice">
-        有 {{ foldedBranches.size }} 处分支已折叠，PNG 仅导出当前展开内容。
-        <button type="button" class="reset-view-button" :disabled="isRendering" @click="emit('expandBranches')">展开全部</button>
+      <span v-if="foldedBranches.size || localView || beforeSearch" class="fold-notice">
+        <span>{{ localView ? '本机视图' : '共享视图' }}</span>
+        <button v-if="beforeSearch" type="button" class="reset-view-button" :disabled="isRendering" @click="restoreFolds">恢复折叠</button>
+        <button v-if="foldedBranches.size" type="button" class="reset-view-button" :disabled="isRendering" @click="emit('setView', fullCode)">展开全部</button>
+        <button v-if="localView" type="button" class="reset-view-button share-folds" :disabled="!previewReady"
+          title="将当前折叠状态写入文档，关联 WebDAV 的文档会随源码同步" @click="beforeSearch = undefined; emit('shareView')">保存为共享视图</button>
+        <template v-if="foldedBranches.size">
+          PNG / SVG
+          <StudioSelect v-if="fullCode" v-model="exportScope" :options="exportOptions" label="脑图导出范围" compact />
+          <button v-else type="button" class="reset-view-button" @click="exportScope = 'visible'">仅导出当前视图</button>
+        </template>
       </span>
+      <span v-if="exportError" class="theme-warning" role="status">{{ exportError }}</span>
 
       <span v-if="pngSizeError" class="theme-warning" role="status">{{ pngSizeError }}</span>
 
@@ -2044,7 +2087,9 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.fold-notice { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); }
+.fold-notice { --choice-width: 196px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+.fold-notice .share-folds { color: var(--primary-strong); }
+.fold-notice > span { color: var(--primary-strong); font-weight: 600; }
 /* Reserve the same space before, during and after Tab, so the controls
    cannot wrap to a different row as selection is cleared and restored. */
 .node-actions { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-inline-size: 100px; }

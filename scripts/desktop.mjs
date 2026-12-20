@@ -203,7 +203,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     const bar = page.locator('.settings-bar')
     const initial = await stage.boundingBox()
     assert.equal((await bar.boundingBox()).height, 44)
-    const field = bar.getByLabel('查找当前展开的节点')
+    const field = bar.getByLabel('查找节点')
     await field.fill('第')
     await field.press('Enter')
     await page.clock.fastForward(5200)
