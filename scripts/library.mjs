@@ -114,8 +114,13 @@ try {
 
   // A second, completely independent profile simulates moving to a different machine.
   const b = await start()
+  // A fresh profile writes the initial document under an asynchronous lock.
+  // Firefox can finish rendering file:// before that write has committed.
+  await b.page.waitForFunction(k => localStorage.getItem(k) !== null, key)
   await b.manage()
   const before = await b.read()
+  assert.equal(before.documents.length, 1)
+  assert.equal(before.activeId, before.documents[0].id)
   await b.choose({ ...archive, activeId: 'missing' })
   await b.manager.getByText(/未导入任何内容/).waitFor()
   assert.deepEqual(await b.read(), before)
