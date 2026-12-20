@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import {
-  changeDav, writeSyncFile, childName, davConnection, listDav, readDav, readSyncFile, remoteName, strongTag, type DavEntry,
+  changeDav, writeSyncFile, DavDeleteConfirmation, DavRevisionConflict, childName, davConnection, listDav, readDav, readSyncFile, remoteName, strongTag, type DavEntry,
 } from './webDav'
 import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
 import { serializeLibraryFile } from './libraryFile'
@@ -137,6 +137,26 @@ describe('WebDAV 传输', () => {
     await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/不支持.*删除.*文件已保留/)
     expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'DELETE'])
     expect(fetch.mock.calls[2][1]?.headers).toMatchObject({ 'If-Match': file.entry.etag })
+  })
+  it('仅针对明确不支持条件删除的文件单独确认，重新读取时内容和强版本都必须相同', async () => {
+    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(new Response('Conditional mutation not supported', { status: 412 }))
+    const file = await readDav(auth, entry, signal)
+    const challenge = await changeDav(auth, file, null, signal).catch((e: unknown) => e)
+    if (!(challenge instanceof DavDeleteConfirmation)) throw new Error('缺少删除确认')
+    await expect(challenge.confirm(auth, file, 'other', signal)).rejects.toThrow(/核对/)
+    await expect(challenge.confirm({ ...auth, base: base + 'else/' }, file, entry.name, signal)).rejects.toThrow(/核对/)
+    await expect(challenge.confirm({ ...auth, username: 'other' }, file, entry.name, signal)).rejects.toThrow(/核对/)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    for (const response of [result(source + ' '), result(source, '"other"'), result(source, 'W/"a"')]) {
+      fetch.mockResolvedValueOnce(response)
+      await expect(challenge.confirm(auth, file, entry.name, signal)).rejects.toBeInstanceOf(DavRevisionConflict)
+    }
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(1)
+    fetch.mockResolvedValueOnce(result()).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await challenge.confirm(auth, file, entry.name, signal)
+    expect(fetch.mock.calls.at(-1)?.[1]?.method).toBe('DELETE')
+    expect(fetch.mock.calls.at(-1)?.[1]?.headers).not.toHaveProperty('If-Match')
   })
   it('错误只展示安全提示，取消后不继续处理响应', async () => {
     const fetch = mock()

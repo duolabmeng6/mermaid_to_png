@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import {
   Cloud, CloudUpload, Download, Eye, FileJson, Files, FolderOpen, LoaderCircle, RefreshCw, Search, Trash2, Upload, X,
 } from '@lucide/vue'
-import { changeDav, createDav, isLibraryName, readDav, remoteName,
+import { changeDav, createDav, DavDeleteConfirmation, isLibraryName, readDav, remoteName,
   type DavEntry, type DavFile } from '../utils/webDav'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
@@ -35,6 +35,8 @@ const error = ref('')
 const notice = ref('')
 const dialog = ref<HTMLDialogElement>()
 const selected = shallowRef<DavFile>()
+const deletion = shallowRef<DavDeleteConfirmation>()
+const typedName = ref('')
 const labels = { upload: '上传备份', view: '查看远端文件', update: '更新远端文件', remove: '删除远端文件' }
 const action = ref<keyof typeof labels>('upload')
 const uploading = computed(() => action.value === 'upload' || action.value === 'update')
@@ -121,13 +123,27 @@ async function inspect(item: DavEntry, next: 'view' | 'update' | 'remove') {
 }
 function submit() {
   const remote = connection.value
-  if (!remote || action.value === 'view') return
+  if (!remote || action.value === 'view' || (selected.value && byName(selected.value.entry.name))) return
   void run(async signal => {
     const remove = action.value === 'remove'
     const source = remove ? null : isLibrary.value
       ? serializeLibraryFile(props.library, withTrash.value) : serializeWorkDocument(localDoc.value!)
     if (action.value === 'upload') await createDav(remote, remoteName(name.value, isLibrary.value), source!, signal)
-    else await changeDav(remote, selected.value!, source, signal)
+    else if (remove && deletion.value) {
+      const challenge = deletion.value
+      deletion.value = undefined
+      await challenge.confirm(remote, selected.value!, typedName.value + extension.value, signal)
+    } else {
+      try { await changeDav(remote, selected.value!, source, signal) }
+      catch (e) {
+        if (!(e instanceof DavDeleteConfirmation)) throw e
+        deletion.value = e
+        typedName.value = ''
+        await nextTick()
+        dialog.value?.querySelector<HTMLInputElement>('.confirm-name')?.focus()
+        return
+      }
+    }
     if (signal.aborted) return
     notice.value = remove ? '已删除远端文件，本地文档不变。' : action.value === 'upload' ? '已上传到 WebDAV。' : '远端文件已更新。'
     dialog.value?.close()
@@ -154,6 +170,7 @@ function close() {
 function cleanupDialog() {
   if (dialog.value?.open) return
   selected.value = undefined
+  deletion.value = undefined
   if (!notice.value) error.value = ''
 }
 function cancel() {
@@ -300,7 +317,13 @@ onBeforeUnmount(() => {
           <pre v-if="selected.kind === 'document'" tabindex="0">{{ selected.document.code.slice(0, 3000) || '空白文档' }}{{ selected.document.code.length > 3000 ? '…' : '' }}</pre>
           <ul v-else><li v-for="doc in selected.file.library.documents" :key="doc.id">{{ doc.title }}</li></ul>
           <p v-if="action === 'view' && selected.kind === 'document'">导入的本地副本独立保存，不会同步到远端。</p>
-          <p v-if="action === 'remove'" class="warning">确认删除此远端文件？它不会进入本地回收站，本地文档不受影响。</p>
+          <template v-if="deletion">
+            <p class="warning" role="alert">{{ deletion.message }}删除前会再次核对内容，但无法阻止其他设备在最后一刻写入。请先确认无人编辑。</p>
+            <label>输入「{{ displayName(selected.entry) }}」确认删除
+              <input v-model="typedName" class="confirm-name" aria-label="确认远端文件名" autocomplete="off" spellcheck="false" :readonly="blocked" />
+            </label>
+          </template>
+          <p v-else-if="action === 'remove'" class="warning">确认删除此远端文件？它不会进入本地回收站，本地文档不受影响。</p>
         </template>
         <p v-if="error && dialog?.open" class="error" role="alert">{{ error }}</p>
         <footer>
@@ -310,6 +333,10 @@ onBeforeUnmount(() => {
             <button type="button" class="primary" :disabled="blocked" @click="importFile(selected)">
               {{ selected.kind === 'library' ? '导入全部文档' : '导入本地副本' }}
             </button>
+          </template>
+          <template v-else-if="deletion && selected">
+            <button type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />先下载副本</button>
+            <button type="submit" class="destructive" :disabled="blocked || typedName + extension !== deletion.name">直接删除远端文件</button>
           </template>
           <button v-else type="submit" :class="action === 'remove' ? 'destructive' : 'primary'" :disabled="blocked">
             {{ pending ? '正在处理…' : action === 'remove' ? '确认删除' : action === 'update' ? '确认更新' : '上传' }}

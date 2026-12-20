@@ -13,6 +13,22 @@ const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
   '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
 const changed = '远端文件已变化，请刷新列表并重新查看后再操作。'
 export class DavRevisionConflict extends Error {}
+
+export class DavDeleteConfirmation extends Error {
+  constructor(private readonly base: string, private readonly username: string, readonly name: string, private readonly tag: string) {
+    super('服务器不支持带版本校验的删除，远端文件已保留。')
+  }
+
+  async confirm(connection: DavConnection, file: DavFile, typedName: string, signal: AbortSignal) {
+    const { base, username } = davConnection(connection)
+    if (typedName !== this.name || file.entry.name !== this.name || base !== this.base || username !== this.username ||
+        !strongTag(this.tag) || file.entry.etag !== this.tag) throw new Error('请核对要删除的远端文件。')
+    const latest = await request(connection, signal, 'GET', this.name)
+    if (latest.etag !== this.tag || latest.source !== file.source) throw new DavRevisionConflict(changed)
+    await request(connection, signal, 'DELETE', this.name)
+  }
+}
+
 const maxListingBytes = 2 * 1024 * 1024
 
 export async function davSession(input: DavConnection): Promise<DavSession> {
@@ -145,9 +161,8 @@ async function request(connection: DavConnection, signal: AbortSignal,
         const reason = await boundedText(response, 256).catch(() => '')
         combined.throwIfAborted()
         if (reason.trim() === 'Conditional mutation not supported') {
-          throw new Error(method === 'DELETE'
-            ? '服务器不支持带版本校验的删除。远端文件已保留，请在网盘中删除。'
-            : '服务器不支持带版本校验的写入。请将本地文档另存为新文件。')
+          if (method === 'DELETE' && etag) throw new DavDeleteConfirmation(base, username, name, etag)
+          if (method === 'PUT') throw new Error('服务器不支持带版本校验的写入。请将本地文档另存为新文件。')
         }
       } else await response.body?.cancel().catch(() => {})
       const text = 'HTTP ' + response.status + ' · ' + message(response.status)

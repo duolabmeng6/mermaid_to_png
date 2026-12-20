@@ -77,6 +77,11 @@ const server = createServer(async (req, res) => {
   }
   if (method === 'PUT' || method === 'DELETE') {
     if (options.conflict) { options.conflict = false; return end(412) }
+    if (options.manualDelete && method === 'DELETE' && file) {
+      if (headers['if-match']) return end(412, 'Conditional mutation not supported\n')
+      files.delete(name)
+      return end(204)
+    }
     if (file ? !file.etag || file.etag !== headers['if-match'] : headers['if-none-match'] !== '*') return end(412)
     if (method === 'PUT') store(name, body)
     else files.delete(name)
