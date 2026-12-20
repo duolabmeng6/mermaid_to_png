@@ -15,7 +15,18 @@ export interface DocumentSettings {
   pngPadding: PngPadding
 }
 export interface DocumentContent { code: string; settings: DocumentSettings }
-export interface WorkDocument extends DocumentContent { id: string; title: string; updatedAt: string; sync?: DavLink }
+export const REVISION_LIMIT = 8
+export interface SourceRevision { at: string; reason: string; code: string }
+export interface WorkDocument extends DocumentContent {
+  id: string; title: string; updatedAt: string; sync?: DavLink; revisions?: SourceRevision[]
+}
+
+// Local source history never enters the document, library export, AI prompt or DAV payload.
+export function withRevision(doc: WorkDocument, reason: string) {
+  const previous = doc.revisions ?? []
+  const entry = { code: doc.code, reason, at: new Date().toISOString() }
+  return { ...doc, revisions: [entry, ...previous.filter(item => item.code !== entry.code)].slice(0, REVISION_LIMIT) }
+}
 export interface DocumentLibrary { version: 1; activeId: string; documents: WorkDocument[]; trash?: WorkDocument[] }
 export const LIBRARY_KEY = 'mermaid-image-studio:documents:v1'
 export const BACKUP_KEY = `${LIBRARY_KEY}:backup`
@@ -95,6 +106,17 @@ export function importWorkDocument(source: string): WorkDocument {
 export function parseLibrary(source: string): DocumentLibrary {
   const value = JSON.parse(source)
   const library = validateLibrary(value)
+  function history(doc: WorkDocument, index: number, list: WorkDocument[]) {
+    const revisions = list[index].revisions
+    if (!Array.isArray(revisions)) return
+    doc.revisions = revisions.slice(0, REVISION_LIMIT).filter(item =>
+      item && typeof item.code === 'string' && item.code.length <= MAX_SOURCE_LENGTH &&
+      typeof item.reason === 'string' && item.reason.length <= 80 &&
+      typeof item.at === 'string' && Number.isFinite(Date.parse(item.at)))
+      .map(({ code, reason, at }) => ({ code, reason, at }))
+  }
+  library.documents.forEach((doc, i) => history(doc, i, value.documents))
+  library.trash?.forEach((doc, i) => history(doc, i, value.trash))
   const targets = new Set<string>()
   library.documents.forEach((doc, index) => {
     const link = storedLink(value.documents[index].sync)

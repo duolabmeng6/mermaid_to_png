@@ -2,7 +2,7 @@ import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
-  importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
+  importWorkDocument, withRevision, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
 import { documentTemplates } from '../data/examples'
 import { saveBlob } from '../utils/exportDiagram'
@@ -180,7 +180,7 @@ export function useWorkDocuments(
       if (update.keepBoth) {
         copy = createWorkDocument(doc, availableTitle(all, doc.title, ' 本地副本'))
       }
-      next = { ...update.incoming, id, sync: update.link }
+      next = { ...update.incoming, id, sync: update.link, revisions: toRaw(doc).revisions }
     }
     const documents = all.map(item => item.id === id ? next : item)
     const current = library.value.activeId === id
@@ -198,10 +198,25 @@ export function useWorkDocuments(
       code: template.code,
     }, title))
   }
-  function createFromDiagram(code: string) {
+  // Save both versions atomically. A failed write must leave the original in the editor.
+  function revise(id: string, expected: string, reason: string, replacement?: string) {
+    capture()
+    const current = active.value
+    if (!current || current.id !== id || current.code !== expected) return false
+    const next = withRevision(toRaw(current), reason)
+    if (replacement !== undefined) {
+      next.code = replacement
+      next.updatedAt = new Date().toISOString()
+      if (next.sync) next.sync = { ...next.sync, dirty: true }
+    }
+    if (!commit({ documents: library.value.documents.map(doc => doc.id === id ? next : doc) })) return false
+    if (replacement !== undefined) activate(next)
+    return true
+  }
+  function createFromDiagram(code: string, name = 'AI 图表') {
     if (!code.trim()) return false
     return addDocument(createWorkDocument({ code, settings: content.value.settings },
-      availableTitle(library.value.documents, 'AI 图表')))
+      availableTitle(library.value.documents, name)))
   }
   function duplicate(id = library.value.activeId) {
     capture()
@@ -416,7 +431,7 @@ export function useWorkDocuments(
     findDocument, saveNow, applySync: edit(applySync),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
-    selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), duplicate: edit(duplicate),
+    selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: edit(clearDocuments), restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }

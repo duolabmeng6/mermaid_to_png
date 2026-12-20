@@ -128,6 +128,42 @@ describe('WebDAV 与本地写入的交错', () => {
     return { ...test, id: doc.id, link, sent }
   }
 
+  it('替换时在同一次本地写入中保留原稿，云端与整库备份均不携带历史', async () => {
+    const { controls, content, data, id } = await linked()
+    const original = content.value.code
+    expect(await controls.revise(id, original, '清空前', '')).toBe(true)
+    expect(content.value.code).toBe('')
+    const local = parseLibrary(data.get(LIBRARY_KEY)!).documents[0]
+    expect(local.sync?.dirty).toBe(true)
+    expect(local.revisions?.[0].code).toBe(original)
+    expect(serializeWorkDocument(local)).not.toContain('初始内容')
+    const { serializeLibraryFile } = await import('../utils/libraryFile')
+    expect(serializeLibraryFile(controls.library.value)).not.toContain('初始内容')
+    expect(await controls.revise(id, original, '过期', '不应写入')).toBe(false)
+    for (let i = 0; i < 12; i++) await controls.revise(id, content.value.code, '替换前', '版本' + i)
+    expect(controls.active.value?.revisions?.map(item => item.code)).toEqual(
+      Array.from({ length: 8 }, (_, i) => '版本' + (10 - i)))
+  })
+
+  it('收到远端版本后仍能从本地历史取回原稿', async () => {
+    const { controls, content, id, link, sent } = await linked()
+    expect(await controls.revise(id, initial.code, '手动保存')).toBe(true)
+    const incoming = createWorkDocument({ ...initial, code: 'flowchart LR\nA --> B' }, '新图')
+    expect(await controls.applySync(id, link, { kind: 'pull', link, incoming, expected: sent, keepBoth: false })).toBe(true)
+    expect(content.value.code).toBe(incoming.code)
+    expect(controls.active.value?.revisions?.[0].code).toBe(initial.code)
+  })
+
+  it('空间不足时清空操作中止，原稿和关联状态不变', async () => {
+    const { controls, content, id } = await linked()
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })
+    expect(await controls.revise(id, content.value.code, '清空前', '')).toBe(false)
+    expect(controls.active.value?.code).toBe(initial.code)
+    expect(controls.active.value?.sync?.dirty).toBe(false)
+    expect(content.value.code).toBe(initial.code)
+    expect(controls.status.value).toContain('空间不足')
+  })
+
   async function pendingUpload() {
     const test = await linked()
     test.content.value.code = '已存本地，等待上传'

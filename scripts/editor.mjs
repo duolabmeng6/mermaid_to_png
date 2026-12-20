@@ -149,6 +149,7 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
   await verifyText(text)
   assert.deepEqual(await state(), saved)
   await button('清空').click()
+  await button('确认清空').click()
   await gutter(1)
   await button('撤销上一步操作').click()
   await verifyText(text)

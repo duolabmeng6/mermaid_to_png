@@ -7,7 +7,7 @@ import {
   ChevronRight,
   Code2,
   LoaderCircle,
-  RotateCcw,
+  History,
   Trash2,
 } from '@lucide/vue'
 import { countBreaks } from '../utils/extractMermaidBlocks'
@@ -27,7 +27,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   'update:collapsed': [value: boolean]
-  reset: []
+  example: [value: DiagramExample]
+  versions: []
   clear: []
 }>()
 
@@ -86,11 +87,6 @@ const status = computed(() => {
   }
   return { label: '语法有效', className: 'is-valid', icon: CheckCircle2 }
 })
-
-function useExample(example: DiagramExample) {
-  emit('update:modelValue', example.code)
-  nextTick(() => textarea.value?.focus())
-}
 
 function createSnapshot(): EditorSnapshot {
   const target = textarea.value
@@ -236,17 +232,18 @@ watch(
             :key="example.id"
             class="example-button"
             type="button"
-            @click="useExample(example)"
+            :title="example.id === 'flowchart' ? '恢复默认示例' : '试用' + example.name + '示例'"
+            @click="emit('example', example)"
           >
             {{ example.name }}
           </button>
         </div>
         <div class="editor-actions">
-          <button class="text-button" type="button" title="恢复默认示例" @click="emit('reset')">
-            <RotateCcw :size="15" />
-            重置
+          <button class="text-button" type="button" title="查看和保存本地历史版本" aria-label="版本历史" @click="emit('versions')">
+            <History :size="15" />
+            版本
           </button>
-          <button class="text-button text-button--danger" type="button" @click="emit('clear')">
+          <button class="text-button text-button--danger" type="button" :disabled="!modelValue" @click="emit('clear')">
             <Trash2 :size="15" />
             清空
           </button>

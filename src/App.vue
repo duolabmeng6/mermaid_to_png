@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
+import type { DiagramExample } from './types/diagram'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import { useWorkDocuments } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
@@ -213,14 +214,15 @@ function loadDocument(document: WorkDocument) {
   activeDiagramIndex.value = 0
 }
 
-function resetCode() {
-  updateSource(defaultDiagramCode)
-  showToast('已恢复默认流程图', 'success')
-}
-
-function clearCode() {
-  updateSource('')
-  showToast('编辑区已清空', 'success')
+const SourceDialog = defineAsyncComponent(() => import('./components/SourceDialog.vue'))
+const sourceAction = shallowRef<DiagramExample | 'history' | 'clear'>()
+function openSourceAction(action: NonNullable<typeof sourceAction.value>) {
+  if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
+  if (typeof action === 'object' && !code.value.trim()) {
+    updateSource(action.code)
+    return
+  }
+  sourceAction.value = action
 }
 
 function rememberEditingSurface(event: FocusEvent) {
@@ -686,6 +688,8 @@ onBeforeUnmount(() => {
     <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :documents="documents" :ai="aiSettings"
       :disabled="isExporting" @close="closeSettings" @saved="saveAssistant" />
 
+    <SourceDialog v-if="sourceAction" :action="sourceAction" :documents="documents" :source="code"
+      :count="diagrams.length" @close="sourceAction = undefined" @done="showToast($event, 'success')" />
     <main class="workspace">
       <div
         class="workspace-grid"
@@ -705,8 +709,9 @@ onBeforeUnmount(() => {
           :is-rendering="isRendering"
           :diagram-count="diagrams.length"
           :is-markdown-input="isMarkdownInput"
-          @reset="resetCode"
-          @clear="clearCode"
+          @example="openSourceAction"
+          @versions="openSourceAction('history')"
+          @clear="openSourceAction('clear')"
         />
 
         <MermaidThumbnailList

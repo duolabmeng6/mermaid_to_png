@@ -140,6 +140,9 @@ try {
   await click('退出全屏')
   for (const example of ['时序图', '类图', '甘特图', '流程图']) {
     await click(example)
+    await page.locator('.source-dialog img').waitFor()
+    await click('另存为本地文档')
+    await page.locator('.source-dialog').waitFor({ state: 'hidden' })
     await ready()
     const flow = example === '流程图'
     assert.equal(await page.getByLabel('流程图排版').count(), Number(flow))
@@ -219,10 +222,14 @@ try {
     await ready()
   }
   await click('清空')
+  await click('确认清空')
   await page.locator('.empty-state').waitFor()
   await editor.fill('flowchart LR\n A[')
   await page.locator('.render-status.is-error').waitFor()
   await page.locator('[title="恢复默认示例"]').click()
+  await click('替换原稿…')
+  await click('确认替换')
+  await page.locator('.source-dialog').waitFor({ state: 'hidden' })
   await ready()
   assert.equal(await button('新建脑图').count(), 0)
   await click('新建文档')
