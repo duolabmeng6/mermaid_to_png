@@ -4,7 +4,8 @@ import { ChevronDown, Cloud, HardDrive, LoaderCircle, Pencil, FileText, RefreshC
 import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { isComposingKey } from '../utils/editorInteraction'
-import { displayName, isLibraryName, readDav, type DavEntry } from '../utils/webDav'
+import DavTitleSearch from './DavTitleSearch.vue'
+import { isLibraryName, readDav, type DavEntry } from '../utils/webDav'
 import { MAX_TITLE_LENGTH, searchDocuments, type WorkDocument } from '../utils/workDocuments'
 import type { LibraryFile } from '../utils/libraryFile'
 import PickerRows from './PickerRows.vue'
@@ -32,7 +33,7 @@ const recent = computed(() => open.value ? searchDocuments(props.documents, '', 
 const locals = computed(() => !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
 const remote = computed(() => {
   if (!open.value) return []
-  return !key.value ? entries.value : entries.value.filter(item => displayName(item).toLowerCase().includes(key.value))
+  return !key.value ? entries.value : entries.value.filter(item => props.sync.titles.matches(item, key.value))
 })
 const count = computed(() => locals.value.length + remote.value.length)
 const remoteIndex = computed(() => cursor.value - locals.value.length)
@@ -235,11 +236,12 @@ function cancelRename(event: KeyboardEvent) {
           <div v-else-if="!connection && !restoring && !retrying && (expired || directory.warning.value)" class="warning" role="status">
             {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
           </div>
+          <DavTitleSearch v-if="connection && key && !error && !refreshing" :sync="sync" />
           <PickerRows v-if="remote.length" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
             :cursor="remoteIndex" :prefix="id + '-dav-'" @highlight="cursor = locals.length + $event"
             @choose="choose(locals.length + $event)" />
           <div v-else-if="connection && !error" class="no-match" role="status">
-            {{ refreshing ? '正在读取目录…' : key ? '没有匹配的远端文件' : '这里还没有工坊文档' }}
+            {{ refreshing ? '正在读取目录…' : key ? (sync.titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件') : '这里还没有工坊文档' }}
           </div>
         </div>
         <div class="key-hints" aria-hidden="true" @mousedown.prevent>

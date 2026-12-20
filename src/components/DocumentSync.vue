@@ -91,7 +91,8 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       <header>
         <div class="symbol"><Cloud v-if="link" :size="20" /><HardDrive v-else :size="20" /></div>
         <div>
-          <strong :title="link?.name">{{ link ? link.name.slice(0, -DOCUMENT_EXTENSION.length) : '本地自动保存' }}</strong>
+          <strong :title="link?.name">{{ link ? active?.title : '本地自动保存' }}</strong>
+          <small v-if="link && active?.title !== link.name.slice(0, -DOCUMENT_EXTENSION.length)" :title="link.name">远端文件名 {{ link.name }}</small>
           <small>{{ link ? '上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
         </div>
       </header>

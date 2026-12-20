@@ -10,6 +10,7 @@ import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
 import { serializeWorkDocument, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
+import DavTitleSearch from './DavTitleSearch.vue'
 import FileActions from './FileActions.vue'
 import StudioSelect from './StudioSelect.vue'
 import { saveBlob } from '../utils/exportDiagram'
@@ -28,7 +29,7 @@ const { entries, expired, retrying, retryText, restoring, canRequest } = directo
 const query = ref('')
 const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
-  return term ? entries.value.filter(e => displayName(e).toLowerCase().includes(term)) : entries.value
+  return term ? entries.value.filter(e => props.sync.titles.matches(e, term)) : entries.value
 })
 const { list, rows, padding, reset } = useListWindow(() => filtered.value, 70)
 watch(query, reset)
@@ -102,6 +103,7 @@ async function inspect(item: DavEntry, next: 'view' | 'update' | 'remove') {
   const preview = await run(async signal => {
     const file = await readDav(connection.value!, item, signal)
     if (signal.aborted) return
+    if (file.kind === 'document') props.sync.titles.remember(item, file.document.title)
     if (next !== 'view' && !file.entry.etag) {
       throw new Error('服务器未提供强 ETag，无法核对文件版本。可查看、下载或另存为新文件。')
     }
@@ -204,7 +206,7 @@ onBeforeUnmount(() => {
       <div class="dav-bar">
         <label class="search">
           <Search :size="16" aria-hidden="true" />
-          <input v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索远端文件" />
+          <input v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索文档标题或文件名" />
         </label>
         <button v-if="retrying" type="button" class="quiet" :disabled="blocked || !canRequest" @click="directory.retryNow">
           <RefreshCw :size="14" :class="{ spinning: restoring }" />立即重连
@@ -217,16 +219,17 @@ onBeforeUnmount(() => {
           <CloudUpload :size="15" />关联当前文档
         </button>
       </div>
+      <DavTitleSearch v-if="query.trim() && !refreshing && !error" :sync="sync" />
       <div ref="list" class="remote-list" :style="padding">
         <div v-if="!filtered.length" class="empty">
           <FolderOpen :size="28" />
-          <strong>{{ refreshing ? '正在读取目录…' : query.trim() ? '没有匹配的远端文件' : '这里还没有工坊文档' }}</strong>
+          <strong>{{ refreshing ? '正在读取目录…' : query.trim() ? (sync.titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件') : '这里还没有工坊文档' }}</strong>
           <button v-if="query.trim()" class="quiet accent" type="button" @click="query = ''">清除搜索</button>
           <small v-else>只显示此目录内的工坊文档和文档库 JSON 文件。</small>
         </div>
         <template v-else>
           <div class="heading" aria-hidden="true">
-            <span class="remote-name">远端文件名</span><span class="location">本机关联</span>
+            <span class="remote-name">文档标题 / 文件名</span><span class="location">本机关联</span>
             <span class="modified">远端修改时间</span><span class="actions">操作</span>
           </div>
           <div class="file-list">
@@ -235,8 +238,9 @@ onBeforeUnmount(() => {
                 <span class="kind"><component :is="isLibraryName(item.name) ? Files : FileJson" :size="17" /></span>
                 <div>
                   <button type="button" class="quiet" :title="item.name" :disabled="blocked || !canRequest"
-                    @click="inspect(item, 'view')">{{ displayName(item) }}</button>
-                  <small>{{ isLibraryName(item.name) ? '文档库备份' : '工坊文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
+                    @click="inspect(item, 'view')">{{ sync.titles.title(item) }}</button>
+                  <small v-if="sync.titles.alias(item)" class="alias" :title="item.name">远端文件名 {{ item.name }}</small>
+                  <small v-else>{{ isLibraryName(item.name) ? '文档库备份' : '工坊文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
                 </div>
               </div>
               <div class="location">
@@ -391,6 +395,7 @@ button:disabled { opacity: .55; cursor: default; }
 .heading { padding-block: 0; height: 36px; color: var(--text-muted); font-size: 12px; font-weight: 600; background: var(--surface-soft); position: sticky; top: 0; z-index: 1; }
 .remote-name { display: flex; align-items: center; min-width: 0; flex: 1; gap: 12px; margin-right: 12px; }
 .remote-name > div { min-width: 0; }
+.remote-name .alias { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kind { display: flex; color: #167a9b; padding: 9px; background: #e6f6fb; border-radius: 10px; }
 .remote-name button { display: block; text-align: left; text-overflow: ellipsis; overflow: hidden; max-width: 100%; padding: 0; min-height: 24px; font-size: 13px; color: var(--text-primary); }
 .remote-name button:hover:enabled { background: transparent; text-decoration: underline; }

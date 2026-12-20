@@ -7,7 +7,7 @@ import { useListWindow } from '../composables/useListWindow'
 import type { DavSync } from '../composables/useDavSync'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { diagramHeader } from '../utils/mermaidSourceLines'
-import { displayName, isLibraryName, type DavEntry } from '../utils/webDav'
+import { isLibraryName, type DavEntry } from '../utils/webDav'
 import type { WorkDocument } from '../utils/workDocuments'
 
 const props = defineProps<{
@@ -54,10 +54,11 @@ function remoteInfo(item: DavEntry) {
   const linked = props.sync.byName(item.name)
   const current = linked && linked.id === props.sync.active.value?.id
   const action = archive ? '预览导入' : current ? '当前文档' : linked ? '继续编辑' : '打开编辑'
+  const alias = props.sync.titles.alias(item)
   const type = archive ? '整库备份' : linked ? props.sync.stateOf(linked).title : '仅远端'
   return {
-    key: item.name, title: displayName(item), active: false,
-    detail: [type, item.modified === null ? '' : modified.format(new Date(item.modified))].filter(Boolean).join(' · '),
+    key: item.name, title: props.sync.titles.title(item), active: false,
+    detail: [type, alias ? '远端文件名 ' + alias : item.modified === null ? '' : modified.format(new Date(item.modified))].filter(Boolean).join(' · '),
     icon: archive ? Files : Cloud, tone: archive ? 'amber' : 'blue', action,
     pending: props.pending === item.name, disabled: !props.sync.canRequest.value && !linked,
   }
@@ -85,7 +86,7 @@ defineExpose({ reveal: showCurrent })
         <span class="kind" :class="row.tone"><component :is="row.icon" :size="17" aria-hidden="true" /></span>
         <span class="summary">
           <strong :title="row.title">{{ row.title }}</strong>
-          <small>{{ row.detail }}</small>
+          <small :title="row.detail">{{ row.detail }}</small>
         </span>
         <LoaderCircle v-if="row.pending" class="spinning" :size="16" />
         <Check v-else-if="row.active" :size="17" :stroke-width="2.5" aria-hidden="true" />

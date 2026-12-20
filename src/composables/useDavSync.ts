@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, shallowReactive, watch } from 'vu
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
 import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
 import { LIBRARY_KEY, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
+import { useDavTitles } from './useDavTitles'
 import { useDavDirectory } from './useDavDirectory'
 import type { WorkDocuments } from './useWorkDocuments'
 
@@ -97,6 +98,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     return index
   })
   const byName = (name: string) => linkedDocuments.value.get(name)
+  const titles = useDavTitles(directory, byName)
   function cancelTimer(id: string) {
     window.clearTimeout(timers.get(id))
     timers.delete(id)
@@ -446,7 +448,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
   return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, canRequest, error, conflict,
-    byName, save, bind, openRemote, unlink, afterDialogClose,
+    byName, titles, save, bind, openRemote, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }
 
