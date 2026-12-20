@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { Copy, Download, Image, Scan, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { getPngOptions, createDownloadName, createPngBlob } from '../utils/exportDiagram'
+import { getPngOptions, createPngBlob } from '../utils/exportDiagram'
+import { downloadBase } from '../utils/exportNames'
+import ExportNameField from './ExportNameField.vue'
 import StudioSelect from './StudioSelect.vue'
 import { copyPng } from '../utils/copyPng'
 import type { DiagramDimensions, PngPadding, PngScale } from '../types/diagram'
 
 const props = defineProps<{
+  suggestion: string
   svg: string; dimensions: DiagramDimensions | null; backgroundColor: string; disabled: boolean
 }>()
+const filename = defineModel<string>('filename', { required: true })
 const scale = defineModel<PngScale>('scale', { required: true })
 const padding = defineModel<PngPadding>('padding', { required: true })
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -108,6 +112,7 @@ watch([scale, padding], () => {
     </header>
     <div class="png-preview-actions">
       <strong>导出设置</strong>
+      <ExportNameField v-model="filename" :suggestion="suggestion" extension="png" />
       <div v-if="highestAvailableScale" class="png-setting">
         <span>清晰度</span>
         <StudioSelect v-model="scale" label="PNG 清晰度" :options="scaleOptions" />
@@ -126,7 +131,7 @@ watch([scale, padding], () => {
       <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
         <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}
       </button>
-      <a v-if="imageUrl" :href="imageUrl" :download="createDownloadName('png')">
+      <a v-if="imageUrl" :href="imageUrl" :download="downloadBase(filename, suggestion) + '.png'">
         <Download :size="16" aria-hidden="true" />下载这张 PNG
       </a>
     </div>
@@ -165,8 +170,8 @@ h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
   grid-area: 2 / 2 / 4 / 3;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 22px;
+  gap: 12px;
+  padding: 19px 22px;
   overflow-y: auto;
   border-left: 1px solid var(--border);
   font-size: 14px;

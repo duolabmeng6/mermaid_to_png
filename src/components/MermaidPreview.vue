@@ -58,6 +58,8 @@ import type { NodeSizing } from '../utils/diagramAppearance'
 import DiagramAppearancePanel from './DiagramAppearancePanel.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
 import { revealMindmapNode } from '../utils/mindmapView'
+import ExportNameField from './ExportNameField.vue'
+import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import MindmapOutline from './MindmapOutline.vue'
@@ -144,6 +146,7 @@ const props = defineProps<{
   exportImage: RenderedMermaidDiagram | null
   exportError: string
   diagramTitle: string
+  downloadTitle: string
   activeDiagramIndex: number
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
@@ -171,7 +174,7 @@ const emit = defineEmits<{
   locateSource: []
   startDiagram: [source: string]
   assistant: []
-  exportSvg: []
+  exportSvg: [name: string]
   exportZip: []
   styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
@@ -395,6 +398,26 @@ const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
 const canExport = computed(() => !props.draftNode && previewReady.value && !!props.exportImage && !props.isExporting)
 const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 && !props.isExporting)
+
+const filename = ref(props.downloadTitle)
+const nameDialog = ref<HTMLDialogElement>()
+const svgName = ref('')
+watch([() => props.downloadTitle, () => props.activeDiagramIndex], () => {
+  nameDialog.value?.close()
+  filename.value = props.downloadTitle
+})
+async function editDownloadName() {
+  svgName.value = filename.value
+  nameDialog.value?.showModal()
+  await nextTick()
+  nameDialog.value?.querySelector('input')?.select()
+}
+function exportNamedSvg() {
+  if (!canExport.value) return
+  filename.value = downloadBase(svgName.value, props.downloadTitle)
+  nameDialog.value?.close()
+  emit('exportSvg', filename.value)
+}
 
 const baseSizeLabel = computed(() => {
   if (!props.preview) return '等待预览'
@@ -1655,13 +1678,18 @@ onBeforeUnmount(() => {
           class="button button--secondary"
           type="button"
           :disabled="!canExport"
-          @click="emit('exportSvg')"
+          :title="'下载 ' + downloadBase(filename, downloadTitle) + '.svg'"
+          @click="emit('exportSvg', downloadBase(filename, downloadTitle))"
         >
           <LoaderCircle v-if="exportingType === 'svg'" class="spinning" :size="16" />
           <FileDown v-else :size="16" />
           导出 SVG
         </button>
-        <PngExportPreview :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
+        <button type="button" class="button button--secondary svg-name" :disabled="!canExport"
+          aria-label="修改导出文件名" title="修改文件名并下载 SVG" aria-haspopup="dialog" @click="editDownloadName">
+          <ChevronDown :size="14" />
+        </button>
+        <PngExportPreview v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
           v-model:scale="pngScale" v-model:padding="pngPadding" :background-color="backgroundColor" :disabled="!canExport" />
         <button
           v-if="diagramCount > 1"
@@ -1767,6 +1795,7 @@ onBeforeUnmount(() => {
 
     </div>
 
+    <slot name="batch" />
     <DiagramAppearancePanel v-show="appearancePanelOpen && supportsNodes"
       id="diagram-appearance-panel" v-model="nodeSizing" :mindmap="isMindmapDiagram" />
 
@@ -2095,6 +2124,17 @@ onBeforeUnmount(() => {
       </form>
     </dialog>
 
+    <dialog ref="nameDialog" class="export-title" aria-label="修改导出文件名" @keydown.stop>
+      <form @submit.prevent="exportNamedSvg">
+        <h3>导出 SVG</h3>
+        <ExportNameField v-model="svgName" :suggestion="downloadTitle" extension="svg" />
+        <p>本次打开的这张图会沿用此名称导出 PNG 和 SVG，文档名保持不变。</p>
+        <footer>
+          <button type="button" class="button button--secondary" @click="nameDialog?.close()">取消</button>
+          <button type="submit" class="button button--primary" :disabled="!canExport"><FileDown :size="15" />下载 SVG</button>
+        </footer>
+      </form>
+    </dialog>
     <slot />
   </section>
 </template>
@@ -2190,6 +2230,11 @@ onBeforeUnmount(() => {
   height: 30px;
 }
 
+.preview-header .export-actions > .svg-name { margin-left: -5px; padding: 0 3px; border-radius: 5px; color: var(--text-muted); }
+.export-title { width: min(410px, 90vw); padding: 22px; color: var(--text-secondary); font: 13px/1.6 var(--font-sans); }
+.export-title h3 { margin: 0 0 16px; font-size: 17px; color: var(--text-primary); }
+.export-title p { margin: 8px 0 20px; color: var(--text-muted); font-size: 12px; }
+.export-title footer { display: flex; justify-content: flex-end; gap: 8px; }
 .export-actions {
   display: flex;
   gap: 6px;

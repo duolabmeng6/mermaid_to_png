@@ -18,6 +18,8 @@ import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/node
 import { updateNodeAppearance, type NodeAppearance } from './utils/nodeAppearance'
 import { readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
+import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
+import BatchNotice from './components/BatchNotice.vue'
 import MermaidThumbnailList from './components/MermaidThumbnailList.vue'
 import { defaultDiagramCode, diagramExamples } from './data/examples'
 import {
@@ -338,7 +340,18 @@ function handleGlobalHistoryShortcut(event: KeyboardEvent) {
   if (navigateHistory(action)) event.preventDefault()
 }
 
-async function exportAsSvg() {
+const exportTitle = computed(() => diagramName(documents.active.value?.title ?? '图表',
+  activeDiagram.value?.title ?? null, activeDiagramIndex.value, diagrams.value.length))
+const batchReport = shallowRef<BatchReport>()
+const batchCurrent = computed(() => !!batchReport.value && canRetryBatch(batchReport.value, diagrams.value))
+watch([documentId, loadedRevision], () => { batchReport.value = undefined })
+
+function locateFailure(position: number) {
+  const failure = batchReport.value?.failures[position]
+  if (failure && batchCurrent.value) selectDiagram(failure.index, failure.message)
+}
+
+async function exportAsSvg(name: string) {
   const svg = exportImage.value?.exportSvg
   if (!svg || isRendering.value || displayedErrorMessage.value) return
 
@@ -346,7 +359,7 @@ async function exportAsSvg() {
   exportingType.value = 'svg'
   try {
     await Promise.resolve()
-    downloadSvg(svg, backgroundColor.value)
+    downloadSvg(svg, backgroundColor.value, name)
     showToast('SVG 矢量图已导出', 'success')
   } catch (error) {
     showToast(getErrorMessage(error), 'error')
@@ -356,21 +369,26 @@ async function exportAsSvg() {
   }
 }
 
-async function exportAllAsZip() {
+async function exportAllAsZip(retryFailed = false) {
   if (diagrams.value.length < 2 || isExporting.value) return
   if (diagrams.value.length > MAX_BATCH_DIAGRAMS) {
     showToast(`一次最多打包 ${MAX_BATCH_DIAGRAMS} 张图，请分批导出。`, 'error')
     return
   }
 
-  const batch = [...diagrams.value]
+  const blocks = [...diagrams.value]
+  if (retryFailed && !batchCurrent.value) return
+  const indices = retryFailed ? batchReport.value!.failures.map(item => item.index) : blocks.map((_, i) => i)
+  const batch = indices.map(i => blocks[i])
+  const revision = loadedRevision.value
+  const archiveName = downloadBase(documents.active.value?.title ?? '图表') + (retryFailed ? '-补导.zip' : '.zip')
   const selectedTheme = theme.value
   const selectedLayout = layout.value
   const selectedNodeSizing = { ...nodeSizing.value }
   const selectedScale = pngScale.value
   const selectedBackground = backgroundColor.value
   const selectedPadding = pngPadding.value
-  const failures: Array<{ index: number; title: string | null; message: string }> = []
+  const failures: BatchFailure[] = []
   let successCount = 0
   let totalPngBytes = 0
   let batchLimitError = ''
@@ -415,7 +433,7 @@ async function exportAllAsZip() {
           batchLimitError = '批量 PNG 总大小超过 200 MB，请降低清晰度或分批导出。'
           for (let skippedIndex = index; skippedIndex < batch.length; skippedIndex += 1) {
             failures.push({
-              index: skippedIndex,
+              index: indices[skippedIndex],
               title: batch[skippedIndex].title,
               message: batchLimitError,
             })
@@ -423,18 +441,19 @@ async function exportAllAsZip() {
           break
         }
         archive ??= createZipArchive()
-        await archive.addFile(createBatchEntryName(diagram.title ?? '', index), blob)
+        await archive.addFile(createBatchEntryName(diagram.title ?? '', indices[index]), blob)
         totalPngBytes += blob.size
         successCount += 1
       } catch (error) {
         failures.push({
-          index,
+          index: indices[index],
           title: diagram.title,
           message: getErrorMessage(error),
         })
       }
     }
 
+    if (revision === loadedRevision.value) batchReport.value = failures.length ? { blocks, failures } : undefined
     if (!archive || successCount === 0) {
       throw new Error(
         batchLimitError || '所有图表都导出失败，请检查 Mermaid 语法或降低 PNG 清晰度。',
@@ -451,11 +470,11 @@ async function exportAllAsZip() {
       await archive.addFile('导出失败.txt', report)
     }
 
-    await archive.finish()
+    await archive.finish(archiveName)
     showToast(
       failures.length > 0
         ? `ZIP 已导出：成功 ${successCount} 张，失败 ${failures.length} 张`
-        : `ZIP 已导出：共 ${successCount} 张 PNG`,
+        : retryFailed ? `已补导 ${successCount} 张 PNG` : `ZIP 已导出：共 ${successCount} 张 PNG`,
       'success',
     )
   } catch (error) {
@@ -875,6 +894,7 @@ onBeforeUnmount(() => {
           :export-image="exportImage"
           :export-error="exportError"
           v-model:export-scope="exportScope"
+          :download-title="exportTitle"
           :diagram-title="activeDiagram?.title || documents.active.value?.title || '当前图'"
           :issue-hint="issue?.hint"
           @locate-source="locateSource(issue?.line)"
@@ -909,6 +929,10 @@ onBeforeUnmount(() => {
           @share-view="shareView"
           @move-node="moveNode"
         >
+          <template #batch>
+            <BatchNotice v-if="batchReport" :report="batchReport" :current="batchCurrent" :busy="isExporting || !!draftNode"
+              @locate="locateFailure" @retry="exportAllAsZip(true)" @dismiss="batchReport = undefined" />
+          </template>
           <div id="preview-toast-host" role="status" aria-label="操作提示" aria-atomic="true">
             <Transition name="toast">
               <div v-if="toast" ref="toastElement" :popover="toastPopover ? 'manual' : undefined" class="toast" :class="'toast--' + toast.type">

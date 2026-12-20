@@ -316,7 +316,8 @@ try {
   ]
   for (const [width, height] of sizes) {
     await desktop(width, height)
-    assert.equal(await page.locator('.export-actions button:visible').count(), 6)
+    assert.equal(await page.locator('.export-actions button:visible').count(), 7)
+    assert.ok(await button('修改导出文件名').isVisible())
     await inspect('flow' + width)
     await click('导出 PNG')
     await page.locator('dialog[open] img').waitFor()

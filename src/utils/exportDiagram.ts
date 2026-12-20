@@ -1,4 +1,5 @@
 import { Zip, ZipPassThrough } from 'fflate'
+import { downloadBase } from './exportNames'
 import { RenderCache } from './renderCache'
 import { pngScales, pngPaddings, type DiagramDimensions, type MermaidTheme, type PngPadding, type PngScale } from '../types/diagram'
 import { getThemePreset } from '../data/themePresets'
@@ -111,13 +112,7 @@ export function createDownloadName(extension: 'png' | 'svg' | 'zip', now = new D
 }
 
 export function createBatchEntryName(title: string, index: number): string {
-  const safeTitle = title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
-    .replace(/\s+/g, ' ')
-    .replace(/[. ]+$/g, '')
-    .trim()
-    .slice(0, 72)
-    .replace(/[\uD800-\uDBFF]$/, '')
+  const safeTitle = downloadBase(title.slice(0, 72).replace(/[\uD800-\uDBFF]$/, ''), '')
   const number = String(index + 1).padStart(2, '0')
   return `${number}-${safeTitle || `图表-${number}`}.png`
 }
@@ -127,8 +122,8 @@ export function createSvgBlob(svgSource: string, backgroundColor: string): Blob 
   return new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
 }
 
-export function downloadSvg(svgSource: string, backgroundColor: string): void {
-  saveBlob(createSvgBlob(svgSource, backgroundColor), createDownloadName('svg'))
+export function downloadSvg(svgSource: string, backgroundColor: string, base: string): void {
+  saveBlob(createSvgBlob(svgSource, backgroundColor), base + '.svg')
 }
 
 const pngCache = new RenderCache<{ blob: Blob; size: CanvasSize }>(16 * 1024 * 1024)
