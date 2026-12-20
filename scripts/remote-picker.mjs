@@ -209,6 +209,8 @@ try {
   await search.fill('本地草稿 500')
   await search.press('Enter')
   await closed()
+  await page.locator('.document-bar[aria-busy=false]').waitFor()
+  assert.equal(await page.locator('.document-title input').inputValue(), '本地草稿 500')
   assert.equal((await read()).activeId, 'local-499')
   assert.ok(!calls.some(method => ['PUT', 'DELETE'].includes(method)))
   assert.deepEqual(errors, [])
