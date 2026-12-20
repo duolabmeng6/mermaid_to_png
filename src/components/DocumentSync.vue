@@ -1,22 +1,56 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import {
-  ChevronDown, Cloud, CloudUpload, FolderOpen, HardDrive, RefreshCw, Settings2, Split,
+  ChevronDown, Cloud, CloudUpload, FolderOpen, HardDrive, LoaderCircle, RefreshCw, Settings2, Split,
 } from '@lucide/vue'
 import StorageBadge from './StorageBadge.vue'
+import AutoUploadSwitch from './AutoUploadSwitch.vue'
 import { useFloatingPanel } from '../composables/useFloatingPanel'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
 
 const props = defineProps<{ sync: DavSync; status: string; disabled: boolean }>()
-const emit = defineEmits<{ manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
-const { link, active, connected, connection, busy, stateOf, error, conflict, online, save } = props.sync
+const emit = defineEmits<{ cloud: []; manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
+const { link, active, connected, connection, busy, saving, stateOf, error, conflict, online, save, setAutomatic, directory } = props.sync
 const { id, trigger, panel, open, close, native } = useFloatingPanel()
 const platform = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
 const time = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-const unavailable = computed(() => !online.value || !connected.value)
-const state = computed(() => props.status === '已保存' ? stateOf(active.value) :
-  { kind: 'working' as const, title: props.status })
+const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+const { restoring } = directory
+const action = computed(() => {
+  if (restoring.value) return { label: '连接中…', icon: LoaderCircle }
+  if (saving.value && !link.value) return { label: '上传中…', icon: LoaderCircle }
+  if (!link.value) return { label: error.value ? '重试保存' : '保存至云端', icon: CloudUpload }
+  if (!connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
+  if (conflict.value) return { label: '处理冲突', icon: Split }
+  return { label: error.value ? '重试同步' : '立即同步', icon: RefreshCw }
+})
+const hint = computed(() => {
+  if (!online.value) return '联网后可继续同步'
+  if (!link.value) return connection.value ? '上传至 ' + connection.value.base + ' 并开启自动同步' : '先连接 WebDAV，再确认保存此文档'
+  if (!connected.value) return '连接原来的 WebDAV 账号和目录'
+  return link.value.name + ' · 上次同步 ' + time.format(new Date(link.value.syncedAt))
+})
+const detail = computed(() => {
+  if (!online.value) return !link.value && connection.value ? '离线 · 暂停上传' : ''
+  if (restoring.value) return ''
+  if (!link.value) return !connection.value ? '' : saving.value ? '等待云端确认' : error.value ? '本地文档已保留' : '上传后自动同步'
+  if (!connected.value || error.value || conflict.value) return '本地文档已保留'
+  if (saving.value) return '已保存到本地'
+  if (link.value.dirty) return link.value.auto ? '3 秒后自动上传' : '按 ' + platform + ' 同步'
+  return (link.value.auto ? '自动同步' : '手动同步') + ' · ' + clock.format(new Date(link.value.syncedAt))
+})
+function cloudAction() {
+  close()
+  if (!link.value) emit('cloud')
+  else if (!connected.value) emit('settings')
+  else if (conflict.value) emit('show', 'compare')
+  else void save()
+}
+const state = computed(() => {
+  if (props.status !== '已保存') return { kind: 'working' as const, title: props.status }
+  return stateOf(!link.value && saving.value ? undefined : active.value)
+})
 watch(() => active.value?.id, () => close())
 async function focusPanel() {
   trigger.value?.focus()
@@ -31,10 +65,18 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
 
 <template>
   <div class="sync-control" @keydown.esc.stop.prevent="close(true)">
+    <button type="button" class="cloud-action" :class="{ primary: connected && !link && online, attention: conflict || error }"
+      :disabled="disabled || saving || restoring || !online" :title="hint" :aria-description="hint" @click="cloudAction">
+      <component :is="action.icon" :size="16" aria-hidden="true" :class="{ spinning: action.icon === LoaderCircle }" />{{ action.label }}
+    </button>
     <button ref="trigger" type="button" class="save-status" :class="state.kind"
       :aria-expanded="open" :aria-controls="open ? id : undefined" aria-haspopup="dialog"
       title="保存与同步" @click="open = !open" @keydown.down.prevent="focusPanel">
-      <span role="status"><StorageBadge :state="state" /></span><ChevronDown :size="13" aria-hidden="true" />
+      <span role="status">
+        <StorageBadge :state="state" />
+        <small v-if="detail">{{ detail }}</small>
+      </span>
+      <ChevronDown :size="13" aria-hidden="true" />
     </button>
     <div v-if="open" :id="id" ref="panel" class="sync-panel" :popover="native ? 'auto' : undefined"
       role="dialog" aria-label="保存与同步">
@@ -42,27 +84,29 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         <div class="symbol"><Cloud v-if="link" :size="20" /><HardDrive v-else :size="20" /></div>
         <div>
           <strong :title="link?.name">{{ link ? link.name.slice(0, -DOCUMENT_EXTENSION.length) : '本地自动保存' }}</strong>
-          <small>{{ link ? 'WebDAV · 上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
+          <small>{{ link ? '上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
         </div>
       </header>
+      <div v-if="connected && connection" class="destination" :title="connection.base">
+        <Cloud :size="14" aria-hidden="true" /><span>{{ connection.base }}</span>
+      </div>
       <template v-if="link">
         <p v-if="!online" class="note">本机改动已保留。联网后可继续同步。</p>
-        <p v-else-if="!connected" class="note">{{ connection ? '当前连接与文档不匹配，请切换回原来的目录和账号。' : '请重新连接原来的 WebDAV 目录和账号。应用密码仅在本页使用。' }}</p>
+        <p v-else-if="!connected" class="note">{{ connection ? '当前连接与文档不匹配，请切换回原来的目录和账号。' : '请重新连接原来的 WebDAV 目录和账号。' }}</p>
         <p v-else-if="conflict" class="warning">两端都有新改动，已暂停同步。请选择要保留的版本。</p>
         <p v-else-if="error" class="warning">{{ error }} 本机文档已保留。</p>
         <button v-if="online && !connected" class="primary" type="button" @click="configure"><Cloud :size="15" />{{ connection ? '切换 WebDAV 连接' : '连接 WebDAV' }}</button>
         <button v-else-if="conflict" class="primary" type="button" :disabled="busy || disabled || !online" @click="show('compare')">
           <Split :size="15" />比较两个版本
         </button>
-        <button v-else class="primary" type="button" :disabled="busy || disabled || unavailable" @click="close(true); save()">
-          <RefreshCw :size="14" />{{ error ? '重试同步' : '立即同步' }}<kbd>{{ platform }}</kbd>
-        </button>
-        <p v-if="connected && online && !conflict && !error" class="preference">
-          {{ link.auto ? '已开启自动上传，停止编辑 3 秒后同步。' : '本地自动保存，按 ' + platform + ' 同步到 WebDAV。' }}
-        </p>
+        <AutoUploadSwitch v-else-if="connected" :enabled="link.auto" :disabled="busy || disabled" @change="setAutomatic">
+          {{ link.auto ? '停止编辑 3 秒后自动同步' : '点「立即同步」或按 ' + platform + ' 同步' }}
+        </AutoUploadSwitch>
       </template>
       <template v-else>
-        <p>将这份文档关联到 WebDAV，就能在其他电脑上接着编辑。</p>
+        <p v-if="error" role="alert" class="warning">{{ error }}</p>
+        <p v-if="connected">「保存至云端」会自动同步后续修改。要自定义文件名并手动同步，可选择「关联当前文档」。</p>
+        <p v-else>连接自己的 WebDAV 目录后，可以在其他电脑上接着编辑。</p>
         <button v-if="connected" class="primary" type="button" :disabled="busy || disabled || !online" @click="show('bind')">
           <CloudUpload :size="16" />关联当前文档
         </button>
@@ -77,7 +121,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
 </template>
 
 <style scoped>
-.sync-control { min-width: 0; font: 500 12px/1.5 var(--font-sans); }
+.sync-control { display: flex; align-items: center; flex: none; gap: 6px; font: 500 12px/1.5 var(--font-sans); }
 button, header, footer { display: flex; align-items: center; gap: 6px; }
 button {
   min-height: 32px; white-space: nowrap; padding: 6px 8px; border: none; border-radius: 8px; background: transparent;
@@ -85,8 +129,19 @@ button {
 }
 button:disabled { cursor: not-allowed; opacity: .6; }
 button:enabled:hover, .save-status[aria-expanded=true] { background: var(--surface-hover); color: var(--primary-strong); }
-.save-status { font-size: 12px; color: var(--text-muted); }
-.save-status span[role=status] { display: flex; }
+.cloud-action {
+  height: 34px; min-width: 111px; padding: 0 11px; justify-content: center;
+  border: 1px solid var(--border-strong); color: var(--primary-strong);
+  font-size: 13px; font-weight: 600;
+}
+.cloud-action.attention:enabled { color: #af2642; background: #fff2f4; border-color: #f5ccd4; }
+.save-status { min-height: 36px; font-size: 12px; padding: 3px 6px; color: var(--text-muted); }
+.save-status span[role=status] { display: grid; text-align: left; gap: 1px; }
+.save-status small { margin: 0 0 0 21px; font-size: 11px; line-height: 14px; color: var(--text-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .spinning { animation: spin 1s linear infinite; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .symbol { color: var(--primary-strong); }
 .save-status > svg { color: var(--text-faint); }
 .warning { color: #985105; background: #fff5e5; }
@@ -103,10 +158,12 @@ small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 12
 p { margin: 0 0 13px; font-weight: 400; line-height: 1.65; color: var(--text-secondary); white-space: normal; overflow-wrap: anywhere; }
 p.warning, .note { border-radius: 8px; padding: 9px 11px; font-size: 12px; }
 .note { background: var(--surface-soft); }
-.primary { width: 100%; justify-content: center; font-weight: 600; gap: 9px; min-height: 36px; }
+.sync-panel .primary { width: 100%; justify-content: center; font-weight: 600; gap: 9px; min-height: 36px; }
 .primary { background: var(--primary-strong); color: white; }
 .primary:hover:enabled { background: #453fc8; color: white; }
-kbd { padding: 0 5px; font: 500 11px/17px var(--font-sans); color: white; border: 1px solid #ffffff66; border-radius: 4px; }
-.preference { margin: 10px 0 0; color: var(--text-muted); font-size: 12px; }
+.destination { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); margin: 0 0 12px; }
+.destination svg { flex: none; }
+.destination span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.automatic { padding: 9px; background: var(--surface-soft); }
 footer { justify-content: space-between; margin: 12px -16px -10px; padding: 6px 8px 0; border-top: 1px solid var(--border); font-size: 12px; }
 </style>

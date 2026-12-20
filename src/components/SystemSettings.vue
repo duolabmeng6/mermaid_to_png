@@ -1,7 +1,7 @@
 <script lang="ts">
 type Tab = 'local' | 'dav' | 'ai'
-export type SettingsEntry = Tab | 'connect' | 'bind' | 'picker'
-export type SettingsDestination = 'local' | 'dav' | 'bind' | 'unlink' | 'compare' | 'export' | 'picker'
+export type SettingsEntry = Tab | 'connect' | 'bind' | 'cloud' | 'picker'
+export type SettingsDestination = 'local' | 'dav' | 'bind' | 'cloud' | 'unlink' | 'compare' | 'export' | 'picker'
 </script>
 
 <script setup lang="ts">
@@ -45,7 +45,7 @@ function close(action?: SettingsDestination) {
 }
 function connected() {
   if (props.entry === 'connect') close()
-  if (props.entry === 'bind' || props.entry === 'picker') close(props.entry)
+  if (props.entry === 'bind' || props.entry === 'cloud' || props.entry === 'picker') close(props.entry)
 }
 function saved(value: AssistantSettings | null) {
   emit('saved', value)
@@ -55,7 +55,7 @@ watch(() => props.ai, () => { aiRevision.value++ })
 onMounted(() => {
   const modal = dialog.value!
   modal.showModal()
-  if (props.entry === 'connect' || props.entry === 'bind' || props.entry === 'picker') {
+  if (props.entry === 'connect' || props.entry === 'bind' || props.entry === 'cloud' || props.entry === 'picker') {
     const input = modal.querySelector<HTMLInputElement>('.dav-settings input[type=url]')
     const field = input?.value ? modal.querySelector<HTMLInputElement>('#dav-password') : input
     field?.focus()

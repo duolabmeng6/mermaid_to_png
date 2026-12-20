@@ -40,7 +40,8 @@ function describe(code: string) {
 
 function localInfo(doc: WorkDocument) {
   const shape = describe(doc.code)
-  const status = doc.sync ? props.sync.stateOf(doc).title : '仅本地'
+  const state = props.sync.stateOf(doc)
+  const status = state.kind === 'local' ? '仅本地' : state.title
   return {
     ...shape, key: doc.id, title: doc.title, active: props.sync.active.value?.id === doc.id,
     detail: [shape.type, status, modified.format(new Date(doc.updatedAt))].join(' · '),

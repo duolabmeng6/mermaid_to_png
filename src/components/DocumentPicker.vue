@@ -267,6 +267,9 @@ function cancelRename(event: KeyboardEvent) {
 .document-title svg:first-child { color: var(--primary-strong); }
 input { min-width: 0; padding: 0; background: transparent; border: 0; color: var(--text-primary); font: 13px var(--font-sans); }
 input:focus { outline: none; }
+@media (width < 1410px) {
+  .document-picker .document-title input { width: clamp(104px, 100vw - 1176px, 153px); }
+}
 .document-title input { font-size: 14px; font-weight: 600; width: clamp(135px, 12vw, 280px); text-overflow: ellipsis; }
 .document-switch {
   justify-content: center; width: 36px; height: 32px; border: 0;

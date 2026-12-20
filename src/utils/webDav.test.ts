@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import {
-  changeDav, writeSyncFile, DavDeleteConfirmation, DavRevisionConflict, childName, davConnection, listDav, readDav, readSyncFile, remoteName, strongTag, type DavEntry,
+  changeDav, writeSyncFile, DavDeleteConfirmation, DavRevisionConflict, childName, cloudTitle, davConnection, listDav,
+  readDav, readSyncFile, remoteName, strongTag, suggestCloudCopy, type DavEntry,
 } from './webDav'
 import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
 import { serializeLibraryFile } from './libraryFile'
@@ -52,6 +53,24 @@ describe('WebDAV 地址和文档范围', () => {
     for (const invalid of ['', ' ', '目录/图', 'a?b', 'a%2fb', 'a'.repeat(81), '图'.repeat(80)]) {
       expect(() => remoteName(invalid, false)).toThrow()
     }
+  })
+  it('从本地标题生成合法的单文件名，保留副本编号和完整的 Unicode 字符', () => {
+    expect(cloudTitle(' 退款/审核:完成? ')).toBe('退款-审核-完成-')
+    expect(cloudTitle('  ')).toBe('未命名文档')
+    expect(cloudTitle('图'.repeat(80), 2)).toMatch(/^图+ 2$/)
+    const part = fc.constantFrom('🍊', '图', ' ', '#', '%2f', '\\', '/', ':', '"', '*', '\u202e', '\u0000', '\udc00', 'a')
+    fc.assert(fc.property(fc.array(part, { maxLength: 120 }), fc.integer({ min: 1, max: 100 }), (parts, copy) => {
+      const title = cloudTitle(parts.join(''), copy)
+      if (copy > 1) expect(title.endsWith(' ' + copy)).toBe(true)
+      const name = remoteName(title, false)
+      expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255)
+      expect(childName(base, encodeURIComponent(name))).toBe(name)
+    }))
+  })
+  it('为同名文档建议新名称时跳过云端已有文件和本机关联的文件', () => {
+    const entries = [{ ...entry, name: remoteName('RÉSUMÉ 2', false) }]
+    const linked = (name: string) => name === remoteName('résumé 3', false)
+    expect(suggestCloudCopy('résumé', entries, linked)).toBe('résumé 4')
   })
   it('只接受带双引号的强 ETag', () => {
     expect(strongTag('"v-1:22"')).toBe('"v-1:22"')

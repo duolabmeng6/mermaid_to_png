@@ -8,6 +8,7 @@ import type { DavSync } from '../composables/useDavSync'
 import type { DavConnection } from '../utils/webDav'
 import { sameAddress } from '../utils/davCredentials'
 import StorageBadge from './StorageBadge.vue'
+import AutoUploadSwitch from './AutoUploadSwitch.vue'
 import type { SettingsDestination } from './SystemSettings.vue'
 
 const props = defineProps<{ sync: DavSync; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
@@ -163,13 +164,11 @@ function disconnect() {
             <p class="filename" :title="link.name">远端文件　{{ link.name }}</p>
             <p v-if="!connected" class="warning">当前账号或目录与这份文档不匹配。请断开连接，再连接原来的 WebDAV 目录。</p>
             <p v-else-if="conflict" class="warning">两端都有修改。同步已暂停，请比较版本。</p>
-            <button type="button" class="automatic" role="switch" :aria-checked="link.auto"
-              aria-label="自动上传" :disabled="blocked || !!conflict || !connected" @click="setAutomatic(!link.auto)">
-              <span>自动上传<small>只对本机的这份文档生效，停止编辑 3 秒后上传。</small></span>
-              <span class="track" aria-hidden="true"></span>
-            </button>
+            <AutoUploadSwitch :enabled="link.auto" :disabled="blocked || !!conflict || !connected" @change="setAutomatic">
+              只对本机的这份文档生效，停止编辑 3 秒后上传。
+            </AutoUploadSwitch>
           </template>
-          <p v-else>{{ canLink ? '关联后，在另一台电脑的远端列表中选择「打开编辑」即可接着修改。' :
+          <p v-else>{{ canLink ? '在顶部点「保存至云端」开启自动上传。也可以在这里自定义文件名，按快捷键同步。' :
             '请先确认本地文档已保存，再关联到 WebDAV。' }}</p>
         </div>
         <p class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
@@ -248,16 +247,9 @@ h4 { font-size: 13px; margin: 0 0 11px; }
 .document { padding: 16px; border-radius: 12px; border: 1px solid var(--border); }
 .identity { justify-content: space-between; }
 .identity strong { font-size: 14px; }
-.automatic {
-  width: 100%; padding: 16px 0 0; margin: 15px 0 0; border: none; border-top: 1px solid var(--border);
-  border-radius: 0; text-align: left; justify-content: space-between; color: var(--text-primary); font-size: 13px;
-}
+.automatic { padding: 16px 0 0; margin: 15px 0 0; border: none; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .automatic:hover:enabled { background: transparent; }
 small { display: block; }
-.track { flex: none; padding: 3px; width: 35px; height: 20px; border-radius: 12px; background: #bcc5d5; }
-.track::before { display: block; content: ''; border-radius: 50%; width: 14px; height: 14px; background: white; box-shadow: 0 1px 4px #18274424; }
-[aria-checked=true] .track { background: var(--primary-strong); }
-[aria-checked=true] .track::before { transform: translateX(15px); }
 .shortcut { margin-top: 17px; }
 kbd { font: 550 11px var(--font-sans); padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; }
 .warning { border-radius: 8px; background: #fff4e6; color: #924b03; padding: 9px 11px; margin-top: 12px; overflow-wrap: anywhere; }

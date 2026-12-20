@@ -2,20 +2,27 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Cloud, CloudUpload, Download, FileText, Link2Off, Monitor, Split, X } from '@lucide/vue'
 import type { DavSync, Resolution } from '../composables/useDavSync'
+import { cloudTitle } from '../utils/webDav'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
 import { getThemePreset } from '../data/themePresets'
 import { changedSettings, syncPreview } from '../utils/syncPreview'
 import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { saveBlob } from '../utils/exportDiagram'
 
-const props = defineProps<{ sync: DavSync; action: 'bind' | 'compare' | 'unlink' }>()
+const props = defineProps<{
+  sync: DavSync
+  action: 'bind' | 'compare' | 'unlink'
+  cloud?: { id: string; title: string; suggestion?: string }
+}>()
 const emit = defineEmits<{ close: []; bound: [] }>()
-const { active, link, connection, busy, conflict, error, online } = props.sync
+const { active, link, connection, conflict, error, online } = props.sync
 const dialog = ref<HTMLDialogElement>()
-const name = ref((active.value?.title ?? '').replace(/[\\/:*?"<>|%\u0000-\u001f]/g, '-'))
-const warning = ref('')
+const owner = props.cloud?.id ?? active.value!.id
+const busy = computed(() => props.sync.isBusy(owner))
+const name = ref(props.cloud?.suggestion ?? cloudTitle(props.cloud?.title ?? active.value?.title ?? ''))
+const warning = ref(props.cloud?.suggestion ? '云端已有同名文件，请确认新文件名。' : '')
 const confirm = ref<Resolution>()
-const title = { bind: '关联当前文档', unlink: '解除 WebDAV 关联', compare: '选择要保留的版本' }
+const title = { bind: props.cloud ? '保存至云端' : '关联当前文档', unlink: '解除 WebDAV 关联', compare: '选择要保留的版本' }
 const versions = computed(() => {
   const local = active.value
   const remote = conflict.value?.remote
@@ -50,7 +57,7 @@ async function submit() {
   warning.value = ''
   try {
     if (props.action === 'bind') {
-      await props.sync.bind(name.value)
+      if (!await props.sync.bind({ id: owner, title: name.value, auto: !!props.cloud })) return
       emit('bound')
     } else if (props.action === 'unlink') {
       await props.sync.unlink()
@@ -76,7 +83,8 @@ async function submit() {
         <button type="button" class="quiet" :disabled="busy" aria-label="关闭" @click="dialog?.close()"><X :size="17" /></button>
       </header>
       <template v-if="action === 'bind'">
-        <p>将这份文档上传为新文件，本地仍会自动保存。</p>
+        <p v-if="cloud">「{{ cloud.title }}」会保留在本地，后续修改自动同步至此 WebDAV 目录。</p>
+        <p v-else>将这份文档上传为新文件，本地仍会自动保存。</p>
         <label class="field">远端文件名
           <span class="name">
             <FileText :size="16" /><input v-model="name" aria-label="远端文件名" :disabled="busy" required maxlength="80" autofocus />
@@ -84,7 +92,8 @@ async function submit() {
           </span>
         </label>
         <div class="folder" :title="connection?.base">{{ connection?.base }}</div>
-        <p class="hint">按 Ctrl / ⌘ + S 同步名称、源码和出图设置。也可在系统设置中开启自动上传。</p>
+        <p v-if="cloud" class="hint">这里只设置云端文件名，不会改动本地标题或覆盖已有文件。</p>
+        <p v-else class="hint">按 Ctrl / ⌘ + S 同步名称、源码和出图设置。也可在系统设置中开启自动上传。</p>
       </template>
       <template v-else-if="action === 'unlink'">
         <p>解除「{{ active?.title }}」的关联后，修改只保存在本地。两边的文件都会保留。</p>
@@ -131,7 +140,7 @@ async function submit() {
         <template v-else>
           <button type="button" :disabled="busy" @click="dialog?.close()">取消</button>
           <button type="submit" class="primary" :disabled="busy || (action === 'bind' && (!name.trim() || !online))">
-            {{ action === 'unlink' ? '解除关联' : busy ? '正在上传并核对…' : '上传并关联' }}
+            {{ action === 'unlink' ? '解除关联' : busy ? '正在上传并核对…' : cloud ? '保存至云端' : '上传并关联' }}
           </button>
         </template>
       </footer>

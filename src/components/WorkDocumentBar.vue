@@ -2,9 +2,10 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
 import {
-  ArrowUp, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
+  ArrowUp, Box, ChartGantt, Cloud, CloudUpload, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
+import { DavRevisionConflict, suggestCloudCopy } from '../utils/webDav'
 import { useListWindow } from '../composables/useListWindow'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'
@@ -30,12 +31,20 @@ const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
-const emit = defineEmits<{ cleared: [count: number]; imported: [message: string]; settings: [entry: SettingsEntry] }>()
+const emit = defineEmits<{
+  cleared: [count: number]
+  imported: [message: string]
+  settings: [entry: SettingsEntry]
+  uploadError: [message: string]
+}>()
 const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   restoreDocument, emptyTrash } = documents
 const { connection } = sync
+const cloudPrompt = ref<{ id: string; title: string; suggestion?: string }>()
+const createInCloud = ref(false)
+watch([connection, sync.online], () => { createInCloud.value = false })
 const syncAction = ref<'bind' | 'compare' | 'unlink'>()
 defineExpose({ navigate })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
@@ -58,7 +67,8 @@ const filter = ref<keyof typeof filters>('all')
 const subtitle = computed(() => {
   if (showDav.value) return connection.value?.base ?? '连接自己的 WebDAV 文件夹，跨电脑编辑文档'
   if (showTrash.value) return '这里只保留本地删除的文档，恢复后可重新关联到远端。'
-  return temporary.value ? '浏览器禁用了本地存储，请在离开前导出文档。' : '保存在此浏览器，只有已关联的文档会同步到 WebDAV。'
+  if (temporary.value) return '浏览器禁用了本地存储，请在离开前导出文档。'
+  return connection.value ? '点「保存至云端」保留本地文档，并自动同步这份文档的修改。' : '保存在此浏览器，只有已关联的文档会同步到 WebDAV。'
 })
 const query = ref('')
 const sort = ref<DocumentSort>('updatedAt')
@@ -190,7 +200,45 @@ function navigate(destination: SettingsDestination) {
   if (destination === 'picker') return picker.value?.showRemote()
   if (destination === 'local' || destination === 'dav') return openManager(destination)
   if (destination === 'export') return requestExport()
+  if (destination === 'cloud') {
+    if (active.value && !active.value.sync) confirmCloudName(active.value)
+    return
+  }
   syncAction.value = destination
+}
+
+function confirmCloudName(doc: WorkDocument, conflict?: DavRevisionConflict) {
+  const suggestion = conflict && suggestCloudCopy(doc.title, conflict.listing ?? sync.directory.entries.value, name => !!sync.byName(name))
+  cloudPrompt.value = { id: doc.id, title: doc.title, suggestion }
+  syncAction.value = 'bind'
+}
+
+function bound(id?: string) {
+  if (!id) return manager.value?.close()
+  const doc = documents.findDocument(id)
+  if (doc?.sync && manager.value?.open && scope.value === 'local') {
+    transferNotice.value = '「' + doc.title + '」' + (doc.sync.dirty ? '最新修改待同步' : '已保存至云端')
+  }
+}
+
+async function saveToCloud(doc = active.value) {
+  if (!doc || doc.sync || sync.isBusy(doc.id)) return
+  if (!connection.value) return emit('settings', 'cloud')
+  transferError.value = ''
+  transferNotice.value = ''
+  try {
+    if (await sync.bind({ id: doc.id, auto: true })) bound(doc.id)
+  } catch (e) {
+    const current = documents.findDocument(doc.id)
+    if (!current || !connection.value) return
+    const message = e instanceof Error ? e.message : '保存至云端失败，请重试。'
+    const inManager = manager.value?.open && scope.value === 'local'
+    if (e instanceof DavRevisionConflict && (inManager || doc.id === active.value?.id) &&
+        !document.querySelector('dialog[open]:not(.manager)')) {
+      confirmCloudName(current, e)
+    } else if (inManager) transferError.value = message
+    else emit('uploadError', doc.id === active.value?.id ? message : '「' + current.title + '」' + message)
+  }
 }
 
 async function linkDocument(doc: WorkDocument) {
@@ -226,6 +274,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument) {
   action.value = next
   target.value = document
   templateId.value = 'blank'
+  createInCloud.value = false
   title.value = document?.title ?? availableTitle(library.value.documents, '未命名文档')
   invalid.value = false
   await nextTick()
@@ -261,6 +310,7 @@ async function submitAction() {
   prompt.value?.close()
   if (action.value === 'clear') emit('cleared', count)
   if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
+  if (action.value === 'create' && createInCloud.value && connection.value && sync.online.value) void saveToCloud()
 }
 </script>
 
@@ -276,13 +326,13 @@ async function submitAction() {
     <input ref="fileInput" type="file" accept=".json,application/json" hidden
       @change="readFile" @cancel="pickingLibrary = false" />
     <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy"
-      @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
+      @cloud="saveToCloud()" @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
     <span v-else role="status" class="save-status notice">{{ status }}
       <button v-if="temporary" type="button" @click="requestExport">导出全部文档</button>
       <button v-else type="button" @click="exportDocument()">导出当前文档</button>
     </span>
-    <DavSyncDialog v-if="syncAction" :sync="sync" :action="syncAction"
-      @close="syncAction = undefined; sync.afterDialogClose()" @bound="manager?.close()" />
+    <DavSyncDialog v-if="syncAction" :sync="sync" :action="syncAction" :cloud="cloudPrompt"
+      @close="syncAction = undefined; cloudPrompt = undefined; sync.afterDialogClose()" @bound="bound(cloudPrompt?.id)" />
 
     <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="managerClosed">
       <template v-if="managerOpen">
@@ -339,7 +389,7 @@ async function submitAction() {
               </div>
             </div>
             <div ref="list" class="document-list">
-              <table v-if="results.length" :style="padding" :aria-rowcount="results.length + 1">
+              <table v-if="results.length" :class="{ connected: connection && !showTrash }" :style="padding" :aria-rowcount="results.length + 1">
                 <caption class="visually-hidden">{{ scopeTitle[scope] }}</caption>
                 <thead>
                   <tr>
@@ -368,16 +418,20 @@ async function submitAction() {
                         </div>
                       </div>
                     </td>
-                    <td v-if="!showTrash"><StorageBadge :state="sync.stateOf(doc)" compact /></td>
+                    <td v-if="!showTrash" :title="sync.problem(doc.id)"><StorageBadge :state="sync.stateOf(doc)" compact /></td>
                     <td><time :datetime="doc.updatedAt">{{ time.format(new Date(doc.updatedAt)) }}</time></td>
                     <td>
                       <div class="row-actions">
                         <button v-if="showTrash" type="button" class="purple" :disabled="busy"
                           @click="openDocument(restoreDocument(doc.id))"><RotateCcw :size="14" />恢复</button>
                         <button v-else type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
+                        <button v-if="!showTrash && !doc.sync && connection && !temporary && normalStatus" type="button"
+                          class="row-upload" :disabled="busy || !sync.online.value || sync.isBusy(doc.id)"
+                          :title="sync.problem(doc.id) || '上传这一份文档，后续修改自动同步到 ' + connection.base"
+                          @click="saveToCloud(doc)"><CloudUpload :size="14" />{{ sync.isBusy(doc.id) ? '保存中…' : sync.problem(doc.id) ? '重试保存' : '保存至云端' }}</button>
                         <FileActions :name="doc.title">
                           <template v-if="!showTrash">
-                            <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !sync.online.value"
+                            <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !sync.online.value || sync.isBusy(doc.id)"
                               @click="linkDocument(doc)"><Cloud :size="14" />{{ doc.id === library.activeId ? '关联到 WebDAV' : '打开并关联' }}</button>
                             <button v-else-if="doc.sync && doc.id === library.activeId" type="button" @click="emit('settings', 'dav')">
                               <Settings :size="14" />同步设置
@@ -414,7 +468,7 @@ async function submitAction() {
               </div>
               <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}共 {{ items.length }} 份</span>
               <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
-              <span v-else role="status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
+              <span v-else role="status" :title="normalStatus ? transferNotice : status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
               <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
             </footer>
           </template>
@@ -452,6 +506,11 @@ async function submitAction() {
               <component :is="templateIcons[item.id]" :size="18" aria-hidden="true" />{{ item.name }}
             </label>
           </fieldset>
+          <label v-if="action === 'create' && connection && !temporary && normalStatus" class="cloud-choice">
+            <input v-model="createInCloud" type="checkbox" :disabled="!sync.online.value" aria-label="同时保存至云端" />
+            <span>同时保存至云端<small :title="connection.base">{{ sync.online.value ? '保留本地文档，自动同步至 ' + connection.base : '网络已断开，可先创建本地文档' }}</small></span>
+            <Cloud :size="18" />
+          </label>
         </template>
         <template v-else-if="action === 'clear'">
           <p>将本地全部 <strong>{{ library.documents.length }} 份文档</strong>移到回收站，并打开一份空白文档。</p>
@@ -471,7 +530,7 @@ async function submitAction() {
           <button v-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy">
-            {{ submitLabels[action] }}
+            {{ action === 'create' && createInCloud ? '创建并同步' : submitLabels[action] }}
           </button>
         </div>
       </form>
@@ -562,6 +621,7 @@ th { height: 36px; color: var(--text-faint); font-size: 12px; font-weight: 600; 
 th.location-col { width: 153px; }
 th.updatedAt { width: 176px; }
 th:last-child { width: 126px; padding-right: 24px; text-align: right; }
+table.connected th:last-child { width: 210px; }
 th button { padding: 0; justify-content: flex-start; width: 100%; background: transparent; border: 0; color: inherit; }
 th button:focus-visible { outline-offset: -2px; }
 th svg { opacity: .35; }
@@ -591,8 +651,22 @@ small { display: block; margin-top: 4px; font-size: 11.5px; color: var(--text-fa
 time, footer { color: var(--text-faint); font-size: 12px; }
 .row-actions { justify-content: flex-end; gap: 2px; }
 .row-actions > button { padding-inline: 8px; border-color: transparent; background: transparent; }
+.row-actions > .row-upload { color: var(--primary-strong); background: #f0f1ff; min-height: 30px; }
+.row-actions > .row-upload:hover:enabled { background: #e2e5ff; }
+.cloud-choice {
+  display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 12px 13px;
+  background: var(--surface-soft); border: 1px solid var(--border); border-radius: 10px;
+  color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.cloud-choice:has(:checked) { border-color: #b4b6fa; background: #f4f4ff; }
+.cloud-choice input { min-height: 0; flex: none; margin: 0; width: 16px; height: 16px; accent-color: var(--primary-strong); }
+.cloud-choice span { min-width: 0; flex: 1; }
+.cloud-choice small { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.cloud-choice svg { color: var(--primary-strong); flex: none; }
 .empty-list { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
 footer { padding-block: 13px; font-size: 11.5px; gap: 6px; }
+footer [role=status] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+footer [role=alert] { white-space: normal; overflow-wrap: anywhere; }
 .clear-all { border-color: transparent; padding-inline: 3px; }
 .transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: 1px solid var(--border); padding-left: 10px; }
 .transfers button { padding-inline: 5px; color: var(--text-secondary); border-color: transparent; }

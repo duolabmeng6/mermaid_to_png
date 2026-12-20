@@ -202,9 +202,14 @@ button, select, textarea { font-family: inherit; }
   cursor: not-allowed;
 }
 
-@media (width < 1420px) {
+@media (width < 1550px) {
   .header-link span { display: none; }
   .header-link { padding-inline: 9px; }
+}
+
+@media (width < 1410px) {
+  .header-history .history-control span { display: none; }
+  .app-header { gap: 10px; padding-inline: 12px; }
 }
 
 .workspace {

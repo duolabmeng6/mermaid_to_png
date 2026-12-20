@@ -1,7 +1,7 @@
 import { toBase64 } from './base64'
 import { fingerprint } from './davSyncState'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, parseLibraryFile, type LibraryFile } from './libraryFile'
-import { importWorkDocument, MAX_DOCUMENT_FILE_BYTES, type WorkDocument } from './workDocuments'
+import { documentTitle, importWorkDocument, MAX_DOCUMENT_FILE_BYTES, type WorkDocument } from './workDocuments'
 
 export interface DavConnection { base: string; username: string; password: string }
 export interface DavSession extends DavConnection { account: string }
@@ -12,7 +12,9 @@ export type DavFile = { entry: DavEntry; source: string } &
 const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
   '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
 const changed = '远端文件已变化，请刷新列表并重新查看后再操作。'
-export class DavRevisionConflict extends Error {}
+export class DavRevisionConflict extends Error {
+  constructor(message: string, readonly listing?: DavEntry[]) { super(message) }
+}
 export class DavAuthenticationError extends Error {}
 
 export class DavDeleteConfirmation extends Error {
@@ -69,6 +71,17 @@ function checkName(name: string) {
   }
 }
 
+export function cloudTitle(title: string, copy = 1) {
+  const suffix = copy > 1 ? ' ' + copy : ''
+  const clean = title.trim().replace(/[\\/:*?"<>|%\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/gu, '-')
+  let text = documentTitle(clean, suffix)
+  const encoder = new TextEncoder()
+  while (encoder.encode(text + DOCUMENT_EXTENSION).length > 255) {
+    text = documentTitle(text.slice(0, text.length - suffix.length - 1), suffix)
+  }
+  return text
+}
+
 export function remoteName(title: string, library: boolean) {
   const text = title.trim()
   if (!text || text.length > 80 || /[\\/:*?"<>|%]/.test(text)) {
@@ -78,6 +91,17 @@ export function remoteName(title: string, library: boolean) {
   checkName(name)
   if (new TextEncoder().encode(name).length > 255) throw new Error('文件名太长，请缩短后重试。')
   return name
+}
+
+const nameKey = (name: string) => name.normalize().toLowerCase()
+
+export function suggestCloudCopy(title: string, entries: DavEntry[], linked: (name: string) => boolean) {
+  const occupied = new Set(entries.map(item => nameKey(item.name)))
+  for (let copy = 2; ; copy++) {
+    const suggestion = cloudTitle(title, copy)
+    const name = remoteName(suggestion, false)
+    if (!occupied.has(nameKey(name)) && !linked(name)) return suggestion
+  }
 }
 
 // Treat server hrefs as untrusted. Never send a credential, PUT or DELETE to a
@@ -252,8 +276,9 @@ export async function readSyncFile(connection: DavConnection, name: string, sign
 export async function createDav(connection: DavConnection, name: string, source: string, signal: AbortSignal) {
   checkName(name)
   const entries = await listDav(connection, signal)
-  if (entries.some(item => item.name.normalize().toLowerCase() === name.normalize().toLowerCase())) {
-    throw new Error('远端存在同名文件。请换个文件名，或取消后从列表查看已有文件。')
+  const key = nameKey(name)
+  if (entries.some(item => nameKey(item.name) === key)) {
+    throw new DavRevisionConflict('远端存在同名文件。请换个文件名，或取消后从列表查看已有文件。', entries)
   }
   await request(connection, signal, 'PUT', name, source)
 }

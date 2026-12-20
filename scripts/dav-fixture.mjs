@@ -71,6 +71,7 @@ const server = createServer(async (req, res) => {
   if (!name || name.includes('/')) return end(403)
   const file = files.get(name)
   if (method === 'GET' && file) {
+    if (options.failRead) return end(503)
     if (file.etag && headers['if-none-match'] === file.etag) return end(304)
     if (file.etag) res.setHeader('ETag', file.etag)
     return end(200, file.source)

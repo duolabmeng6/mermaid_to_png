@@ -83,6 +83,7 @@ jobs:
             node scripts/webdav.mjs
             node scripts/dav-login.mjs
             node scripts/settings.mjs
+            node scripts/cloud-save.mjs
             node scripts/sync.mjs
             node scripts/assistant.mjs
             node scripts/group-order.mjs

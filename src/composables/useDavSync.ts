@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
-import { writeSyncFile, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
+import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
 import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { useDavDirectory } from './useDavDirectory'
 import type { WorkDocuments } from './useWorkDocuments'
@@ -38,18 +38,27 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   const checking = shallowReactive(new Set<string>())
   const tags = shallowReactive(new Map<string, string | null>())
   const queue = new Map<string, Intent>()
+  // A confirmed PUT followed by a failed GET must only be verified on retry.
+  const unverified = new Map<string, { name: string; digest: string }>()
   const errors = shallowReactive(new Map<string, string>())
   const conflicts = shallowReactive(new Map<string, Conflict>())
   const currentId = computed(() => library.value.activeId)
   const link = computed(() => active.value?.sync)
   const connected = computed(() => !!connection.value && (!link.value || connection.value.account === link.value.account))
-  const busy = computed(() => jobs.has(currentId.value))
+  const isBusy = (id: string) => jobs.has(id)
+  const problem = (id: string) => errors.get(id)
+  const busy = computed(() => isBusy(currentId.value))
+  const saving = computed(() => busy.value && !checking.has(currentId.value))
   const uploading = computed(() => jobs.size > checking.size)
-  const error = computed(() => errors.get(currentId.value))
+  const error = computed(() => problem(currentId.value))
   const conflict = computed(() => conflicts.get(currentId.value))
   function stateOf(doc?: WorkDocument): StorageState {
     const target = doc?.sync
-    if (!doc || !target) return { kind: 'local', title: '已保存到本地' }
+    if (!target) {
+      if (doc && isBusy(doc.id)) return { kind: 'working', title: '正在保存至云端…' }
+      if (doc && problem(doc.id)) return { kind: 'error', title: unverified.has(doc.id) ? '云端待核对' : '云端保存失败' }
+      return { kind: 'local', title: '已保存到本地' }
+    }
     const { id } = doc
     if (jobs.has(id) && !checking.has(id)) return { kind: 'working', title: 'WebDAV 同步中…' }
     if (!online.value) return { kind: 'paused', title: target.dirty ? '离线 · 待同步' : '离线 · 已保存' }
@@ -98,12 +107,14 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     tags.delete(id)
     scheduled.delete(id)
     queue.delete(id)
+    unverified.delete(id)
     conflicts.delete(id)
     errors.delete(id)
   }
   function reset() {
     for (const id of [...jobs.keys(), ...timers.keys()]) forget(id)
     errors.clear()
+    unverified.clear()
     conflicts.clear()
     tags.clear()
     scheduled.clear()
@@ -121,32 +132,57 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     if (next && !conflicts.has(id)) void run(id, next)
   }
 
-  async function bind(title: string) {
-    const id = currentId.value
+  async function bind({ id, title, auto }: { id: string; title?: string; auto: boolean }) {
     const session = connection.value
-    if (!session || link.value || busy.value || temporary.value) throw new Error(localError)
-    const name = remoteName(title, false)
-    if (byName(name)) throw new Error('本机已有文档关联这个文件，请使用其他文件名。')
+    if (!session || !online.value) throw new Error('请先连接 WebDAV。')
+    if (findDocument(id)?.sync || isBusy(id) || temporary.value) throw new Error(localError)
     const controller = new AbortController()
     const { signal } = controller
     jobs.set(id, controller)
-    let created = false
+    errors.delete(id)
     try {
       if (!await docs.saveNow()) throw new Error(localError)
       signal.throwIfAborted()
-      const sent = serializeWorkDocument(findDocument(id)!)
-      await createDav(session, name, sent, signal)
-      created = true
-      directory.invalidate()
+      const doc = findDocument(id)
+      if (!doc || doc.sync) throw new Error(changed)
+      const retry = unverified.get(id)
+      const name = title === undefined && retry ? retry.name : remoteName(title ?? cloudTitle(doc.title), false)
+      if (byName(name)) throw new DavRevisionConflict('本机已有文档关联这个文件，请使用其他文件名。')
+      if (retry?.name !== name) {
+        const sent = serializeWorkDocument(doc)
+        const digest = await fingerprint(sent)
+        signal.throwIfAborted()
+        await createDav(session, name, sent, signal)
+        signal.throwIfAborted()
+        unverified.set(id, { name, digest })
+        directory.invalidate()
+      }
       const file = await readSyncFile(session, name, signal)
-      if (serializeWorkDocument(file.document) !== sent) throw new Error(changed)
-      const next = linked(session.account, name, await fingerprint(sent))
-      if (!await applySync(id, undefined, { kind: 'ack', link: next, sent }, signal)) throw new Error(localError)
+      const verified = serializeWorkDocument(file.document)
+      const digest = await fingerprint(verified)
+      signal.throwIfAborted()
+      if (digest !== unverified.get(id)?.digest) {
+        unverified.delete(id)
+        throw new DavRevisionConflict('云端内容有变化，请改用其他文件名保存。')
+      }
+      const next = linked(session.account, name, digest, auto)
+      if (!await applySync(id, undefined, { kind: 'ack', link: next, sent: verified }, signal)) throw new Error(localError)
+      signal.throwIfAborted()
+      unverified.delete(id)
       tags.set(id, file.entry.etag)
-      notify('已关联 WebDAV，另一台电脑可以打开编辑', 'success')
+      const latest = findDocument(id)
+      if (latest) {
+        const label = latest.sync?.dirty ? '已保存上一版，最新修改待同步' : auto ? '已保存至云端，后续自动同步' : '已关联 WebDAV，另一台电脑可以打开编辑'
+        notify((id === currentId.value ? '' : '「' + latest.title + '」') + label, 'success')
+      }
+      return true
     } catch (e) {
-      if (!signal.aborted) directory.expire(session, e)
-      throw new Error((created ? '文件已上传，但未建立同步关联。' : '') + message(e))
+      if (signal.aborted) return false
+      if (directory.expire(session, e)) throw e
+      const reason = (unverified.has(id) ? '文件已上传，但未完成核对。' : '') + message(e)
+      if (auto && findDocument(id)) errors.set(id, reason)
+      if (e instanceof DavRevisionConflict) throw e
+      throw new Error(reason)
     } finally { finish(id, controller) }
   }
 
@@ -314,7 +350,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   // library on every keystroke. Timers never carry credentials or document text.
   watch(() => library.value.documents.map(doc => [doc.id, doc.sync, doc.sync?.auto ? doc.updatedAt : '', doc.sync?.dirty] as const), rows => {
     const ids = new Set(rows.map(row => row[0]))
-    for (const id of [...jobs.keys(), ...errors.keys(), ...conflicts.keys(), ...timers.keys(), ...tags.keys()]) {
+    for (const id of [...jobs.keys(), ...errors.keys(), ...unverified.keys(), ...conflicts.keys(), ...timers.keys(), ...tags.keys()]) {
       if (!ids.has(id)) forget(id)
     }
     for (const [id, target, updated] of rows) {
@@ -388,7 +424,8 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   })
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
-  return { directory, connection, active, link, connected, busy, uploading, stateOf, online, error, conflict, byName, save, bind, openRemote, unlink, afterDialogClose,
+  return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, error, conflict,
+    byName, save, bind, openRemote, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }
 
