@@ -97,11 +97,15 @@ const isMarkdownInput = computed(() => {
   return !!first && !!code.value.slice(0, first.startOffset).trim()
 })
 
+const loadedRevision = ref(0)
+const previewTarget = computed(() => JSON.stringify([documentId.value, loadedRevision.value, activeDiagramIndex.value,
+  diagrams.value.length, isMarkdownInput.value, activeDiagram.value?.title]))
 const { preview, errorMessage, isRendering } = useMermaidRenderer(
   activeDiagramCode,
   theme,
   layout,
   nodeSizing,
+  previewTarget,
 )
 
 const displayedErrorMessage = computed(() => {
@@ -136,6 +140,13 @@ function updateSource(source: string) {
   const previous = diagrams.value
   code.value = source
   activeDiagramIndex.value = retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
+}
+
+async function locateSource(line = activeDiagram.value?.startLine ?? 1) {
+  if (mermaidPreview.value?.isFullscreen) await mermaidPreview.value.toggleFullscreen()
+  editorCollapsed.value = false
+  await nextTick()
+  mermaidEditor.value?.locateLine(line)
 }
 
 function selectDiagram(index: number) {
@@ -202,6 +213,7 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
 }
 
 function loadDocument(document: WorkDocument) {
+  loadedRevision.value++
   documentId.value = document.id
   code.value = document.code
   if (!document.code.trim()) editorCollapsed.value = false
@@ -737,6 +749,8 @@ onBeforeUnmount(() => {
           v-model:png-padding="pngPadding"
           :preview="preview"
           :active-diagram-code="activeDiagramCode"
+          :diagram-title="activeDiagram?.title || documents.active.value?.title || '当前图'"
+          @locate-source="locateSource()"
           :active-diagram-index="activeDiagramIndex"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"

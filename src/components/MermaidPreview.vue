@@ -136,6 +136,7 @@ const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'di
 const props = defineProps<{
   preview: RenderedMermaidDiagram | null
   activeDiagramCode: string
+  diagramTitle: string
   activeDiagramIndex: number
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling') => string | null
@@ -156,6 +157,7 @@ const pngScale = defineModel<PngScale>('pngScale', { required: true })
 const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
+  locateSource: []
   exportSvg: []
   exportZip: []
   styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
@@ -281,7 +283,7 @@ function cancelPendingFocus() {
   historyNodeAnchor = undefined
   pendingNode = undefined
 }
-defineExpose({ prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel, isFullscreen })
+defineExpose({ toggleFullscreen, prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel, isFullscreen })
 
 function handleSearchKeydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return
@@ -1256,7 +1258,9 @@ function resetPreviewAfterLayout(focusStage: boolean) {
     window.requestAnimationFrame(() => {
       resetPreviewPosition()
       if (focusStage) previewStage.value?.focus({ preventScroll: true })
-      else fullscreenButton.value?.focus({ preventScroll: true })
+      else if (document.activeElement === document.body || previewPanel.value?.contains(document.activeElement)) {
+        fullscreenButton.value?.focus({ preventScroll: true })
+      }
     })
   })
 }
@@ -1751,7 +1755,13 @@ onBeforeUnmount(() => {
         />
       </svg>
 
-      <div v-if="!svgMarkup && !isRendering" class="empty-state">
+      <div v-if="errorMessage && !svgMarkup && !isRendering" class="empty-state preview-error" role="status">
+        <span class="empty-icon"><AlertTriangle :size="25" /></span>
+        <h3>{{ diagramCount > 1 ? '第 ' + (activeDiagramIndex + 1) + ' 张 · ' : '' }}{{ diagramTitle }} 暂时无法预览</h3>
+        <p>请检查这张图的 Mermaid 源码。</p>
+        <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
+      </div>
+      <div v-else-if="!svgMarkup && !isRendering" class="empty-state">
         <span class="empty-icon"><FileCode2 :size="29" /></span>
         <h3>预览会显示在这里</h3>
         <p>在左侧粘贴 Markdown 文档或 Mermaid 代码，图表会自动生成。</p>
@@ -1764,7 +1774,8 @@ onBeforeUnmount(() => {
 
       <div v-if="errorMessage && svgMarkup" class="stale-preview-notice">
         <AlertTriangle :size="15" />
-        当前代码有误，暂时显示上一次成功的预览
+        当前源码有误，正在显示本图上次成功的预览
+        <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
     </div>
 
@@ -2665,6 +2676,14 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
 }
 
+.preview-error .empty-icon { color: #b94a37; background: #fff5f0; border-color: #fed8cd; box-shadow: none; }
+.preview-error h3 { max-width: 90%; overflow-wrap: anywhere; }
+.preview-error button, .stale-preview-notice button {
+  color: var(--primary-strong); background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: 7px; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.preview-error button { margin-top: 14px; }
+.stale-preview-notice button { padding: 0; border: 0; background: none; }
 .loading-overlay {
   position: absolute;
   inset: 0;

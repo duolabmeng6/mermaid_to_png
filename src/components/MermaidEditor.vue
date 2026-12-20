@@ -54,7 +54,23 @@ const editorValue = computed({
 })
 const canUndo = computed(() => history.undo.length > 0)
 const canRedo = computed(() => history.redo.length > 0)
-defineExpose({ canUndo, canRedo, navigateHistory })
+function locateLine(number: number) {
+  const target = textarea.value
+  if (!target) return
+  let start = 0
+  const value = target.value
+  for (let i = 1; i < number; i++) {
+    const end = value.indexOf('\n', start)
+    if (end < 0) break
+    start = end + 1
+  }
+  const end = value.indexOf('\n', start)
+  target.focus({ preventScroll: true })
+  target.setSelectionRange(start, end < 0 ? value.length : end)
+  target.scrollTop = Math.max(0, (number - 1) * lineHeight - target.clientHeight / 3)
+  target.scrollLeft = 0
+}
+defineExpose({ canUndo, canRedo, navigateHistory, locateLine })
 
 const lineCount = computed(() => countBreaks(editorValue.value) + 1)
 

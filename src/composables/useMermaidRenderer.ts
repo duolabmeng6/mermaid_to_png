@@ -72,6 +72,7 @@ export function useMermaidRenderer(
   theme: Ref<MermaidTheme>,
   layout: Ref<DiagramLayout>,
   nodeSizing: Ref<NodeSizing>,
+  target: Readonly<Ref<string>>,
 ) {
   const preview = shallowRef<RenderedMermaidDiagram | null>(null)
   const errorMessage = ref('')
@@ -79,7 +80,13 @@ export function useMermaidRenderer(
 
   // The document bar restores the saved document before this hook runs.
   onMounted(() => {
-    watch([code, theme, layout, nodeSizing], ([source, selectedTheme, selectedLayout, sizing], previous, cleanup) => {
+    watch([code, theme, layout, nodeSizing, target], ([source, selectedTheme, selectedLayout, sizing, owner], previous, cleanup) => {
+      // A last good render is only a typing aid for the same document and block.
+      const switched = owner !== previous[4]
+      if (switched) {
+        preview.value = null
+        errorMessage.value = ''
+      }
       if (!source.trim()) {
         preview.value = null
         errorMessage.value = ''
@@ -103,7 +110,7 @@ export function useMermaidRenderer(
       }
       // Debounce small edits only. Pasting, undoing cached work and switching
       // settings should not wait for a typing pause.
-      const delay = isSmallEdit(previous[0], source) && !templates.get(renderKey(source, selectedTheme, selectedLayout, sizing))
+      const delay = !switched && isSmallEdit(previous[0], source) && !templates.get(renderKey(source, selectedTheme, selectedLayout, sizing))
       const timer = delay ? window.setTimeout(run, RENDER_DELAY) : undefined
       cleanup(() => {
         controller.abort()
