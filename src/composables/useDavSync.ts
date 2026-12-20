@@ -53,6 +53,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     const { id } = doc
     if (jobs.has(id) && !checking.has(id)) return { kind: 'working', title: 'WebDAV 同步中…' }
     if (!online.value) return { kind: 'paused', title: target.dirty ? '离线 · 待同步' : '离线 · 已保存' }
+    if (directory.restoring.value) return { kind: 'working', title: 'WebDAV 正在连接…' }
     if (directory.expired.value) return { kind: 'paused', title: 'WebDAV 需重连' }
     if (!connection.value || target.account !== connection.value.account) {
       return { kind: 'paused', title: target.dirty ? '待连接同步' : connection.value ? '其他 WebDAV 目录' : 'WebDAV 未连接' }

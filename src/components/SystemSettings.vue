@@ -78,7 +78,7 @@ onMounted(() => {
           <p>{{ tabs[tab].caption }}</p>
         </div>
         <span v-if="tab === 'dav'" class="status" role="status" :class="{ connected: connection && online }">
-          {{ !online ? '离线' : connection ? '已连接' : '未连接' }}
+          {{ !online ? '离线' : connection ? '已连接' : sync.directory.restoring.value ? '正在连接' : '未连接' }}
         </span>
         <button type="button" class="close" aria-label="关闭设置" @click="close()"><X :size="18" /></button>
       </header>

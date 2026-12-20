@@ -6,78 +6,84 @@ import {
 } from '@lucide/vue'
 import type { DavSync } from '../composables/useDavSync'
 import type { DavConnection } from '../utils/webDav'
+import { sameAddress } from '../utils/davCredentials'
 import StorageBadge from './StorageBadge.vue'
 import type { SettingsDestination } from './SystemSettings.vue'
 
 const props = defineProps<{ sync: DavSync; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
 const emit = defineEmits<{ navigate: [action: SettingsDestination]; connected: [] }>()
 const { directory, connection, connected, active: doc, online, busy, link, conflict, stateOf, setAutomatic } = props.sync
-const addressKey = 'mermaid-image-studio:webdav:v1'
-const login = reactive<DavConnection>({ base: '', username: '', password: '' })
-const remember = ref(false)
-const pending = ref(false)
+const { profile, saving, restoring, warning } = directory
+const initial = connection.value ?? profile.value
+const login = reactive<DavConnection>({ base: initial?.base ?? '', username: initial?.username ?? '', password: '' })
+const remembered = computed(() => !!profile.value?.credential && sameAddress(profile.value, connection.value ?? login))
+const remember = ref(!!profile.value && sameAddress(profile.value, login))
+const rememberPassword = ref(remembered.value)
+const connecting = ref(false)
+const pending = computed(() => connecting.value || restoring.value || saving.value)
 const visible = ref(false)
-const warning = ref('')
 const origin = window.location.protocol === 'file:' ? 'null' : window.location.origin
 const address = computed(() => connection.value ? new URL(connection.value.base) : undefined)
 const blocked = computed(() => props.disabled || busy.value)
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
 let controller: AbortController | undefined
 
-try {
-  const saved = JSON.parse(localStorage.getItem(addressKey) ?? 'null')
-  if (typeof saved?.base === 'string' && typeof saved?.username === 'string') {
-    login.base = saved.base
-    login.username = saved.username
-    remember.value = true
-  }
-} catch {}
-if (connection.value) {
-  login.base = connection.value.base
-  login.username = connection.value.username
+function forgetPassword() {
+  if (remembered.value) directory.forget()
+  rememberPassword.value = false
 }
-
-function forgetAddress() {
+function updateAddress() {
   if (remember.value) return
-  try { localStorage.removeItem(addressKey) }
-  catch { warning.value = '无法清除已记住的地址，请检查浏览器存储权限。' }
+  rememberPassword.value = false
+  directory.forget(true)
+}
+function updatePassword() {
+  if (rememberPassword.value) remember.value = true
+  else forgetPassword()
 }
 function clearPassword() {
   login.password = ''
   visible.value = false
   warning.value = ''
 }
+function editAddress() {
+  clearPassword()
+  if (profile.value?.credential) rememberPassword.value = remembered.value
+}
 function cancel() {
   controller?.abort()
-  pending.value = false
+  connecting.value = false
   visible.value = false
 }
 watch(() => props.active, active => { if (!active) cancel() })
+watch(remembered, value => { rememberPassword.value = value })
 onBeforeUnmount(cancel)
 async function connect() {
   if (pending.value || !online.value) return
-  pending.value = true
+  connecting.value = true
   visible.value = false
-  warning.value = ''
   controller = new AbortController()
   const { signal } = controller
   try {
-    const { base, username } = await directory.connect(login, signal)
-    clearPassword()
-    try {
-      if (remember.value) localStorage.setItem(addressKey, JSON.stringify({ base, username }))
-      else localStorage.removeItem(addressKey)
-    } catch { warning.value = '已连接，但浏览器未能更新记住的地址。' }
+    await directory.connect(login, signal, rememberPassword.value ? 'password' : remember.value ? 'address' : 'none')
+    login.password = ''
     if (!warning.value) emit('connected')
   } catch (e) {
     if (!signal.aborted) warning.value = e instanceof Error ? e.message : '连接失败，请重试。'
   } finally {
-    if (!signal.aborted) pending.value = false
+    if (!signal.aborted) connecting.value = false
   }
 }
 function disconnect() {
-  directory.disconnect()
+  const session = connection.value
+  if (session) {
+    login.base = session.base
+    login.username = session.username
+    remember.value = sameAddress(profile.value, session)
+    rememberPassword.value = remembered.value
+  }
   clearPassword()
+  directory.disconnect()
 }
 </script>
 
@@ -96,23 +102,32 @@ function disconnect() {
         </div>
         <label>WebDAV 文件夹地址
           <input v-model="login.base" type="url" autocomplete="off" spellcheck="false" :disabled="pending"
-            required placeholder="https://example.com/dav/" @input="clearPassword" />
+            required placeholder="https://example.com/dav/" @input="editAddress" />
         </label>
         <div class="pair">
           <label>用户名
             <input v-model="login.username" autocomplete="off" spellcheck="false" :disabled="pending"
-              placeholder="匿名访问可留空" @input="clearPassword" />
+              placeholder="匿名访问可留空" @input="editAddress" />
           </label>
           <div class="pass">
             <label for="dav-password">应用密码</label>
             <input id="dav-password" v-model="login.password" :type="visible ? 'text' : 'password'" autocomplete="off"
-              spellcheck="false" :disabled="pending" placeholder="仅本次连接使用" @input="warning = ''" />
+              spellcheck="false" :disabled="pending" :placeholder="remembered ? '已记住，留空使用原密码' : '输入应用密码'" @input="warning = ''" />
             <button type="button" class="quiet eye" :aria-label="visible ? '隐藏密码' : '显示密码'" :disabled="pending"
               @click="visible = !visible"><EyeOff v-if="visible" :size="16" /><Eye v-else :size="16" /></button>
           </div>
         </div>
-        <label class="check"><input v-model="remember" type="checkbox" :disabled="pending" @change="forgetAddress" />记住地址和用户名</label>
-        <div class="privacy"><ShieldCheck :size="15" />密码仅在此页面使用，刷新后需重新连接。</div>
+        <div class="preferences">
+          <label class="check"><input v-model="remember" type="checkbox" :disabled="pending" @change="updateAddress" />记住地址和用户名</label>
+          <label class="check"><input v-model="rememberPassword" type="checkbox" :disabled="pending" @change="updatePassword" />记住密码并自动连接</label>
+          <button v-if="remembered" type="button" class="quiet forget" :disabled="pending" @click="forgetPassword">忘记密码</button>
+        </div>
+        <div class="privacy"><ShieldCheck :size="15" />
+          <span v-if="restoring">正在使用此浏览器保存的密码连接…</span>
+          <span v-else-if="remembered && profile?.paused">已暂停自动连接。点击「连接 WebDAV」即可恢复。</span>
+          <span v-else-if="rememberPassword">连接成功后在此浏览器加密保存。本站脚本可以使用密码，请只在个人设备开启。</span>
+          <span v-else>密码只在当前页面使用，刷新后需重新连接。</span>
+        </div>
         <details>
           <summary>服务器需要哪些设置？</summary>
           <p v-if="origin === 'null'">本地文件的来源通常是 null。请使用可信的同源网页或本机静态服务，避免向所有 null 来源开放。</p>
@@ -127,7 +142,16 @@ function disconnect() {
             <strong :title="address.host">{{ address.host }}</strong>
             <p :title="connection.base">{{ connection.username || '匿名访问' }} · {{ address.pathname }}</p>
           </div>
-          <button type="button" :disabled="sync.uploading.value" @click="disconnect">断开连接</button>
+          <button type="button" :disabled="sync.uploading.value || saving" @click="disconnect">断开连接</button>
+        </div>
+        <div v-if="connection.password" class="memory">
+          <ShieldCheck :size="17" />
+          <div>
+            <strong>{{ remembered ? '已记住密码' : '仅本次连接' }}</strong>
+            <small>{{ remembered ? '刷新或下次打开时自动连接。断开后暂停自动连接。' : '可在此浏览器加密保存并自动连接。请只在个人设备开启。' }}</small>
+          </div>
+          <button v-if="remembered" type="button" :disabled="saving" @click="forgetPassword">忘记密码</button>
+          <button v-else type="button" :disabled="saving" @click="directory.remember(connection, 'password')">记住密码</button>
         </div>
         <h4>当前文档</h4>
         <div class="document">
@@ -154,7 +178,7 @@ function disconnect() {
       <p v-else-if="!online" class="warning">网络已断开。本地文档仍可编辑。</p>
     </div>
     <footer v-if="!connection">
-      <button v-if="pending" type="button" @click="cancel">取消连接</button>
+      <button v-if="pending" type="button" @click="restoring ? disconnect() : cancel()">取消连接</button>
       <button v-else-if="link" type="button" class="quiet unlink" :disabled="blocked" @click="emit('navigate', 'unlink')">
         <Link2Off :size="14" />解除关联
       </button>
@@ -204,8 +228,14 @@ input::placeholder { color: #7a8297; }
 .eye { padding: 0 7px; min-height: 31px; position: absolute; right: 4px; bottom: 4px; }
 .check { width: fit-content; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
 .check input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary-strong); }
-.privacy { margin: 10px 0 20px; }
-.privacy svg { color: #087556; }
+.preferences, .memory { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.preferences { min-height: 26px; }
+.forget { padding: 2px 6px; min-height: 26px; margin-left: auto; color: var(--primary-strong); }
+.privacy { margin: 8px 0 16px; }
+.memory { margin: -9px 0 22px; flex-wrap: nowrap; gap: 9px; }
+.memory svg, .privacy svg { flex: none; color: #087556; }
+.memory small { margin-top: 2px; }
+.memory button { margin-left: auto; min-height: 31px; padding: 4px 10px; font-size: 12px; }
 details { font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 14px; }
 summary { cursor: pointer; color: var(--text-secondary); }
 .server div { min-width: 0; flex: 1; }

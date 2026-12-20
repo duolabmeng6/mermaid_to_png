@@ -200,7 +200,11 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="dav-panel" aria-label="WebDAV 文件" :aria-busy="pending || refreshing">
-    <div v-if="!connection" class="connect">
+    <div v-if="directory.restoring.value" class="connect" role="status">
+      <LoaderCircle :size="22" class="spinning" />正在连接 WebDAV…
+      <button type="button" @click="directory.disconnect()">取消连接</button>
+    </div>
+    <div v-else-if="!connection" class="connect">
       <span class="symbol"><Cloud :size="30" /></span>
       <h4>{{ expired ? '登录已失效，请重新连接' : '在另一台电脑上继续编辑' }}</h4>
       <p>首次使用，先将本地文档关联到 WebDAV。<br />已有远端文件，连接后选择「打开编辑」。</p>
