@@ -23,7 +23,7 @@ const versions = computed(() => {
   return [local, remote].map((doc, index) => {
     const other = index ? local : remote
     return {
-      doc, text: index ? '远端版本' : '本机版本', icon: index ? Cloud : Monitor,
+      doc, other, text: index ? '远端版本' : '本机版本', icon: index ? Cloud : Monitor,
       preview: syncPreview(doc.code, other.code), changes: changedSettings(doc.settings, other.settings),
     }
   })
@@ -91,7 +91,8 @@ async function submit() {
         <p v-if="link?.dirty" class="warning">还有本机改动没有上传。</p>
       </template>
       <template v-else>
-        <p>两台设备都修改了这份文档，同步已暂停。可以保留两份，再手动合并需要的内容。</p>
+        <p v-if="versions[0]?.preview.line">同步已暂停。已标出源码第 {{ versions[0].preview.line }} 行的首处差异。</p>
+        <p v-else>两份源码相同，请核对文档名称和出图设置。</p>
         <div class="versions">
           <section v-for="version in versions" :key="version.text">
               <h4><component :is="version.icon" :size="15" />{{ version.text }}
@@ -100,10 +101,15 @@ async function submit() {
                   <Download :size="14" />下载
                 </button>
               </h4>
-              <strong :title="version.doc.title">{{ version.doc.title }}</strong>
-              <small>{{ getThemePreset(version.doc.settings.theme).name }} · {{ version.doc.code.length }} 个字符 · PNG {{ version.doc.settings.pngScale }}× · {{ version.doc.settings.pngPadding }}px</small>
+              <strong :title="version.doc.title" :class="{ highlight: version.doc.title !== version.other.title }">{{ version.doc.title }}</strong>
+              <small>
+                <span :class="{ highlight: version.doc.settings.theme !== version.other.settings.theme }">{{ getThemePreset(version.doc.settings.theme).name }}</span>
+                · {{ version.doc.code.length }} 个字符 ·
+                <span :class="{ highlight: version.doc.settings.pngScale !== version.other.settings.pngScale }">PNG {{ version.doc.settings.pngScale }}×</span>
+                · <span :class="{ highlight: version.doc.settings.pngPadding !== version.other.settings.pngPadding }">留白 {{ version.doc.settings.pngPadding }}px</span>
+              </small>
               <small v-if="version.changes" class="changed">{{ version.changes }}</small>
-              <pre tabindex="0" :aria-label="version.text + '源码'">{{ version.preview.before }}<mark v-if="version.preview.mark">{{ version.preview.mark }}</mark>{{ version.preview.after || (!version.doc.code ? '空白文档' : '') }}</pre>
+              <pre tabindex="0" :aria-label="version.text + '源码'">{{ version.preview.before }}<mark v-if="version.preview.line" :class="{ point: !version.preview.mark.trim() }">{{ version.preview.mark }}</mark>{{ version.preview.after || (!version.doc.code ? '空白文档' : '') }}</pre>
               <small v-if="version.preview.clipped">仅展示节选，可下载完整文档。</small>
           </section>
         </div>
@@ -168,13 +174,14 @@ button:disabled { opacity: .6; cursor: default; }
 .danger:hover:enabled { background: #a11d34; }
 .compare { width: min(770px, 92vw); }
 .versions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 14px; }
-section { padding: 14px; border-radius: 12px; border: 1px solid var(--border); }
+section { display: flex; flex-direction: column; padding: 14px; border-radius: 12px; border: 1px solid var(--border); }
 pre {
   position: relative;
   background: var(--surface-soft); border-radius: 7px; margin: 10px 0 0; padding: 10px; font-size: 12px;
-  white-space: pre-wrap; overflow-wrap: anywhere; height: clamp(120px, 29vh, 265px); overflow: auto; color: var(--text-secondary);
+  white-space: pre-wrap; overflow-wrap: anywhere; flex: auto; min-height: 72px; max-height: clamp(120px, 29dvh, 265px); overflow: auto; color: var(--text-secondary);
 }
-mark, .changed { background: #fff0c7; color: #754506; border-radius: 3px; }
+mark.point { border-left: 2px solid #ad6605; }
+mark, .highlight, .changed { background: #fff0c7; color: #754506; border-radius: 3px; }
 .changed { display: block; padding: 2px 6px; margin-top: 4px; }
 .compare .primary { margin-left: auto; }
 </style>

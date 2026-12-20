@@ -23,6 +23,33 @@ describe('WebDAV 三方同步决策', () => {
     expect(syncPreview('A\nB', 'A\nB\nC').mark).toBe('')
   })
 
+  it('对比能直接看见超长单行末尾的差异，保留中文和完整表情', () => {
+    const prefix = '节点🌰'.repeat(9000)
+    const suffix = '📎'.repeat(6000)
+    const result = syncPreview(prefix + '🧭采购' + suffix, prefix + '🧾财务' + suffix)
+    expect(result.clipped).toBe(true)
+    expect(result.line).toBe(1)
+    expect(result.before.length).toBeLessThan(500)
+    expect(result.mark).toBe('🧭采购')
+    expect(result.after.length).toBeLessThan(8192)
+    for (const part of [result.before, result.mark, result.after]) {
+      expect(new TextDecoder().decode(new TextEncoder().encode(part))).toBe(part)
+    }
+  })
+
+  it('替换、追加与删除均定位第一处不同，设置变化不会误标源码', () => {
+    const a = 'flowchart LR\n  A[客服审核] --> B'
+    const b = a.replace('客服', '财务')
+    expect(syncPreview(a, b)).toMatchObject({ line: 2, mark: '客服' })
+    expect(syncPreview(b, a)).toMatchObject({ line: 2, mark: '财务' })
+    expect(syncPreview(a, a)).toMatchObject({ line: 0, mark: '' })
+    expect(syncPreview(a, a + '\nB --> C')).toMatchObject({ line: 3, mark: '' })
+    expect(syncPreview(a + '\nB --> C', a)).toMatchObject({ line: 3, mark: 'B --> C' })
+    const shorter = a.replace('客服', '')
+    expect(syncPreview(shorter, a)).toMatchObject({ line: 2, mark: '' })
+    expect(syncPreview(a, shorter)).toMatchObject({ line: 2, mark: '客服' })
+  })
+
   it('源码一致时也能发现背景、排版与节点设置差异', () => {
     const local = readSettings()
     const remote = readSettings({ layout: 'vertical', background: 'white' })

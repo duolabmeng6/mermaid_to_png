@@ -1,18 +1,42 @@
 import type { DocumentSettings } from './workDocuments'
 
-// Find one reliable anchor in each version without constructing a quadratic
-// diff or mounting megabytes of syntax in a modal. Downloads stay complete.
+function characterStart(text: string, at: number) {
+  const code = text.charCodeAt(at)
+  return at > 0 && code >= 0xdc00 && code <= 0xdfff ? at - 1 : at
+}
+
+function lineEnd(text: string, at: number) {
+  const newline = text.indexOf('\n', at)
+  return newline < 0 ? text.length : newline
+}
+
 export function syncPreview(text: string, other: string) {
-  let at = 0
-  while (at < text.length && text[at] === other[at]) at++
-  const unchanged = at === text.length && (at === other.length || other[at] === '\n')
-  if (at === other.length && text[at] === '\n') at++
-  const start = unchanged || !at ? 0 : text.lastIndexOf('\n', at - 1) + 1
-  const lineEnd = unchanged ? 0 : text.indexOf('\n', at)
-  const end = lineEnd < 0 ? text.length : lineEnd
-  const from = Math.max(0, start - 480)
-  const to = from + 8192
+  const limit = 8192
+  let start = 0
+  let line = 1
+  while (start < text.length && text[start] === other[start]) {
+    if (text[start] === '\n') line++
+    start++
+  }
+  if (start === text.length && start === other.length) {
+    line = start = 0
+  } else if (start === other.length && text[start] === '\n') {
+    start++
+    line++
+  } else if (start === text.length && other[start] === '\n') line++
+  start = characterStart(text, start)
+  let end = line ? lineEnd(text, start) : start
+  let otherEnd = line ? lineEnd(other, start) : start
+  while (end > start && otherEnd > start && text[end - 1] === other[otherEnd - 1]) {
+    end--
+    otherEnd--
+  }
+  if (end !== characterStart(text, end)) end++
+
+  const from = text.length > limit ? characterStart(text, Math.max(0, start - 480)) : 0
+  const to = characterStart(text, Math.min(text.length, from + limit))
   return {
+    line,
     before: (from ? '…\n' : '') + text.slice(from, start),
     mark: text.slice(start, Math.min(end, to)),
     after: text.slice(end, to) + (text.length > to ? '\n…' : ''),
