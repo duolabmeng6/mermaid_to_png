@@ -26,7 +26,6 @@ async function device(blockPasswords = false) {
   const text = label => dialog.getByText(label, { exact: true }).waitFor()
   const click = name => page.getByRole('button', { name, exact: true }).click()
   const settings = () => click('系统设置')
-  const close = () => click('关闭设置')
   const save = dialog.getByRole('checkbox', { name: '记住密码并自动连接' })
   const address = dialog.getByLabel('WebDAV 文件夹地址')
   const user = dialog.getByLabel('用户名', { exact: true })
@@ -40,7 +39,7 @@ async function device(blockPasswords = false) {
     await secret.fill(password)
   }
   await settings()
-  return { page, dialog, save, address, user, secret, fill, settings, close, connect, text, click, profile, reload }
+  return { page, dialog, save, address, user, secret, fill, settings, connect, text, click, profile, reload }
 }
 
 async function stored(page) {

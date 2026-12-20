@@ -103,6 +103,7 @@ export function useDavDirectory() {
     restoring.value = false
   }
   function disconnect() {
+    const session = connection.value
     cancelRestore()
     expired.value = false
     connection.value = undefined
@@ -110,7 +111,7 @@ export function useDavDirectory() {
     readAt = -Infinity
     warning.value = ''
     const saved = profile.value
-    if (saved?.credential && !saved.paused) {
+    if (saved?.credential && !saved.paused && (!session || sameAddress(saved, session))) {
       try { updateProfile({ ...saved, paused: true }) }
       catch { warning.value = '已断开，但无法暂停下次自动连接。请检查浏览器存储权限。' }
     }

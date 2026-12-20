@@ -208,7 +208,7 @@ function cancelRename(event: KeyboardEvent) {
           </div>
           <PickerRows v-if="locals.length" ref="localRows" label="本地文档" :items="locals" :sync="sync" :cursor="cursor"
             :prefix="id + '-local-'" @highlight="cursor = $event" @choose="choose" />
-          <div v-else class="no-match"><SearchX :size="17" />没有找到匹配的文档</div>
+          <div v-else class="no-match"><SearchX :size="17" />{{ connection ? '没有匹配的本地文档' : '没有找到匹配的文档' }}</div>
           <div class="switch-caption dav">
             <span :title="connection?.base"><Cloud :size="16" />远端 WebDAV <b v-if="connection">{{ remote.length }}</b></span>
             <template v-if="connection">
@@ -219,7 +219,10 @@ function cancelRename(event: KeyboardEvent) {
                 <RefreshCw :size="14" :class="{ spinning: refreshing }" />
               </button>
             </template>
-            <span v-else-if="restoring" class="wait"><LoaderCircle :size="14" class="spinning" />连接中</span>
+            <template v-else-if="restoring">
+              <span class="wait"><LoaderCircle :size="14" class="spinning" />连接中</span>
+              <button type="button" @click="directory.disconnect()">取消连接</button>
+            </template>
             <button v-else type="button" class="connect" @click="close(true); emit('connect')">
               {{ expired || directory.profile.value?.credential ? '重新连接' : '连接 WebDAV' }}
             </button>
@@ -298,7 +301,10 @@ input:focus { outline: none; }
 .switch-caption { gap: 2px; padding: 4px 6px 4px 10px; min-height: 38px; font-weight: 600; }
 .switch-caption span { gap: 7px; margin-right: auto; }
 .switch-caption svg { flex: none; }
-.switch-caption b { font-size: 11px; color: var(--text-muted); font-weight: 550; }
+.switch-caption b {
+  padding: 1px 6px; color: var(--text-muted); font-size: 11px; font-weight: 550;
+  border-radius: 5px; background: var(--surface-hover); font-variant-numeric: tabular-nums;
+}
 .switch-caption.dav { margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--border); }
 .switch-caption .wait { gap: 5px; margin: 0 4px 0 0; font-weight: 450; }
 .switch-caption button {

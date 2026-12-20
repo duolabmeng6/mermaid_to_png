@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
 import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
 
@@ -185,6 +186,11 @@ try {
   await manager.getByRole('searchbox').fill('本地草稿 500')
   await localList.getByText('本地草稿 500', { exact: true }).waitFor()
   assert.equal(await localList.locator('tbody tr').count(), 1)
+  const [download] = await Promise.all([page.waitForEvent('download'), click('导出全部文档', manager)])
+  const archive = await readFile(await download.path(), 'utf8')
+  const credential = await page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:webdav:v1')).credential)
+  assert.equal(JSON.parse(archive).documents.length, 505)
+  for (const secret of [base, username, password, credential]) assert.ok(secret && !archive.includes(secret))
   await click('关闭文档管理', manager)
   console.log('Manager · large remote and local lists scroll to last item and search every row OK')
 

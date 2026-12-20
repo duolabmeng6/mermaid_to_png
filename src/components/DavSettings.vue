@@ -148,7 +148,7 @@ function disconnect() {
           <ShieldCheck :size="17" />
           <div>
             <strong>{{ remembered ? '已记住密码' : '仅本次连接' }}</strong>
-            <small>{{ remembered ? '刷新或下次打开时自动连接。断开后暂停自动连接。' : '可在此浏览器加密保存并自动连接。请只在个人设备开启。' }}</small>
+            <small>{{ remembered ? '刷新或下次打开时自动连接。断开后暂停自动连接。' : '记住后自动连接，本站脚本可使用密码。仅在个人设备开启。' }}</small>
           </div>
           <button v-if="remembered" type="button" :disabled="saving" @click="forgetPassword">忘记密码</button>
           <button v-else type="button" :disabled="saving" @click="directory.remember(connection, 'password')">记住密码</button>
