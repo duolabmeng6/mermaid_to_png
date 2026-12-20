@@ -345,6 +345,20 @@ function locateNode(id: string) {
   node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
   rememberPreviewPosition()
 }
+function zoomFromMenu(value: number | 'fit') {
+  const matches = searchMatches.value
+  const match = matches[searchIndex.value < 0 && matches.length === 1 ? 0 : searchIndex.value]
+  let target: Element | undefined
+  if (value !== 'fit' && match && isDiagramInteractionCurrent()) {
+    if ('id' in match) target = findEditableNodeById(match.id)
+    else {
+      // A visible mindmap node may have a different id after a fold.
+      const found = revealMindmapNode(props.activeDiagramCode, match.index)
+      if (found?.source === props.activeDiagramCode) target = findEditableNodeById(found.id)
+    }
+  }
+  updatePreviewZoom(value, target)
+}
 function toggleOutlineBranch(id: string) {
   if (isDiagramInteractionCurrent()) emit('toggleBranch', id)
 }
@@ -1765,7 +1779,7 @@ onBeforeUnmount(() => {
       <div class="select-control">
         <span>预览缩放</span>
         <StudioSelect :model-value="previewZoom" label="预览缩放" compact :options="zoomOptions" style="--choice-width: 98px"
-          @update:model-value="updatePreviewZoom" />
+          @update:model-value="zoomFromMenu" />
       </div>
 
       <button class="reset-view-button" type="button" title="重置缩放和位置，查看整张图" @click="updatePreviewZoom('fit')">

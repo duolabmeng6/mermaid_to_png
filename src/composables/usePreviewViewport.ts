@@ -55,7 +55,7 @@ export function usePreviewViewport(
     }
   })
 
-  function updatePreviewZoom(value: PreviewZoom) {
+  function updatePreviewZoom(value: PreviewZoom, searchTarget?: Element) {
     if (value === 'fit') {
       cancelPendingZoomAnchor()
       previewZoom.value = 'fit'
@@ -70,7 +70,7 @@ export function usePreviewViewport(
     }
 
     const rect = stage.getBoundingClientRect()
-    void setPreviewZoomAt(value, rect.left + rect.width / 2, rect.top + rect.height / 2)
+    void setPreviewZoomAt(value, rect.left + rect.width / 2, rect.top + rect.height / 2, searchTarget)
   }
 
   function resetPreviewPosition() {
@@ -110,7 +110,7 @@ export function usePreviewViewport(
     }
   }
 
-  async function setPreviewZoomAt(nextZoom: number, clientX: number, clientY: number) {
+  async function setPreviewZoomAt(nextZoom: number, clientX: number, clientY: number, searchTarget?: Element) {
     const stage = previewStage.value
     const oldRect = getPaintedDiagramRect()
     if (!stage || !oldRect) {
@@ -118,7 +118,10 @@ export function usePreviewViewport(
       return
     }
 
-    const anchor = getZoomAnchor(oldRect, clientX, clientY)
+    // Menu zoom keeps a located match in view. Wheel zoom always follows the pointer.
+    const focus = searchTarget?.getBoundingClientRect()
+    const anchor = focus ? getZoomAnchor(oldRect, focus.left + focus.width / 2, focus.top + focus.height / 2)
+      : getZoomAnchor(oldRect, clientX, clientY)
     const currentRevision = ++zoomAnchorRevision
     clearOffset()
     previewZoom.value = nextZoom
@@ -131,6 +134,7 @@ export function usePreviewViewport(
     const adjustment = getScrollAdjustment(newRect, anchor, clientX, clientY)
     stage.scrollLeft += adjustment.left
     stage.scrollTop += adjustment.top
+    rememberPreviewPosition()
     syncInlineNodeEditorPosition()
   }
 
