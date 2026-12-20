@@ -20,7 +20,9 @@ async function start(blockStorage = false) {
     Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError') } })
   })
   if (offline) page.on('request', r => { if (/^https?:/.test(r.url())) log.push(r.url()) })
-  await page.goto(url)
+  // Loading the bundled file on a cold Windows runner can outlast the
+  // interaction timeout. Check app readiness separately, as on the web.
+  await page.goto(url, offline ? { waitUntil: 'domcontentloaded', timeout: 30000 } : {})
   await page.locator('.render-status.is-valid').waitFor()
   const manager = page.locator('.manager[open]')
   const transfer = page.locator('.library-transfer[open]')

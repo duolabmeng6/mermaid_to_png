@@ -76,6 +76,7 @@ jobs:
           else
             node scripts/stability.mjs
             node scripts/document-locks.mjs
+            node scripts/document-exchange.mjs
             node scripts/document-picker.mjs
             node scripts/remote-picker.mjs
             node scripts/selectors.mjs
@@ -84,7 +85,12 @@ jobs:
             node scripts/dav-login.mjs
             node scripts/settings.mjs
             node scripts/cloud-save.mjs
+            node scripts/deferred-upload.mjs
             node scripts/sync.mjs
+            node scripts/source-protection.mjs
             node scripts/assistant.mjs
+            node scripts/batch-scope.mjs
+            node scripts/mindmap-view.mjs
+            node scripts/blank-canvas.mjs
             node scripts/group-order.mjs
           fi
