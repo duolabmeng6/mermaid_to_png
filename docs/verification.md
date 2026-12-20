@@ -1,8 +1,32 @@
 # 桌面编辑、性能与回归验证
 
-## 本轮交互与数据保护验收
+## 第二轮交互与数据保护验收
 
-对照 [14 项操作清单](acceptance.md#本轮-14-项验收)复测。功能改动见[提交记录](https://github.com/duolabmeng6/mermaid_to_png/compare/ba8e34a...704fbc4)，自动检查见[桌面与模型](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50659525611)与[发布任务](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50659525426)。
+[13 项手工验收](acceptance.md#第二轮交互验收)列出了操作顺序和预期结果。可检查[本轮应用改动](https://github.com/duolabmeng6/mermaid_to_png/compare/288a404...51a235f)、[桌面与模型验证](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50676801103)和[发布任务](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50676801179)。
+
+| 范围 | 检查内容 |
+|---|---|
+| 构建 | pnpm 冻结锁文件，TypeScript 类型检查、生产子路径、独立 HTML 和 ZIP。用断网浏览器验证单文件导入、导出、重载和 PNG 下载 |
+| 单元与属性 | 44 个测试文件，438 项测试。按定义另计，共有 96 处 `fc.property` 或 `fc.asyncProperty`，这些定义已包含在测试中 |
+| 桌面浏览器 | Chrome 完整运行 32 套。Firefox、Windows Edge 各运行 19 套专项测试。三种浏览器还分别运行离线文档库验收 |
+| 形式化模型 | 50 个条件的否定式均为 unsat。模型验证的对象和假设见下文，新增的界面交互由浏览器测试覆盖 |
+
+### 复测中追加的检查
+
+- [空稿与恢复](../scripts/source-protection.mjs)在两份独立浏览器配置中另做交叉检查。A 把 70 个字符的原稿删空并按保存，刷新后 B 仍是原稿。A 恢复相同内容没有再次上传。B 加入「安全培训」后，A 收到了 86 个字符的新版。
+- [跨设备编辑](../scripts/sync.mjs)核对撤销边界和恢复前确认。对长文档另做手工检查，版本对比会自动滚到首处不同的行。两个版本都能继续滚动查看。
+- [首次上传](../scripts/deferred-upload.mjs)让服务器先接受文件，再中断回读。重新连接后先查验这份文件，测试记录中只有一次创建请求。回读不一致时保留两个版本。另在上传期间连续 8 次切换文档并打开管理窗口，页面都响应了点击。
+- [多图与导出](../scripts/batch-scope.mjs)解压 ZIP，按字节比较两种折叠范围下的单张 PNG。Markdown 末尾缺少结束标记时核对部分导出的确认框，补齐后逐张解码。另用[图片设置](../scripts/exports.mjs)区分本次下载与保存到文档。
+- [单份文件](../scripts/document-exchange.mjs)在另一份浏览器配置里分别导入分享副本和完整备份。还检查不同主题、换行格式、重名、开头的字节顺序标记及非法 UTF-8 输入。另取 14 份样例在断网状态下导入，其中一对只差换行格式。选择打开已有文档后，13 份独立样例全部保留。在全新浏览器配置中合并两次文档库，没有丢失或重复。
+- [键盘编辑](../scripts/blank-canvas.mjs)覆盖首个节点、菜单插入、画布内联编辑和输入法合成事件。[脑图折叠](../scripts/mindmap-view.mjs)跟踪选中项、缩放比例与可见节点数。
+
+[桌面工作流](../.github/workflows/verify.yml)在 Firefox 和 Edge 上增加了单份导入与分享、首次上传、原稿保护、折叠范围、脑图视图和键盘输入六项。离线 HTML 在 Windows 初次打开时，文件加载曾超过 10 秒。现在单独等待页面内容加载，交互检查仍按原来的时限执行。键盘用例实际按 Enter 输入两行，分别核对输入框和生成的源码，避开了不同浏览器对空行上 End 键的差异。
+
+这些用例采用临时 WebDAV 服务和模拟的 OpenAI 兼容响应，核对的是同步逻辑、发送内容与界面状态。真实服务的跨域许可、延迟和模型生成质量需要在使用的服务器上另行评估。中文输入法用合成事件模拟。
+
+## 第一轮交互与数据保护验收
+
+对照 [14 项操作清单](acceptance.md#第一轮-14-项验收)复测。功能改动见[提交记录](https://github.com/duolabmeng6/mermaid_to_png/compare/ba8e34a...704fbc4)，自动检查见[桌面与模型](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50659525611)与[发布任务](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50659525426)。
 
 | 范围 | 检查内容 |
 |---|---|
@@ -221,7 +245,7 @@ P --> C
 
 ## 回归覆盖
 
-[脚本目录](../scripts/)包含 29 套浏览器验收和独立的性能工具。一次属性检查会生成多个输入，定义数量与缺陷数量没有一一对应关系。历史记录中只有 `d3ac2a9` 的标题明确标记为 fix，其他修复分散在功能提交和项目日志中。按最终确认的交互行为归类，同一功能先后变更时采用最后一版要求。
+[脚本目录](../scripts/)现包含 32 套浏览器验收和独立的性能工具。一次属性检查会生成多个输入，定义数量与缺陷数量没有一一对应关系。历史记录中只有 `d3ac2a9` 的标题明确标记为 fix，其他修复分散在功能提交和项目日志中。按最终确认的交互行为归类，同一功能先后变更时采用最后一版要求。
 
 | 历史记录及问题 | 对应属性或实际验收 |
 |---|---|
