@@ -46,6 +46,7 @@ try {
   await page
     .locator('.document-bar input[type=file]')
     .setInputFiles({ name: 'test.json', mimeType: 'application/json', buffer: doc })
+  await click('另存副本')
   await click('选择文档')
   await page.locator('.document-picker [role=option]').nth(1).waitFor()
   await escape()

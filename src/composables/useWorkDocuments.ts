@@ -1,10 +1,11 @@
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
+import { copyTitle, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
-  importWorkDocument, withRevision, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
+  withRevision, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
 import { documentTemplates } from '../data/examples'
 import { saveBlob } from '../utils/exportDiagram'
@@ -359,14 +360,30 @@ export function useWorkDocuments(
       if (file.size > (all ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES)) {
         throw new Error(all ? '文档库文件超过 64 MiB。' : '文档超过 31 MiB，请拆分后导入。')
       }
-      const source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
-      if (all || file.name.endsWith(LIBRARY_EXTENSION)) return parseLibraryFile(source)
-      const document = importWorkDocument(source)
-      if (!disposed) return await write(() => addDocument(document))
+      const bytes = await file.arrayBuffer()
+      let source: string
+      try { source = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+      catch { throw new Error('文件不是有效的 UTF-8 文本，请检查源码或 JSON 编码。') }
+      if (all || file.name.toLowerCase().endsWith(LIBRARY_EXTENSION)) return parseLibraryFile(source)
+      const incoming = readDocumentFile(file.name, source)
+      if (!disposed) return await write(() => {
+        capture()
+        const local = library.value.documents
+        const matching = matchingDocument(local, incoming)
+        if (matching) return { matching, incoming }
+        const title = availableTitle(local, incoming.title)
+        return addDocument({ ...incoming, title })
+      })
     } catch (error) {
       if (!disposed) return { error: error instanceof SyntaxError || error instanceof TypeError
         ? '文件不是有效 JSON，请选择本工具导出的文件。' : error instanceof Error ? error.message : '导入失败。' }
     } finally { importing.value = false; input.value = '' }
+  }
+  function resolveImport(incoming: WorkDocument, existing: string, copy: boolean) {
+    capture()
+    if (copy) return addDocument({ ...incoming, title: copyTitle(library.value.documents, incoming) })
+    const doc = findDocument(existing)
+    return !!doc && sameDocumentContent(doc, incoming) && selectDocument(existing)
   }
   function removeDocument(id = library.value.activeId) {
     capture()
@@ -593,7 +610,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    exportReview, confirmExport, findDocument, saveNow, protectReplacement, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
+    exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),

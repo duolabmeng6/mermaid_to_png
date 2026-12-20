@@ -14,6 +14,7 @@ import FileActions from './FileActions.vue'
 import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
+import { copyTitle, documentTypes } from '../utils/documentImport'
 import { sharingOptions } from '../utils/documentSharing'
 import { getThemePreset } from '../data/themePresets'
 import DocumentPicker from './DocumentPicker.vue'
@@ -83,7 +84,7 @@ const subtitle = computed(() => {
   if (showDav.value) return connection.value?.base ?? '连接自己的 WebDAV 文件夹，跨电脑编辑文档'
   if (showTrash.value) return '这里只保留本地删除的文档，恢复后可重新关联到远端。'
   if (temporary.value) return '浏览器禁用了本地存储，请在离开前导出文档。'
-  return connection.value ? '点「保存至云端」保留本地文档，并自动同步这份文档的修改。' : '保存在此浏览器，只有已关联的文档会同步到 WebDAV。'
+  return connection.value ? '保留本地副本，已关联的文档会同步至 WebDAV。' : '文档保存在此浏览器。可导入 JSON、Markdown 和 Mermaid 源码。'
 })
 const query = ref('')
 const sort = ref<DocumentSort>('updatedAt')
@@ -102,7 +103,7 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
 const templateId = ref('blank')
-const actions = { preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
+const actions = { match: '这份文档已存在', preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
   clear: '清空本地文档', purge: '永久删除', empty: '清空回收站' }
 const action = ref<keyof typeof actions>('create')
 const submitLabels = { ...actions, create: '创建并打开', rename: '保存', clear: '全部移到回收站' }
@@ -111,6 +112,7 @@ const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
 const invalid = ref(false)
 const actionError = ref('')
+const incoming = shallowRef<WorkDocument>()
 const transfer = shallowRef<'export' | { file: LibraryFile; name: string }>()
 const transferError = ref('')
 const transferNotice = ref('')
@@ -137,19 +139,39 @@ async function downloadOffline(event: MouseEvent) {
 }
 
 function chooseFile(all: boolean) {
+  if (!fileInput.value) return
   pickingLibrary = all
-  fileInput.value?.click()
+  fileInput.value.accept = all ? '.json,application/json' : documentTypes
+  fileInput.value.click()
 }
 async function readFile(event: Event) {
   const name = (event.target as HTMLInputElement).files?.[0]?.name ?? ''
-  transferNotice.value = ''
+  transferNotice.value = transferError.value = ''
   const result = await importDocument(event, pickingLibrary)
   pickingLibrary = false
-  if (result === true) manager.value?.close()
-  else if (result && managerOpen.value) {
-    if ('error' in result) transferError.value = result.error
-    else showImport(result, name)
+  if (fileInput.value) fileInput.value.accept = documentTypes
+  if (!result) return
+  if (result === true) {
+    manager.value?.close()
+    emit('imported', '已导入「' + active.value?.title + '」，保存在本地')
+  } else if ('matching' in result) {
+    incoming.value = result.incoming
+    await ask('match', result.matching)
+  } else if ('error' in result) {
+    if (managerOpen.value) transferError.value = result.error
+    else emit('uploadError', result.error)
+  } else showImport(result, name)
+}
+
+async function resolveImport(copy: boolean) {
+  if (!incoming.value || !target.value || busy.value) return
+  if (!await documents.resolveImport(incoming.value, target.value.id, copy)) {
+    actionError.value = normalStatus.value ? '原来的文档已变化，可另存副本或重新导入。' : status.value
+    return
   }
+  prompt.value?.close()
+  manager.value?.close()
+  emit('imported', (copy ? '已另存为「' : '已打开已有文档「') + active.value?.title + '」')
 }
 function showImport(file: LibraryFile, name: string) {
   transferError.value = ''
@@ -295,6 +317,7 @@ function promptClosed() {
   if (prompt.value?.open) return
   target.value = undefined
   aiSource.value = undefined
+  incoming.value = undefined
 }
 
 function askAiCopy(source: string) {
@@ -324,6 +347,7 @@ async function submitAction() {
     nameInput.value?.focus()
     return
   }
+  if (action.value === 'match') return resolveImport(false)
   const source = aiSource.value
   let account: string | undefined
   if (action.value === 'create' && createInCloud.value && destination.value) {
@@ -376,7 +400,7 @@ async function submitAction() {
       <FolderOpen :size="16" aria-hidden="true" />管理文档
     </button>
     <button type="button" class="create" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
-    <input ref="fileInput" type="file" accept=".json,application/json" hidden
+    <input ref="fileInput" type="file" :accept="documentTypes" hidden
       @change="readFile" @cancel="pickingLibrary = false" />
     <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy" :invalid="diagramInvalid"
       @cloud="saveToCloud()" @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
@@ -423,7 +447,9 @@ async function submitAction() {
               <Trash2 :size="15" />清空回收站
             </button>
             <template v-else-if="!showDav">
-              <button type="button" :disabled="busy" @click="chooseFile(false)"><FileUp :size="15" />导入单份文档</button>
+              <button type="button" :disabled="busy" @click="chooseFile(false)" title="支持 JSON 文档、Mermaid（.mmd、.mermaid）和 Markdown（.md、.markdown）">
+                <FileUp :size="15" />导入单份文档
+              </button>
               <button type="button" class="primary" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
             </template>
             <form method="dialog"><button class="icon" aria-label="关闭文档管理"><X :size="18" /></button></form>
@@ -541,7 +567,16 @@ async function submitAction() {
     <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">
       <form @submit.prevent="submitAction">
         <h3 id="document-action-title">{{ aiSource ? '将 AI 图表另存为新文档' : actions[action] }}</h3>
-        <template v-if="action === 'preview' && target">
+        <template v-if="action === 'match' && target && incoming">
+          <div class="match-details">
+            <span class="document-icon"><FileText :size="18" /></span>
+            <div><strong>{{ target.title }}</strong>
+              <small>{{ time.format(new Date(target.updatedAt)) }} 更新 · {{ target.sync ? '已关联 WebDAV' : target.pendingUpload ? '待上传' : '本地文档' }}</small>
+            </div>
+          </div>
+          <p class="details">导入文件的源码和出图设置与这份文档相同。可直接打开，或另存为「{{ copyTitle(library.documents, incoming) }}」。副本仅保存在本地。</p>
+        </template>
+        <template v-else-if="action === 'preview' && target">
           <h4>{{ target.title }}</h4>
           <p class="details">
             {{ time.format(new Date(target.updatedAt)) }} · {{ target.code.length }} 个字符 ·
@@ -588,7 +623,11 @@ async function submitAction() {
         <div class="confirm-buttons">
           <button type="button" :autofocus="!needsName" @click="prompt?.close()">{{ action === 'preview' ? '返回列表' : '取消' }}</button>
           <button v-if="action === 'preview' && target" type="button" @click="exportDocument(target.id)">导出文档</button>
-          <button v-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
+          <template v-if="action === 'match'">
+            <button type="button" :disabled="busy" @click="resolveImport(true)">另存副本</button>
+            <button type="submit" class="primary" :disabled="busy">打开已有</button>
+          </template>
+          <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy">
             {{ action === 'create' && createInCloud ? (readyForCloud ? '创建并同步' : '创建并等待上传') : submitLabels[action] }}
@@ -734,6 +773,10 @@ footer [role=alert] { white-space: normal; overflow-wrap: anywhere; }
 .count { border-right: 1px solid var(--border); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
 .action-dialog { width: 460px; padding: 24px; }
 .action-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
+.match-details { display: flex; gap: 12px; align-items: center; padding: 14px; margin: 14px 0 10px; border-radius: 12px; background: var(--surface-soft); }
+.match-details strong { display: block; overflow-wrap: anywhere; }
+.match-details small { display: block; margin-top: 4px; color: var(--text-muted); }
+.match-details + .details { text-wrap: pretty; }
 .action-dialog.is-preview { width: 730px; max-height: 90dvh; overflow: auto; }
 h4 { margin: 18px 0 0; font-size: 15px; overflow-wrap: anywhere; }
 .details { margin: 5px 0 12px; font-size: 12px; color: var(--text-faint); }

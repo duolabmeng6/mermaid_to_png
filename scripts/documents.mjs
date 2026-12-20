@@ -249,6 +249,7 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(exported)),
   })
+  await confirm('另存副本')
   await manager.waitFor({ state: 'hidden' })
   assert.equal(await editor.inputValue(), original)
   assert.equal((await library(page)).documents.length, 8)
