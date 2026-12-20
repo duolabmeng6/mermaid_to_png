@@ -1,6 +1,6 @@
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
-import { copyTitle, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
+import { copyTitle, isSourceFile, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
@@ -369,8 +369,9 @@ export function useWorkDocuments(
       if (!disposed) return await write(() => {
         capture()
         const local = library.value.documents
-        const matching = matchingDocument(local, incoming)
-        if (matching) return { matching, incoming }
+        const sourceOnly = isSourceFile(file.name)
+        const matching = matchingDocument(local, incoming, sourceOnly)
+        if (matching) return { matching, incoming, sourceOnly }
         const title = availableTitle(local, incoming.title)
         return addDocument({ ...incoming, title })
       })
@@ -379,11 +380,11 @@ export function useWorkDocuments(
         ? '文件不是有效 JSON，请选择本工具导出的文件。' : error instanceof Error ? error.message : '导入失败。' }
     } finally { importing.value = false; input.value = '' }
   }
-  function resolveImport(incoming: WorkDocument, existing: string, copy: boolean) {
+  function resolveImport(incoming: WorkDocument, existing: string, copy: boolean, sourceOnly: boolean) {
     capture()
     if (copy) return addDocument({ ...incoming, title: copyTitle(library.value.documents, incoming) })
     const doc = findDocument(existing)
-    return !!doc && sameDocumentContent(doc, incoming) && selectDocument(existing)
+    return !!doc && sameDocumentContent(doc, incoming, sourceOnly) && selectDocument(existing)
   }
   function removeDocument(id = library.value.activeId) {
     capture()

@@ -31,3 +31,15 @@ it('相同源码与设置优先匹配同名文档，标题、同步身份和修�
   expect(matchingDocument([doc], { ...same, settings: readSettings({ theme: 'forest' }) })).toBeUndefined()
   expect(matchingDocument([doc], { ...same, code: 'graph LR' })).toBeUndefined()
 })
+
+it('只导入源码时可打开不同主题、不同换行格式的原件，JSON 仍完整比较', () => {
+  const text = 'flowchart LR\n  A[登记] --> B[审批]'
+  const styled = { ...readDocumentFile('已有文档.mmd', text), settings: readSettings({ theme: 'forest' }) }
+  const raw = readDocumentFile('工号.mmd', text.replaceAll('\n', '\r\n'))
+  expect(matchingDocument([styled], raw, true)).toBe(styled)
+  expect(matchingDocument([styled], raw)).toBeUndefined()
+  expect(matchingDocument([styled], { ...raw, code: text + ' ' }, true)).toBeUndefined()
+  expect(matchingDocument([styled], { ...raw, code: text })).toBeUndefined()
+  expect(styled.code).toBe(text)
+  expect(raw.code).toContain('\r\n')
+})

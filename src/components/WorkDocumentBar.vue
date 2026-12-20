@@ -112,7 +112,7 @@ const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
 const invalid = ref(false)
 const actionError = ref('')
-const incoming = shallowRef<WorkDocument>()
+const incoming = shallowRef<{ file: WorkDocument; sourceOnly: boolean }>()
 const transfer = shallowRef<'export' | { file: LibraryFile; name: string }>()
 const transferError = ref('')
 const transferNotice = ref('')
@@ -155,7 +155,7 @@ async function readFile(event: Event) {
     manager.value?.close()
     emit('imported', '已导入「' + active.value?.title + '」，保存在本地')
   } else if ('matching' in result) {
-    incoming.value = result.incoming
+    incoming.value = { file: result.incoming, sourceOnly: result.sourceOnly }
     await ask('match', result.matching)
   } else if ('error' in result) {
     if (managerOpen.value) transferError.value = result.error
@@ -165,7 +165,7 @@ async function readFile(event: Event) {
 
 async function resolveImport(copy: boolean) {
   if (!incoming.value || !target.value || busy.value) return
-  if (!await documents.resolveImport(incoming.value, target.value.id, copy)) {
+  if (!await documents.resolveImport(incoming.value.file, target.value.id, copy, incoming.value.sourceOnly)) {
     actionError.value = normalStatus.value ? '原来的文档已变化，可另存副本或重新导入。' : status.value
     return
   }
@@ -574,7 +574,11 @@ async function submitAction() {
               <small>{{ time.format(new Date(target.updatedAt)) }} 更新 · {{ target.sync ? '已关联 WebDAV' : target.pendingUpload ? '待上传' : '本地文档' }}</small>
             </div>
           </div>
-          <p class="details">导入文件的源码和出图设置与这份文档相同。可直接打开，或另存为「{{ copyTitle(library.documents, incoming) }}」。副本仅保存在本地。</p>
+          <p class="details">
+            <template v-if="incoming.sourceOnly">两份源码相同{{ target.code !== incoming.file.code ? '，仅换行格式不同' : '' }}。打开已有文档可保留它的出图设置，也可用默认设置另存为「{{ copyTitle(library.documents, incoming.file) }}」。</template>
+            <template v-else>导入文件的源码和出图设置与这份文档相同。可直接打开，或另存为「{{ copyTitle(library.documents, incoming.file) }}」。</template>
+            副本仅保存在本地。
+          </p>
         </template>
         <template v-else-if="action === 'preview' && target">
           <h4>{{ target.title }}</h4>
