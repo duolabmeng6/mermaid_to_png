@@ -41,9 +41,24 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await pick(scales, String(scale))
     await pick(margins, String(pad))
     await dialog.locator('img').waitFor()
+    const save = button('保存为文档设置')
+    if (await save.isVisible()) await save.click()
+    await dialog.getByText('已使用文档设置').waitFor()
     await close()
   }
   const link = dialog.locator('a[download]')
+  await png.click()
+  const defaults = [await scales.getAttribute('value'), await margins.getAttribute('value')]
+  await pick(scales, '1')
+  await pick(margins, '16')
+  await dialog.getByText('仅本次导出').waitFor()
+  await dialog.locator('img').waitFor()
+  await shot('png-local-settings')
+  assert.deepEqual(dimensions(await download(link)), pixels(await view(), 1, 16))
+  await close()
+  await png.click()
+  assert.deepEqual([await scales.getAttribute('value'), await margins.getAttribute('value')], defaults)
+  await close()
   for (const config of ['---\nconfig:\n  htmlLabels: true\n---', '%%{init: {"htmlLabels":true}}%%']) {
     const source = config + '\nflowchart LR\n  A["发货<br/>复核"] -->|申报| B[退回]'
     await load(source)

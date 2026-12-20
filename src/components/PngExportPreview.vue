@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, Download, Image, Scan, X } from '@lucide/vue'
+import { Copy, Download, Image, Scan, Check, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getPngOptions, createPngBlob } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
@@ -13,8 +13,18 @@ const props = defineProps<{
   svg: string; dimensions: DiagramDimensions | null; backgroundColor: string; disabled: boolean
 }>()
 const filename = defineModel<string>('filename', { required: true })
-const scale = defineModel<PngScale>('scale', { required: true })
-const padding = defineModel<PngPadding>('padding', { required: true })
+const documentScale = defineModel<PngScale>('scale', { required: true })
+const documentPadding = defineModel<PngPadding>('padding', { required: true })
+// Preview, download and automatic size limits are local to this dialog.
+// Only a deliberate change of defaults should mark a synced document dirty.
+const scale = ref(documentScale.value)
+const padding = ref(documentPadding.value)
+const changed = computed(() => scale.value !== documentScale.value || padding.value !== documentPadding.value)
+function saveDefaults() {
+  if (props.disabled || !imageUrl.value) return
+  documentScale.value = scale.value
+  documentPadding.value = padding.value
+}
 const dialog = ref<HTMLDialogElement | null>(null)
 const busy = ref(false)
 const imageUrl = ref('')
@@ -73,12 +83,11 @@ async function renderPreview() {
 }
 async function open() {
   if (props.disabled || busy.value) return
-  const next = options.value
-  if (next.scales.length && (next.scale !== scale.value || next.padding !== padding.value)) {
-    scale.value = next.scale
-    padding.value = next.padding
-    await nextTick()
-  }
+  const next = getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
+  scale.value = next.scale
+  padding.value = next.padding
+  await nextTick()
+  if (props.disabled) return
   dialog.value?.showModal()
   await renderPreview()
 }
@@ -97,6 +106,9 @@ async function copyImage() {
   }
 }
 onBeforeUnmount(() => { revision++; releaseImage() })
+watch([() => props.svg, () => props.backgroundColor, () => props.disabled], () => {
+  if (dialog.value?.open) close()
+})
 watch([scale, padding], () => {
   if (dialog.value?.open) void renderPreview()
 })
@@ -122,6 +134,14 @@ watch([scale, padding], () => {
         <StudioSelect v-model="padding" label="PNG 四周留白" :options="paddingOptions" />
       </div>
       <span v-if="highestAvailableScale && highestAvailableScale < 4">当前图最高支持 {{ highestAvailableScale }}×</span>
+      <div class="defaults" v-if="highestAvailableScale" role="status">
+        <template v-if="changed">
+          <span>仅本次导出</span>
+          <button type="button" @click="saveDefaults" :disabled="!imageUrl || disabled"
+            title="此文档后续导出的 PNG 和 ZIP 将沿用这组设置，并随文档同步">保存为文档设置</button>
+        </template>
+        <span v-else><Check :size="14" />已使用文档设置</span>
+      </div>
       <div class="output-info">
         <strong>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
         <span v-if="backgroundColor === 'transparent'">透明背景 · 棋盘格仅用于预览</span>
@@ -177,6 +197,9 @@ h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
   font-size: 14px;
 }
 .png-setting { display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.defaults, .defaults span { display: flex; align-items: center; gap: 5px; }
+.defaults { justify-content: space-between; min-height: 28px; font-size: 12px; color: var(--text-muted); }
+.png-preview-actions .defaults button { font-size: 12px; min-height: 28px; padding: 4px 8px; border: 0; background: #eef0ff; color: var(--primary-strong); }
 .output-info { display: grid; gap: 6px; border-radius: 8px; background: var(--surface-soft); padding: 12px; margin-bottom: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
 .output-info i { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; }
 .output-info span, .copy-message, .png-preview-actions > span { margin: 0; font-size: 12px; color: var(--text-muted); }
@@ -192,4 +215,7 @@ img { flex: none; max-width: 100%; max-height: 100%; margin: auto; object-fit: c
 .png-preview-image:not(.is-transparent) img { box-shadow: 0 3px 16px #1f305117; }
 .is-actual img { max-width: none; max-height: none; }
 .png-preview-image p { margin: auto; padding: 12px; background: var(--surface); font-size: 13px; }
+@media (max-height: 800px) {
+  .png-preview-actions { gap: 9px; padding-block: 14px; }
+}
 </style>
