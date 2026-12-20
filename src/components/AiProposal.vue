@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, Code2, Copy, Expand, Image, LoaderCircle, X } from '@lucide/vue'
+import { restoreAnnotations } from '../utils/aiPrivacy'
 import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import { checkGeneratedSource, type ApplyDiagram, type AssistantTarget } from '../utils/aiDiagram'
@@ -24,7 +25,12 @@ const copied = ref(false)
 const showCode = ref(false)
 const saving = ref(false)
 const large = ref<HTMLDialogElement>()
-const applied = computed(() => props.target.source === props.source)
+const restored = computed(() => {
+  if (props.fromScratch || !props.replace) return { source: props.source, total: 0, kept: 0 }
+  try { return restoreAnnotations(props.target.source, props.source) }
+  catch { return null }
+})
+const applied = computed(() => props.target.source === props.source || restored.value?.source === props.target.source)
 const stale = computed(() => !applied.value && props.target.version !== props.version)
 const preferNew = computed(() => stale.value || (!applied.value && props.replace && props.fromScratch))
 let copiedTimer: number | undefined
@@ -72,7 +78,8 @@ async function apply(newDocument: boolean) {
   notice.value = ''
   saving.value = true
   try {
-    if (!await props.apply(props.source, props.version, newDocument)) {
+    const source = newDocument ? props.source : restored.value?.source
+    if (!source || !await props.apply(source, props.version, newDocument)) {
       notice.value = newDocument ? '未能保存新文档，请检查文档容量和保存状态。' : '原稿未修改，请检查文档状态。'
     }
   } catch { notice.value = '应用失败，请复制源码留存。' }
@@ -101,11 +108,13 @@ async function apply(newDocument: boolean) {
     </div>
     <template v-else-if="image">
       <p v-if="stale && !older" class="warning">原稿已变化。可另存为新文档或重新生成。</p>
+      <p v-if="!restored" class="warning">无法安全读取原图资料，请展开折叠分支后再试。</p>
+      <p v-else-if="restored.total && !stale && !applied" class="warning">替换时保留 {{ restored.kept }} / {{ restored.total }} 个节点的本地资料。{{ restored.kept < restored.total ? '有节点未匹配，建议另存为新文档。' : '' }}</p>
       <div class="actions">
         <span v-if="stale && older" class="history">历史版本</span>
         <button v-if="!preferNew" type="button" :disabled="busy || saving" @click="apply(true)">另存为新文档</button>
         <span v-if="applied"><Check :size="14" />已应用</span>
-        <button v-else-if="!stale" type="button" :class="{primary: !preferNew}" :disabled="busy || saving" @click="apply(false)">
+        <button v-else-if="!stale && restored" type="button" :class="{primary: !preferNew}" :disabled="busy || saving" @click="apply(false)">
           {{ replace ? '替换当前图' : '插入图表' }}
         </button>
         <button v-if="preferNew" type="button" class="primary" :disabled="busy || saving" @click="apply(true)">另存为新文档</button>

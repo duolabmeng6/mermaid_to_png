@@ -309,6 +309,14 @@ function readMarker<T>(
 function findMindmapAnnotation(source: string, target: MindmapNodeRange, next?: MindmapNodeRange) {
   return readMarker(source, target, next, MINDMAP_NOTE_PREFIX, decodeNodeAnnotation)
 }
+export function mindmapAnnotations(source: string) {
+  if (!source.includes(MINDMAP_NOTE_PREFIX)) return []
+  const nodes = findMindmapNodeRanges(source)
+  return nodes.flatMap((node, i) => {
+    const item = findMindmapAnnotation(source, node, nodes[i + 1])
+    return item ? [{ index: i, label: node.label, annotation: item.value }] : []
+  })
+}
 export function readMindmapNodeAnnotation(source: string, nodeIndex: MindmapNodeIdentifier): NodeAnnotation | null {
   const index = normalizeMindmapNodeIndex(nodeIndex)
   if (index === null) return null

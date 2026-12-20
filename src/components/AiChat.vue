@@ -5,6 +5,8 @@ import {
   Network, RefreshCw, Settings2, Sparkles, Square, WandSparkles, Workflow, X,
 } from '@lucide/vue'
 import AiProposal from './AiProposal.vue'
+import AiPayload from './AiPayload.vue'
+import { withoutPrivateMarkers } from '../utils/aiPrivacy'
 import AiReferencePicker from './AiReferencePicker.vue'
 import { chatCompletion, needsApiKey, type AiSettings } from '../utils/aiConnection'
 import {
@@ -27,6 +29,7 @@ interface Turn extends ChatTurn {
   version: number
   fromScratch: boolean
   error: string
+  private?: boolean
   valid?: boolean
   repair?: string
 }
@@ -51,6 +54,8 @@ const reference = computed(() => {
   if (usePrevious.value && previous.value) return { kind: 'previous', source: previous.value.source } as const
   if (allowEditor.value && attached.value) return { kind: 'editor', source: props.target.source } as const
 })
+const previewing = ref(false)
+const hasNotes = computed(() => reference.value?.kind === 'editor' && /mermaid-image-studio:(?:flow-note|node-note|fold):/.test(reference.value.source))
 const ready = computed(() => !!props.settings?.model && (!!props.settings.apiKey || !needsApiKey(props.settings.base)))
 const host = computed(() => props.settings ? new URL(props.settings.base).host : '')
 const examples = computed(() => [
@@ -100,7 +105,7 @@ function rendered(turn: Turn, valid: boolean) {
   // A theme change can re-render every card. Only promote a new, successful result once.
   if (turn.valid !== undefined || turn.id <= contextStart.value || !turn.result) return
   turn.valid = valid
-  if (!valid) return
+  if (!valid || turn.private) return
   const { source } = turn.result
   previous.value = { id: turn.id, source, version: turn.version }
   const editedWhileWaiting = props.target.version !== turn.version && props.target.source !== source
@@ -108,6 +113,7 @@ function rendered(turn: Turn, valid: boolean) {
 }
 function reset(clearDraft = true) {
   generation?.abort()
+  previewing.value = false
   generation = undefined
   partial.value = ''
   turns.value = []
@@ -144,8 +150,9 @@ watch([panel, () => props.visible], ([element, visible]) => {
 }, { flush: 'post' })
 onBeforeUnmount(cancel)
 
+const history = computed(() => turns.value.filter(turn => turn.id > contextStart.value && turn.valid !== false && !turn.private))
 const repairPrompt = '上一版图表未通过 Mermaid 语法或安全检查。请移除外部资源和自定义配置，修正语法并重新输出完整图表。'
-async function send(text = prompt.value, options: { retry?: boolean; repair?: string } = {}) {
+async function send(text = prompt.value, options: { retry?: boolean; repair?: string; notes?: boolean } = {}) {
   const question = text.trim()
   if (!question || pending.value || checking.value) return
   const settings = props.settings
@@ -156,11 +163,11 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
   }
   const retry = options.retry && turns.value.pop()
   const repair = retry && retry.id > contextStart.value ? retry.repair : options.repair
-  const history = turns.value.filter(turn => turn.id > contextStart.value && turn.valid !== false)
+  const prior = history.value
   const base = reference.value
   const detached = base?.kind === 'previous' && base.source !== props.target.source
   const turn = reactive<Turn>({
-    id: ++sequence, prompt: question, version: props.target.version, repair, error: '',
+    id: ++sequence, private: options.notes, prompt: question, version: props.target.version, repair, error: '',
     fromScratch: !base || (detached && (!allowEditor.value || previous.value?.version !== props.target.version)),
   })
   turns.value.push(turn)
@@ -171,7 +178,7 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
   pending.value = true
   scrollEnd(true)
   try {
-    const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base, history)
+    const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base, prior, options.notes)
     const answer = await chatCompletion(settings, messages, controller.signal, value => {
       if (generation !== controller || controller.signal.aborted) return
       partial.value = value
@@ -179,6 +186,7 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
     })
     if (generation !== controller) return
     turn.result = parseDiagramReply(answer)
+    turn.result.source = withoutPrivateMarkers(turn.result.source)
   } catch (e) {
     if (generation !== controller) return
     turn.error = controller.signal.aborted ? '已停止生成。' : (e as Error).message
@@ -243,7 +251,7 @@ function handleKey(event: KeyboardEvent) {
           <p v-if="turn.result.text" class="answer">{{ turn.result.text }}</p>
           <AiProposal v-if="turn.result.source" :source="turn.result.source" :version="turn.version" :target="target"
             :replace="attached" :from-scratch="turn.fromScratch" :apply="apply" :busy="busy || pending || checking"
-            :latest="i === turns.length - 1 && turn.id > contextStart"
+            :latest="i === turns.length - 1 && turn.id > contextStart && !turn.private"
             :older="turn.id <= contextStart || turn.id < (previous?.id ?? 0)"
             @rendered="rendered(turn, $event)" @repair="send(repairPrompt, { repair: turn.result.source })" />
         </template>
@@ -266,9 +274,15 @@ function handleKey(event: KeyboardEvent) {
           <button v-else type="button" class="send" aria-label="发送消息" :title="checking ? '正在检查图表…' : '发送（Enter）'" :disabled="checking || !prompt.trim()" @click="send()"><ArrowUp :size="18" :stroke-width="2.5" /></button>
         </div>
       </div>
-      <p v-if="ready" class="privacy" :title="settings?.base"><Globe :size="12" />{{ reference?.kind === 'previous' ? '对话和上一版图表' : reference ? '对话和当前图' : '对话' }}发送至 <span>{{ host }}</span></p>
+      <button v-if="ready" type="button" class="privacy" :title="settings?.base" aria-label="预览发送内容"
+        :disabled="pending || checking" @click="previewing = true">
+        <Globe :size="12" /><span>{{ host }}</span> · {{ hasNotes ? '默认排除节点资料 · ' : '' }}预览发送内容<ChevronRight :size="12" />
+      </button>
       <button v-else class="setup" type="button" @click="emit('settings')">首次使用，请在系统设置中配置接口<ChevronRight :size="13" /></button>
     </div>
+    <AiPayload v-if="previewing && visible && ready" :host="host" :model="settings!.model" :reference="reference"
+      :history="history" :prompt="prompt" @close="previewing = false"
+      @send="notes => { previewing = false; send(prompt, { notes }) }" />
   </section>
 </template>
 
@@ -335,7 +349,7 @@ textarea::placeholder { color: #79829b; }
 .key-hint { margin-left: auto; margin-right: 3px; }
 .send { flex: none; width: 30px; height: 30px; color: white; background: var(--primary-strong); border-radius: 9px; }
 .send:hover:enabled { color: white; background: #413fc5; }
-.privacy, .setup { justify-content: center; margin: 9px auto 0; font-size: 11.5px; min-height: 18px; gap: 4px; color: var(--text-faint); white-space: nowrap; }
+.privacy, .setup { max-width: 100%; justify-content: center; margin: 9px auto 0; font-size: 11.5px; min-height: 18px; gap: 4px; color: var(--text-faint); white-space: nowrap; }
 .setup { color: var(--primary-strong); padding-inline: 6px; }
 @media (height < 720px) {
   .ai-chat { height: calc(100dvh - 78px); }

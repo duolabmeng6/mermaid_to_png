@@ -29,7 +29,7 @@ export function decodeCommentData(value: string, maxBytes = 48_000): unknown {
 export function decodeNodeAnnotation(value: string): NodeAnnotation | null {
   try { return normalizeNodeAnnotation(decodeCommentData(value) as NodeAnnotation) } catch { return null }
 }
-function flowEntries(source: string) {
+export function flowEntries(source: string) {
   return scanMermaidSourceLines(source).flatMap(line => {
     if (line.protected || !line.content.startsWith(FLOW_PREFIX)) return []
     try {

@@ -213,6 +213,42 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await explain(updated)
   assert.ok(!JSON.stringify(lastMessages()).includes('水果'))
 
+  await newChat()
+  const privateNote = { nodeId: 'A', note: '仅供测试的备注-UX7304', url: 'https://example.test/docs/ux7304' }
+  const encoded = Buffer.from(JSON.stringify(privateNote)).toString('base64')
+  const clean = 'flowchart LR\nA[选中节点] --> B'
+  const annotated = clean + '\n%% mermaid-image-studio:flow-note:v1 ' + encoded
+  await editor.fill(annotated)
+  await ready()
+  await choose('引用当前图')
+  await draft.fill('新增节点')
+  const payload = chat.locator('.payload[open]')
+  await click('预览发送内容')
+  const withoutNote = await payload.locator('pre.outgoing').textContent()
+  assert.ok(withoutNote.includes(clean) && !withoutNote.includes(encoded))
+  assert.ok(!(await payload.innerText()).includes(testKey))
+  await shot('assistant-private')
+  await click('确认发送')
+  await preview()
+  assert.equal(lastMessages().at(-1).content, withoutNote)
+  assert.ok(!JSON.stringify(lastMessages()).includes('ux7304'))
+  await click('替换当前图')
+  await ready()
+  assert.ok((await editor.inputValue()).includes(encoded))
+  await choose('引用当前图')
+  await draft.fill('仅解释')
+  await click('预览发送内容')
+  await payload.getByRole('checkbox').check()
+  const included = await payload.locator('pre.outgoing').textContent()
+  assert.ok(included.includes(privateNote.url) && included.includes(privateNote.note))
+  await click('附带资料并发送')
+  await chat.locator('article:last-child .answer').waitFor()
+  assert.equal(lastMessages().at(-1).content, included)
+  await explain(updated)
+  assert.ok(!JSON.stringify(lastMessages()).match(/ux7304|flow-note/i))
+  await editor.fill(mindmap + '\n    水果')
+  await ready()
+
   // Reproduce the refund conversation without applying the first draft. Neither
   // the editor nor earlier versions should be replayed as competing source code.
   await newChat()

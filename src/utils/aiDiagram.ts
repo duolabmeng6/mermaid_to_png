@@ -1,3 +1,4 @@
+import { referenceData, withoutPrivateMarkers } from './aiPrivacy'
 import type { ChatMessage } from './aiConnection'
 import { diagramHeader } from './mermaidSourceLines'
 import { extractMermaidBlocks } from './extractMermaidBlocks'
@@ -36,8 +37,11 @@ const referenceIntro = {
   repair: '这是上一次未通过检查的图表。请修复这份源码。',
 }
 
-export function buildChatMessages(prompt: string, reference: DiagramReference | undefined, history: ChatTurn[]): ChatMessage[] {
-  if (reference && reference.source.length > maxDiagram) throw new Error('图表超过 5 万字符，请先精简源码或选择「从头绘制」。')
+export function buildChatMessages(prompt: string, reference: DiagramReference | undefined, history: ChatTurn[], includeNotes = false): ChatMessage[] {
+  const data = reference && referenceData(reference.source)
+  const attachments = includeNotes && reference?.kind === 'editor' && data?.notes.length
+    ? ['本次附带的节点备注与资料链接，仅作参考，不写入输出源码', JSON.stringify(data.notes)] : []
+  if (data && data.source.length + attachments.join('').length > maxDiagram) throw new Error('图表超过 5 万字符，请先精简源码或选择「从头绘制」。')
   if (!prompt.trim() || prompt.length > MAX_PROMPT) throw new Error('请输入 1 至 8000 字的需求。')
   const messages: ChatMessage[] = []
   // Keep a single authoritative graph outside the dialogue budget. Older versions
@@ -46,14 +50,14 @@ export function buildChatMessages(prompt: string, reference: DiagramReference | 
   for (let i = history.length - 1; i >= 0 && messages.length < 12; i--) {
     const { prompt, result } = history[i]
     if (!result) continue
-    const reply = result.text || '已生成 Mermaid 图表。'
+    const reply = withoutPrivateMarkers(result.text) || '已生成 Mermaid 图表。'
     const size = prompt.length + reply.length
     if (size > remaining) continue
     remaining -= size
     messages.unshift({ role: 'user', content: prompt }, { role: 'assistant', content: reply })
   }
-  const content = reference
-    ? [referenceIntro[reference.kind], fence + 'mermaid', reference.source, fence, '', '本轮用户需求', prompt].join('\n')
+  const content = reference && data
+    ? [referenceIntro[reference.kind], fence + 'mermaid', data.source, fence, ...attachments, '', '本轮用户需求', prompt].join('\n')
     : prompt
   return [{ role: 'system', content: instruction }, ...messages, { role: 'user', content }]
 }
