@@ -30,7 +30,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string, caret?: number]
+  'update:modelValue': [value: string, caret?: number, history?: boolean]
   'update:collapsed': [value: boolean]
   example: [value: DiagramExample]
   versions: []
@@ -184,7 +184,7 @@ function navigateHistory(action: 'undo' | 'redo', restoreFocus = true) {
   pushHistory(action === 'undo' ? history.redo : history.undo, createSnapshot())
   currentEditorValue = snapshot.value
   pendingSnapshot = null
-  emit('update:modelValue', snapshot.value)
+  emit('update:modelValue', snapshot.value, undefined, true)
   nextTick(() => restoreSelection(snapshot, restoreFocus))
 }
 

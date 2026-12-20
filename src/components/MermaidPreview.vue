@@ -57,7 +57,7 @@ import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePrev
 import type { NodeSizing } from '../utils/diagramAppearance'
 import DiagramAppearancePanel from './DiagramAppearancePanel.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
-import { revealMindmapNode } from '../utils/mindmapView'
+import { hasStableMindmapOrder, revealMindmapNode } from '../utils/mindmapView'
 import ExportNameField from './ExportNameField.vue'
 import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
@@ -261,7 +261,7 @@ let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
 let suppressNextSortClick = false
 let preparedDiagramCode = ''
-let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect }> | undefined
+let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof getMindmapNodeStructure> }> | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
 let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean } } | undefined
@@ -312,9 +312,10 @@ function prepareHistoryNavigation() {
   // Undoing a new branch removes the focused leaf. Keep its parent in reach
   // instead of focusing the next branch that inherited its numeric ID.
   historyNodeAnchor = []
+  const tree = mindmap ? mindmapNodeOptions.value : undefined
   for (const id of [nodeId, parent == null ? null : 'node_' + parent]) {
     const node = id && editableNodes.value.get(id)
-    if (node) historyNodeAnchor.push({ id: node.id, label: node.label, mindmap, before: node.element.getBoundingClientRect() })
+    if (node) historyNodeAnchor.push({ id: node.id, label: node.label, mindmap, tree, before: node.element.getBoundingClientRect() })
   }
   rememberPreviewPosition()
 }
@@ -1571,7 +1572,8 @@ watch(
     if (historyNodeAnchor !== undefined) {
       pendingNode = undefined
       for (const anchor of historyNodeAnchor) {
-        const id = resolveHistoryNode(anchor, searchableNodes.value)
+        const id = anchor.tree && hasStableMindmapOrder(anchor.tree, mindmapNodeOptions.value) && editableNodes.value.has(anchor.id)
+          ? anchor.id : resolveHistoryNode(anchor, searchableNodes.value)
         if (!id) continue
         setNodeSelection(id)
         pendingNode = { id, insertion: anchor.mindmap ? { parent: id, before: anchor.before } : undefined }

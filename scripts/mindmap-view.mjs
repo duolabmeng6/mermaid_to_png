@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { pick } from './picker.mjs'
 import { studio } from './studio.mjs'
 import { base, calls, files, password, server, store, username } from './dav-fixture.mjs'
 
@@ -97,3 +98,53 @@ try {
     console.log('Fold · explicit sharing, legacy folded file reload and reversible expansion OK')
   })
 } finally { server.close() }
+
+await studio(async ({ page, editor, load, nodes, inline, button, ready, shot }) => {
+  const plan = 'mindmap\n  root((季度计划))\n    上海\n      招聘\n      培训\n    北京\n      物料\n      策划\n    深圳\n      发布会\n      复盘\n    成都\n      渠道\n      试点'
+  const zoom = page.getByLabel('预览缩放', { exact: true })
+  const label = text => nodes.filter({ hasText: text })
+  const verify = async (name, shotName) => {
+    await label(new RegExp('^' + name + '$')).waitFor()
+    await ready()
+    assert.equal(await nodes.count(), 9)
+    for (const city of ['上海', '成都']) {
+      await label(city).and(page.locator('.is-branch-folded')).waitFor()
+    }
+    assert.equal(await zoom.getAttribute('value'), '0.75')
+    assert.equal(await editor.inputValue(), plan.replace('物料', name))
+    if (shotName) {
+      if (shotName !== 'fold-renamed') await label(name).and(page.locator('[aria-pressed=true]')).waitFor()
+      await shot(shotName)
+    }
+  }
+  await load(plan)
+  for (const city of ['上海', '成都']) {
+    await label(city).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: /折叠下级分支/ }).click()
+    await label(city).and(page.locator('.is-branch-folded')).waitFor()
+    await ready()
+  }
+  await pick(zoom, '0.75')
+  await label('物料').dblclick()
+  await inline.fill('宣传物料')
+  await inline.press('Enter')
+  await verify('宣传物料', 'fold-renamed')
+  await button('撤销上一步操作').click()
+  await verify('物料', 'fold-undo')
+  await button('重做上一步操作').click()
+  await verify('宣传物料', 'fold-redo')
+  // Toolbar navigation keeps focus on the button. From the canvas the
+  // same renamed leaf must remain the keyboard target after both commands.
+  await label('宣传物料').focus()
+  await page.keyboard.press('Control+z')
+  await verify('物料')
+  await label('物料').and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Control+Shift+z')
+  await verify('宣传物料')
+  await label('宣传物料').and(page.locator(':focus')).waitFor()
+  await editor.press('Control+z')
+  await verify('物料')
+  await editor.press('Control+Shift+z')
+  await verify('宣传物料')
+  console.log('Fold · undo and redo a renamed node without expanding siblings or changing the saved view OK')
+})

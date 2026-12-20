@@ -181,12 +181,20 @@ function raiseToast() {
 }
 watch(toastElement, raiseToast, { flush: 'post' })
 
-function updateSource(source: string, caret?: number) {
+function updateSource(source: string, caret?: number, history = false) {
   mermaidPreview.value?.cancelPendingFocus()
+  const view = history || caret !== undefined ? localView.value : undefined
+  const target = previewTarget.value
   const previous = diagrams.value
   code.value = source
   const edited = editedDiagramIndex(source, diagrams.value, caret)
   activeDiagramIndex.value = edited >= 0 ? edited : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
+  // Reapply the current local view to the restored source, never the reverse.
+  // A different block, document or whole replacement must not inherit folds.
+  if (view && target === previewTarget.value && isMindmapSource(activeDiagramCode.value)) {
+    const restored = persistMindmapEdit(view, activeDiagramCode.value)
+    if (restored && restored !== activeDiagramCode.value) localView.value = restored
+  }
 }
 
 async function locateSource(line = activeDiagram.value?.startLine ?? 1) {
