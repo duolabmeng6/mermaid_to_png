@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
+import { studio } from './studio.mjs'
 
 const browser = await launch()
 try {
@@ -161,3 +162,55 @@ try {
 } finally {
   await browser.close()
 }
+
+// A metadata write may start after pointerdown. The confirmation must stay
+// actionable until pointerup, while the operation itself respects the lock.
+await studio(async ({ page, ready, editor, button }) => {
+  await ready()
+  const initial = await editor.inputValue()
+  const key = 'mermaid-image-studio:documents:v1'
+  const broken = 'flowchart TD\nA[申请] --> B{未完成'
+  await page.evaluate(() => {
+    const timer = window.setTimeout.bind(window)
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 350) return timer(callback, delay, ...args)
+      window.saveRecovery = callback
+      return 0
+    }
+  })
+  await editor.fill(broken)
+  await page.locator('.stale-preview-notice').waitFor()
+  await page.waitForFunction(() => !!window.saveRecovery)
+  await page.waitForFunction(([key, text]) => JSON.parse(localStorage.getItem(key)).documents[0].code === text, [key, broken])
+  await button('管理文档').click()
+  await button('更多操作').click()
+  await button('删除本地文档').click()
+  const confirm = button('移到回收站')
+  await confirm.hover()
+  await page.mouse.down()
+  await page.evaluate(async key => {
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    window.releaseWrite = release
+    const request = navigator.locks.request.bind(navigator.locks)
+    await new Promise(resolve => {
+      navigator.locks.request = (name, ...args) => {
+        if (name !== key) return request(name, ...args)
+        resolve()
+        navigator.locks.request = request
+        return gate.then(() => request(name, ...args))
+      }
+      window.saveRecovery()
+    })
+  }, key)
+  const disabled = await confirm.isDisabled()
+  await page.mouse.up()
+  await page.evaluate(() => window.releaseWrite())
+  assert.equal(disabled, false, 'Recovery metadata disabled the action while the mouse was down')
+  await page.locator('.action-dialog[open]').waitFor({ state: 'hidden' })
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key)
+  assert.equal(saved.trash.length, 1)
+  assert.equal(saved.trash[0].code, broken)
+  assert.equal(saved.trash[0].recovery[0].code, initial)
+  console.log('Recovery · a concurrent metadata write never swallows confirmation or loses the last good version OK')
+})

@@ -108,10 +108,12 @@ export function useWorkDocuments(
     tail = result.then(() => {})
     return result
   }
-  function edit<Args extends unknown[]>(action: (...args: Args) => boolean | undefined) {
+  function edit<Args extends unknown[]>(action: (...args: Args) => boolean | undefined, background = false) {
     return (...args: Args) => {
       if (importing.value || disabled.value) return false
-      if (!lock) return write(() => action(...args))
+      // Maintenance still queues under the same lock and checks the current
+      // draft. Disabling controls between pointerdown and click loses input.
+      if (!lock || background) return write(() => action(...args))
       pending.value++
       return Promise.resolve(write(() => action(...args))).finally(() => { pending.value-- })
     }
@@ -541,7 +543,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    findDocument, saveNow, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery),
+    findDocument, saveNow, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
