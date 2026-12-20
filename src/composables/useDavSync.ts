@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
 import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
-import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
+import { LIBRARY_KEY, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { useDavDirectory } from './useDavDirectory'
 import type { WorkDocuments } from './useWorkDocuments'
 
@@ -243,7 +243,8 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (manual && currentId.value === id) notify(resolution ? changed : '两端都有修改，请先比较版本', 'error')
       return false
     }
-    try {
+    const transfer = async () => {
+      signal.throwIfAborted()
       if (upload && !await docs.saveNow()) throw new Error(localError)
       // Only idle polls use a cached ETag. Explicit saves and refocusing the
       // editor re-read the document, including on servers that reuse tags.
@@ -314,6 +315,13 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       tags.set(id, verified)
       conflicts.delete(id)
       return true
+    }
+    try {
+      // Restored tabs can discover the same offline draft simultaneously.
+      // Elect one uploader without holding the library's local write lock.
+      if (intent !== 'auto' || !navigator.locks) return await transfer()
+      return await navigator.locks.request(LIBRARY_KEY + ':upload:' + id, { ifAvailable: true },
+        lock => lock ? transfer() : false)
     } catch (e) {
       if (!signal.aborted && !directory.expire(session, e)) {
         errors.set(id, message(e))

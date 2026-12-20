@@ -44,10 +44,15 @@ export function useWorkDocuments(
 
   const conflictMessage = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
 
+  function matchesEditor(doc: WorkDocument) {
+    const { code, settings } = content.value
+    return doc.code === code && JSON.stringify(doc.settings) === JSON.stringify(settings)
+  }
   function capture() {
     const current = active.value
+    if (!current || matchesEditor(current)) return false
     const { code, settings } = content.value
-    if (!current || (current.code === code && JSON.stringify(current.settings) === JSON.stringify(settings))) return false
+    saved.value = false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
     current.code = code
@@ -134,12 +139,26 @@ export function useWorkDocuments(
       doc.sync?.account === document.sync!.account && doc.sync.name === document.sync!.name)) return false
     return commit({ documents: [...library.value.documents, document], activeId: document.id, trash })
   }
-  function saveNow() {
+  const writeNow = edit(() => {
     capture()
     return persist()
+  })
+  function saveNow() {
+    if (disabled.value || importing.value) return false
+    // On restore a saved draft needs no rewrite. A sibling's upload can have
+    // committed before its storage event arrives. Reconcile it before sending.
+    // The IndexedDB fallback must still check its own generation inside writeNow.
+    if ((!lock || window.navigator?.locks) && saved.value && validSnapshot && !writing.value &&
+      active.value && matchesEditor(active.value)) {
+      try {
+        const current = localStorage.getItem(LIBRARY_KEY)
+        if (current === expectedStored || (current && acceptConfirmations(current))) return true
+      } catch { /* Retain the normal save error and recovery paths below. */ }
+    }
+    return writeNow()
   }
 
-  // A WebDAV round trip never holds the browser lock. Recheck the link and
+  // A WebDAV round trip never holds the library lock. Recheck the link and
   // the user's current text *inside* the local write before accepting a reply.
   function applySync(id: string, previous: DavLink | undefined, update: SyncEdit, signal?: AbortSignal) {
     if (signal?.aborted || temporary.value) return false
@@ -333,7 +352,6 @@ export function useWorkDocuments(
   }
   watch(content, () => {
     if (!ready || !capture()) return
-    saved.value = false
     if (temporary.value) { status.value = temporaryNotice; return }
     if (storageConflict) { status.value = storageConflict; return }
     status.value = '正在保存…'
@@ -395,7 +413,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    findDocument, saveNow: edit(saveNow), applySync: edit(applySync),
+    findDocument, saveNow, applySync: edit(applySync),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), duplicate: edit(duplicate),

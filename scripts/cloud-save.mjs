@@ -13,7 +13,6 @@ const click = (name, scope) => button(name, scope).click()
 const status = text => page.locator('.save-status').filter({ hasText: text }).waitFor()
 const synced = () => status('WebDAV 已同步')
 const cloud = page.locator('.cloud-action')
-const settings = page.locator('.system-settings[open]')
 const prompt = page.locator('.action-dialog[open]')
 const choice = prompt.getByRole('checkbox', { name: '同时保存至云端' })
 const dialog = page.locator('.sync-dialog[open]')
@@ -52,6 +51,23 @@ async function create(name, upload = false) {
   await click(upload ? '创建并同步' : '创建并打开', prompt)
   await prompt.waitFor({ state: 'hidden' })
 }
+async function connect(tab) {
+  await tab.locator('.cloud-action').click()
+  const panel = tab.locator('.system-settings[open]')
+  await panel.getByLabel('WebDAV 文件夹地址').fill(base)
+  await panel.getByLabel('用户名', { exact: true }).fill(username)
+  await panel.getByLabel('应用密码', { exact: true }).fill(password)
+  await click('连接 WebDAV', panel)
+  return panel
+}
+async function anotherTab() {
+  const tab = await context.newPage()
+  tab.setDefaultTimeout(10000)
+  tab.on('pageerror', e => errors.push(e.message))
+  await tab.goto(app)
+  await tab.locator('.save-status').filter({ hasText: '待连接同步' }).waitFor()
+  return tab
+}
 async function checkLayout() {
   for (const width of [1280, 1409, 1410, 1440, 1549, 1550, 1920]) {
     await page.setViewportSize({ width, height: 720 })
@@ -68,11 +84,7 @@ try {
   await status('已保存到本地')
   await editor.press('Control+s')
   assert.deepEqual(calls, [])
-  await cloud.click()
-  await settings.getByLabel('WebDAV 文件夹地址').fill(base)
-  await settings.getByLabel('用户名', { exact: true }).fill(username)
-  await settings.getByLabel('应用密码', { exact: true }).fill(password)
-  await click('连接 WebDAV', settings)
+  await connect(page)
   await dialog.waitFor()
   assert.ok((await dialog.innerText()).includes(base))
   await click('取消', dialog)
@@ -254,21 +266,48 @@ try {
   assert.ok(!files.has(key('另一份草稿')))
   console.log('Cloud save · changing documents during upload never redirects the request or the link OK')
 
-  // A second tab can open the saved local version while the first tab is still
-  // waiting for the server. A receipt alone must not block subsequent edits.
   await click('关闭文档管理', manager)
   await cloud.click()
   await synced()
+  if (await page.evaluate(() => !!navigator.locks)) {
+    // Both tabs reconnect with the same offline edit. Hold the first PUT so
+    // a second uploader would be guaranteed to send the exact same revision.
+    const resumed = latest.replace('主管审核', '离线补充审批')
+    const beforeResume = puts()
+    await context.setOffline(true)
+    await editor.fill(resumed)
+    await editor.press('Control+s')
+    await status('离线 · 待同步')
+    const held = pauseNext('PUT')
+    await context.setOffline(false)
+    await held.reached()
+    const restored = await anotherTab()
+    const badge = restored.locator('.save-status')
+    try {
+      const panel = await connect(restored)
+      await panel.getByText('已连接', { exact: true }).waitFor()
+      await click('关闭设置', panel)
+      await panel.waitFor({ state: 'hidden' })
+      await badge.filter({ hasText: 'WebDAV 待同步' }).waitFor()
+      assert.equal(puts(), beforeResume + 1)
+    } finally { held.release() }
+    await synced()
+    await badge.filter({ hasText: 'WebDAV 已同步' }).waitFor()
+    assert.equal(puts(), beforeResume + 1)
+    assert.equal(read('另一份草稿').code, resumed)
+    assert.equal(await restored.locator('.code-input').inputValue(), resumed)
+    await restored.close()
+    await page.bringToFront()
+    console.log('Cloud save · reconnecting two tabs uploads the offline edit once and confirms it in both OK')
+  }
+  // A second tab can open the saved local version while the first tab is still
+  // waiting for the server. A receipt alone must not block subsequent edits.
   const waiting = pauseNext('PUT')
   await editor.fill(draft)
   await click('立即同步')
   await waiting.reached()
-  const idle = await context.newPage()
-  idle.setDefaultTimeout(10000)
-  idle.on('pageerror', e => errors.push(e.message))
-  await idle.goto(app)
+  const idle = await anotherTab()
   const other = idle.locator('.save-status')
-  await other.filter({ hasText: '待连接同步' }).waitFor()
   waiting.release()
   await synced()
   await other.filter({ hasText: 'WebDAV 未连接' }).waitFor()

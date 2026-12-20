@@ -159,6 +159,41 @@ describe('WebDAV 与本地写入的交错', () => {
     })
   })
 
+  it('恢复同步时能在 storage 事件到达前识别另一标签已写入的确认', async () => {
+    const { controls, id, doc, data, incoming, receive } = await pendingUpload()
+    data.set(LIBRARY_KEY, JSON.stringify(incoming))
+    const write = vi.spyOn(localStorage, 'setItem')
+    expect(await controls.saveNow()).toBe(true)
+    expect(controls.confirmedInOtherTab.value).toEqual([id])
+    expect(controls.active.value?.sync).toEqual(doc.sync)
+    receive()
+    expect(controls.status.value).toBe('已保存')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('重启后跳过原样保存，立即保存尚未触发监听器的输入时仍要写入', async () => {
+    const doc = createWorkDocument(initial)
+    const source = JSON.stringify({ version: 1, activeId: doc.id, documents: [doc] })
+    const { controls, content, data } = await setup(source)
+    const write = vi.spyOn(localStorage, 'setItem')
+    expect(await controls.saveNow()).toBe(true)
+    expect(write).not.toHaveBeenCalled()
+    content.value.code = '刚写入的草稿'
+    expect(await controls.saveNow()).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents[0].code).toBe('刚写入的草稿')
+  })
+
+  it('同步前发现其他标签已先改稿但尚未收到事件时拒绝继续写入', async () => {
+    const { controls, data, incoming, doc } = await pendingUpload()
+    doc.code = '另一页的本地修改'
+    const changed = JSON.stringify(incoming)
+    data.set(LIBRARY_KEY, changed)
+    expect(await controls.saveNow()).toBe(false)
+    expect(controls.status.value).toContain('其他标签页')
+    expect(controls.active.value?.code).toBe('已存本地，等待上传')
+    expect(data.get(LIBRARY_KEY)).toBe(changed)
+  })
+
   it.each(['源码', '标题', '出图设置', '账号', '文件名', '自动上传', '回收站', '本页未保存'])(
     '其他标签确认上传时还有%s变化，仍然保护本页草稿', async field => {
       const { controls, content, data, doc, incoming, receive } = await pendingUpload()
