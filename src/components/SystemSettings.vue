@@ -1,0 +1,149 @@
+<script lang="ts">
+type Tab = 'local' | 'dav' | 'ai'
+export type SettingsEntry = Tab | 'connect' | 'bind'
+export type SettingsDestination = 'local' | 'dav' | 'bind' | 'unlink' | 'compare' | 'export'
+</script>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { Cloud, Download, FolderOpen, HardDrive, Settings, Sparkles, X } from '@lucide/vue'
+import type { WorkDocuments } from '../composables/useWorkDocuments'
+import type { DavSync } from '../composables/useDavSync'
+import type { AiSettings as AssistantSettings } from '../utils/aiConnection'
+import { MAX_DOCUMENTS } from '../utils/workDocuments'
+import AiSettings from './AiSettings.vue'
+import DavSettings from './DavSettings.vue'
+
+const props = defineProps<{
+  entry: SettingsEntry
+  sync: DavSync
+  documents: WorkDocuments
+  ai: AssistantSettings | null
+  disabled: boolean
+}>()
+const emit = defineEmits<{ close: [destination?: SettingsDestination]; saved: [settings: AssistantSettings | null] }>()
+const tabs = {
+  local: { name: '本地存储', icon: HardDrive, caption: '此浏览器中的文档与离线备份' },
+  dav: { name: 'WebDAV 同步', icon: Cloud, caption: '连接同一文件夹，在不同电脑上接着编辑' },
+  ai: { name: 'AI 助手', icon: Sparkles, caption: '配置兼容 OpenAI 的对话接口' },
+}
+const dialog = ref<HTMLDialogElement>()
+const tab = ref<Tab>(props.entry === 'connect' || props.entry === 'bind' ? 'dav' : props.entry)
+const { library, status, temporary, writing, importing } = props.documents
+const { connection, online } = props.sync
+const linked = computed(() => library.value.documents.filter(doc => doc.sync).length)
+const aiRevision = ref(0)
+const busy = computed(() => props.disabled || writing.value || importing.value)
+let destination: SettingsDestination | undefined
+
+function close(action?: SettingsDestination) {
+  destination = action
+  dialog.value?.close()
+}
+function connected() {
+  if (props.entry === 'connect') close('dav')
+  if (props.entry === 'bind') close('bind')
+}
+function saved(value: AssistantSettings | null) {
+  emit('saved', value)
+  close()
+}
+watch(() => props.ai, () => { aiRevision.value++ })
+onMounted(() => {
+  const modal = dialog.value!
+  modal.showModal()
+  if (props.entry === 'connect' || props.entry === 'bind') {
+    const input = modal.querySelector<HTMLInputElement>('.dav-settings input[type=url]')
+    const field = input?.value ? modal.querySelector<HTMLInputElement>('#dav-password') : input
+    field?.focus()
+  } else modal.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
+})
+</script>
+
+<template>
+  <dialog ref="dialog" class="system-settings" aria-labelledby="system-title" @close="emit('close', destination)">
+    <nav aria-label="设置分类">
+      <h2 id="system-title"><Settings :size="19" />系统设置</h2>
+      <button v-for="(section, key) in tabs" :key="key" type="button" :aria-pressed="tab === key" @click="tab = key">
+        <component :is="section.icon" :size="17" aria-hidden="true" />{{ section.name }}
+      </button>
+    </nav>
+    <section aria-labelledby="settings-section">
+      <header>
+        <div>
+          <h3 id="settings-section">{{ tabs[tab].name }}</h3>
+          <p>{{ tabs[tab].caption }}</p>
+        </div>
+        <span v-if="tab === 'dav'" class="status" role="status" :class="{ connected: connection && online }">
+          {{ !online ? '离线' : connection ? '已连接' : '未连接' }}
+        </span>
+        <button type="button" class="close" aria-label="关闭设置" @click="close()"><X :size="18" /></button>
+      </header>
+      <template v-if="tab === 'local'">
+        <div class="local-settings">
+          <div class="storage-title"><HardDrive :size="18" /><strong>{{ temporary ? '临时文档' : '本地文档' }}</strong>
+            <span>{{ library.documents.length }} / {{ MAX_DOCUMENTS }} 份</span>
+          </div>
+          <progress :value="library.documents.length" :max="MAX_DOCUMENTS" aria-label="本地文档数量" />
+          <p>仅本地 {{ library.documents.length - linked }} 份　·　已关联 WebDAV {{ linked }} 份　·　回收站 {{ library.trash?.length ?? 0 }} 份</p>
+          <div class="description">
+            <strong>本地自动保存</strong>
+            <p v-if="status === '已保存'">文档自动保存在此浏览器。断开 WebDAV 后仍可编辑，重连原目录后可继续同步。</p>
+            <p v-else class="warning" role="status">{{ status }}</p>
+          </div>
+          <div class="description">
+            <strong>离线备份</strong>
+            <p>清除浏览器数据或更换电脑前，请导出全部文档。备份包含源码和出图设置，不含账号、密码或同步关联。</p>
+          </div>
+        </div>
+        <footer>
+          <button type="button" :disabled="busy" @click="close('export')"><Download :size="15" />导出全部文档</button>
+          <button type="button" class="primary" :disabled="busy" @click="close('local')"><FolderOpen :size="15" />管理本地文档</button>
+        </footer>
+      </template>
+      <DavSettings v-show="tab === 'dav'" :active="tab === 'dav'" :sync="sync" :disabled="busy"
+        :has-links="!!linked" :can-link="!temporary && status === '已保存'" @navigate="close" @connected="connected" />
+      <AiSettings v-show="tab === 'ai'" :key="aiRevision" :active="tab === 'ai'" :settings="ai" @saved="saved" />
+    </section>
+  </dialog>
+</template>
+
+<style scoped>
+.system-settings {
+  width: min(806px, 95vw); height: min(616px, 100dvh - 48px); padding: 0;
+  font: 13px var(--font-sans); overflow: hidden;
+}
+.system-settings[open] { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
+nav { background: var(--surface-soft); padding: 24px 13px; border-right: 1px solid var(--border); }
+h2, header, button, .status, .storage-title, footer { display: flex; align-items: center; gap: 9px; }
+h2 { padding: 0 12px; margin: 0 0 31px; font-size: 17px; }
+h2 svg, .storage-title svg { color: var(--primary-strong); }
+button { font: 550 13px var(--font-sans); color: var(--text-secondary); border: none; border-radius: 9px; background: none; cursor: pointer; }
+nav button { width: 100%; gap: 11px; padding: 12px; margin-bottom: 5px; }
+button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
+button:disabled { opacity: .6; cursor: default; }
+nav button[aria-pressed=true] { color: #4845ca; background: #e9eaff; font-weight: 650; }
+section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+header { padding: 18px 21px 16px 26px; border-bottom: 1px solid var(--border); gap: 15px; }
+header div { margin-right: auto; }
+h3 { font-size: 17px; margin: 0 0 4px; }
+p { font-size: 12px; line-height: 1.7; color: var(--text-muted); margin: 0; }
+.status { background: var(--surface-hover); color: var(--text-muted); padding: 4px 9px; border-radius: 7px; font-size: 12px; gap: 6px; }
+.status::before { content: ''; background: currentColor; width: 6px; height: 6px; border-radius: 50%; }
+.connected { color: #087556; background: #e9f8f1; }
+.close { width: 32px; height: 32px; justify-content: center; }
+.local-settings { padding: 27px; overflow: auto; }
+.storage-title { font-size: 14px; }
+.storage-title span { margin-left: auto; font-size: 13px; color: var(--text-secondary); }
+progress { appearance: none; display: block; border: none; background: var(--surface-hover); overflow: hidden; width: 100%; height: 7px; margin: 16px 0 10px; border-radius: 10px; accent-color: var(--primary-strong); }
+progress::-webkit-progress-bar { background: var(--surface-hover); }
+progress::-webkit-progress-value { background: var(--primary-strong); border-radius: 10px; }
+progress::-moz-progress-bar { background: var(--primary-strong); border-radius: 10px; }
+.description { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--border); }
+.description p { margin-top: 7px; text-wrap: pretty; font-size: 13px; }
+.warning { color: #985105; }
+footer { justify-content: flex-end; margin-top: auto; padding: 16px 26px; border-top: 1px solid var(--border); }
+footer button { padding: 0 14px; height: 36px; border: 1px solid var(--border-strong); font-size: 12.5px; }
+.primary { color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
+.primary:hover:enabled { color: white; background: #413fc5; }
+</style>

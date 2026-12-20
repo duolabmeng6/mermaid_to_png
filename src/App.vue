@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { BookOpen, FolderGit2, Redo2, Undo2, Workflow } from '@lucide/vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import { useWorkDocuments } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
+import type { SettingsEntry, SettingsDestination } from './components/SystemSettings.vue'
+import { AI_SETTINGS_KEY, readAiSettings, type AiSettings } from './utils/aiConnection'
 import AiAssistant from './components/AiAssistant.vue'
 import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/aiDiagram'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
@@ -80,6 +82,10 @@ const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error' } | null>(null)
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
+const SystemSettings = defineAsyncComponent(() => import('./components/SystemSettings.vue'))
+const settingsEntry = ref<SettingsEntry>()
+const aiSettings = shallowRef(readAiSettings())
+const assistant = ref<InstanceType<typeof AiAssistant>>()
 const documentBar = ref<InstanceType<typeof WorkDocumentBar>>()
 
 const diagrams = computed(() => extractMermaidBlocks(code.value))
@@ -145,6 +151,24 @@ const documentContent = computed<DocumentContent>(() => ({
 
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const sync = useDavSync(documents, showToast)
+
+function closeSettings(destination?: SettingsDestination) {
+  const returnToChat = settingsEntry.value === 'ai'
+  settingsEntry.value = undefined
+  if (destination) documentBar.value?.navigate(destination)
+  else if (returnToChat) assistant.value?.focusChat()
+  void nextTick(sync.afterDialogClose)
+}
+
+function saveAssistant(settings: AiSettings | null) {
+  aiSettings.value = settings
+  showToast(settings ? 'AI 助手设置已保存到本地' : '已清除助手配置', 'success')
+}
+function updateAssistant(event: StorageEvent) {
+  if (event.key !== AI_SETTINGS_KEY && event.key !== null) return
+  aiSettings.value = readAiSettings()
+  showToast('助手设置已在其他标签页更新', 'success')
+}
 
 // Tie each proposal to the exact editor revision, even for two identical Markdown blocks.
 const editVersion = ref(0)
@@ -580,12 +604,14 @@ function readStoredSettings() {
 
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalHistoryShortcut)
+  window.addEventListener('storage', updateAssistant)
   window.addEventListener('keydown', saveShortcut, true)
 })
 
 onBeforeUnmount(() => {
   window.clearTimeout(toastTimer)
   window.removeEventListener('keydown', handleGlobalHistoryShortcut)
+  window.removeEventListener('storage', updateAssistant)
   window.removeEventListener('keydown', saveShortcut, true)
 })
 </script>
@@ -598,7 +624,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" :documents="documents" :sync="sync" :disabled="isExporting"
+      <WorkDocumentBar ref="documentBar" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">
@@ -626,8 +652,12 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <ShortcutHelp />
-        <AiAssistant :target="assistantTarget" :apply="applySuggestion" :busy="isExporting"
-          :fullscreen="!!mermaidPreview?.isFullscreen" @notice="showToast($event, 'success')" />
+        <button type="button" class="history-control settings-trigger" aria-label="系统设置" title="系统设置"
+          aria-haspopup="dialog" @click="settingsEntry = 'dav'">
+          <Settings :size="16" aria-hidden="true" /><span>系统设置</span>
+        </button>
+        <AiAssistant ref="assistant" :target="assistantTarget" :apply="applySuggestion" :busy="isExporting"
+          :settings="aiSettings" :fullscreen="!!mermaidPreview?.isFullscreen" @settings="settingsEntry = 'ai'" />
         <a
           class="header-link"
           href="https://github.com/duolabmeng6/mermaid_to_png"
@@ -652,6 +682,8 @@ onBeforeUnmount(() => {
         </a>
       </div>
     </header>
+    <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :documents="documents" :ai="aiSettings"
+      :disabled="isExporting" @close="closeSettings" @saved="saveAssistant" />
 
     <main class="workspace">
       <div

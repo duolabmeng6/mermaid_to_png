@@ -3,10 +3,13 @@ import { computed, defineAsyncComponent, nextTick, ref, shallowRef } from 'vue'
 import { unzipSync } from 'fflate'
 import {
   ArrowUp, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
-  Download, Network, Pencil, Plus, RotateCcw, Search, Trash2, Upload, Workflow, X,
+  Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'
+import type { SettingsDestination, SettingsEntry } from './SystemSettings.vue'
+import FileActions from './FileActions.vue'
+import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { getThemePreset } from '../data/themePresets'
@@ -26,14 +29,14 @@ const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
-const emit = defineEmits<{ cleared: [count: number] }>()
+const emit = defineEmits<{ cleared: [count: number]; settings: [entry: SettingsEntry] }>()
 const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   trashSpace, restoreDocument, emptyTrash } = documents
 const { connection } = sync
 const syncAction = ref<'bind' | 'compare' | 'unlink'>()
-defineExpose({ openManager })
+defineExpose({ navigate })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
@@ -43,22 +46,35 @@ const nameInput = ref<HTMLInputElement>()
 // triggered the blur would swallow its click before the lock is granted.
 const editingTitle = ref(false)
 const busy = computed(() => props.disabled || importing.value || (writing.value && !editingTitle.value))
-const showTrash = ref(false)
-const showDav = ref(false)
+type Scope = 'local' | 'dav' | 'trash'
+const scope = ref<Scope>('local')
+const showTrash = computed(() => scope.value === 'trash')
+const showDav = computed(() => scope.value === 'dav')
+const scopeTitle = { local: '本地文档', dav: '远端 WebDAV', trash: '回收站' }
+const filters = { all: '全部', local: '仅本地', linked: '已关联' }
+const filter = ref<keyof typeof filters>('all')
+const subtitle = computed(() => {
+  if (showDav.value) return connection.value?.base ?? '连接自己的 WebDAV 文件夹，跨电脑编辑文档'
+  if (showTrash.value) return '这里只保留本地删除的文档，恢复后可重新关联到远端。'
+  return temporary.value ? '浏览器禁用了本地存储，请在离开前导出文档。' : '保存在此浏览器，只有已关联的文档会同步到 WebDAV。'
+})
 const query = ref('')
 const sort = ref<DocumentSort>('updatedAt')
 const descending = ref(true)
 const headers = { title: '文档名称', updatedAt: '最近修改' }
 const trash = computed(() => library.value.trash ?? [])
 const items = computed(() => showTrash.value ? trash.value : library.value.documents)
-const results = computed(() => searchDocuments(items.value, query.value, sort.value, descending.value))
+const results = computed(() => {
+  const list = searchDocuments(items.value, query.value, sort.value, descending.value)
+  return filter.value === 'all' ? list : list.filter(doc => !!doc.sync === (filter.value === 'linked'))
+})
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
 const templateId = ref('blank')
 const actions = { preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
-  clear: '清空全部文档', purge: '永久删除', empty: '清空回收站' }
+  clear: '清空本地文档', purge: '永久删除', empty: '清空回收站' }
 const action = ref<keyof typeof actions>('create')
 const submitLabels = { ...actions, create: '创建并打开', rename: '保存', clear: '全部移到回收站' }
 const insufficientSpace = computed(() => action.value === 'clear' && library.value.documents.length > trashSpace.value)
@@ -118,6 +134,7 @@ function downloadAll(includeTrash: boolean) {
     transferNotice.value = '已生成文档库文件'
   } catch {
     const text = '无法导出文档库，请检查源码大小，必要时单独导出超长文档。'
+    if (!managerOpen.value && !transfer.value) void openManager()
     transferError.value = text
   }
 }
@@ -134,7 +151,7 @@ async function applyImport(mode: ImportMode) {
     return
   }
   transfer.value = undefined
-  changeList(false)
+  changeList('local')
   const added = library.value.documents.length - count
   transferNotice.value = mode === 'replace' ? '已替换本地文档' : added ? `已新增 ${added} 份文档` : '合并完成，无新增文档'
 }
@@ -149,25 +166,37 @@ async function renameActive(event: Event) {
   } finally { editingTitle.value = false }
 }
 
-function changeList(deleted: boolean, remote = false) {
-  showTrash.value = deleted
-  showDav.value = remote
+function changeList(next: Scope) {
+  scope.value = next
   transferError.value = ''
   transferNotice.value = ''
+  filter.value = 'all'
   query.value = ''
 }
 
-async function openManager(remote = false) {
-  changeList(false, remote)
+async function openManager(next: Scope = 'local') {
+  changeList(next)
+  if (manager.value?.open) return
   downloadZip.value = false
   managerOpen.value = true
   await nextTick()
   manager.value?.showModal()
 }
+function navigate(destination: SettingsDestination) {
+  if (destination === 'local' || destination === 'dav') return openManager(destination)
+  if (destination === 'export') return requestExport()
+  syncAction.value = destination
+}
+
+async function linkDocument(doc: WorkDocument) {
+  if (doc.id !== library.value.activeId && !await selectDocument(doc.id)) return
+  if (!connection.value) emit('settings', 'bind')
+  else syncAction.value = 'bind'
+}
 function managerClosed() {
   if (manager.value?.open) return
   managerOpen.value = false
-  sync.afterManagerClose()
+  sync.afterDialogClose()
 }
 
 async function openDocument(result: ReturnType<typeof selectDocument>) {
@@ -231,9 +260,9 @@ async function submitAction() {
 </script>
 
 <template>
-  <section class="document-bar" aria-label="本地文档" :aria-busy="writing || importing">
+  <section class="document-bar" aria-label="文档工作区" :aria-busy="writing || importing">
     <DocumentPicker :documents="library.documents" :active="active" :disabled="busy"
-      @select="selectDocument" @rename="renameActive" />
+      :state-of="sync.stateOf" @select="selectDocument" @rename="renameActive" @remote="openManager('dav')" />
     <button type="button" class="manage" :disabled="busy" @click="openManager()">
       <FolderOpen :size="16" aria-hidden="true" />管理文档
     </button>
@@ -241,116 +270,149 @@ async function submitAction() {
     <input ref="fileInput" type="file" accept=".json,application/json" hidden
       @change="readFile" @cancel="pickingLibrary = false" />
     <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy"
-      @manage="openManager(true)" @show="syncAction = $event" />
+      @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
     <span v-else role="status" class="save-status notice">{{ status }}
       <button v-if="temporary" type="button" @click="requestExport">导出全部文档</button>
       <button v-else type="button" @click="exportDocument()">导出当前文档</button>
     </span>
     <DavSyncDialog v-if="syncAction" :sync="sync" :action="syncAction"
-      @close="syncAction = undefined" @bound="manager?.close()" />
+      @close="syncAction = undefined; sync.afterDialogClose()" @bound="manager?.close()" />
 
     <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="managerClosed">
       <template v-if="managerOpen">
-      <header>
-        <FolderOpen :size="21" class="purple" />
-        <h3 id="document-manager-title">管理文档</h3>
-        <a v-if="offlineUrl" :href="offlineUrl" class="offline" download="Mermaid 图像工坊.zip" :aria-busy="preparingOffline"
-          :title="downloadZip ? '未能自动提取 HTML，请下载 ZIP 后解压' : '下载后双击打开，文档请单独导出'" @click="downloadOffline">
-          <Download :size="14" />{{ preparingOffline ? '准备离线版…' : downloadZip ? '改用 ZIP 下载' : '下载离线版' }}
-        </a>
-        <button v-if="showTrash" type="button" class="danger" :disabled="busy || !trash.length" @click="ask('empty')">
-          <Trash2 :size="15" />清空回收站
-        </button>
-        <template v-else-if="!showDav">
-          <button type="button" :disabled="busy" @click="chooseFile(false)"><FileUp :size="15" />导入单份文档</button>
-          <button type="button" class="primary" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
-        </template>
-        <form method="dialog"><button class="icon" aria-label="关闭文档管理"><X :size="18" /></button></form>
-      </header>
-      <div class="filters">
-        <div role="group" aria-label="文档范围">
-          <button type="button" :aria-pressed="!showTrash && !showDav" @click="changeList(false)">我的文档 <span>{{ library.documents.length }}</span></button>
-          <button type="button" :aria-pressed="showTrash" @click="changeList(true)">回收站 <span>{{ trash.length }}</span></button>
-          <button type="button" :aria-pressed="showDav" @click="changeList(false, true)"><Cloud :size="15" />WebDAV</button>
-        </div>
-        <label v-if="!showDav || connection" class="search">
-          <Search :size="16" aria-hidden="true" />
-          <input v-model="query" type="search" :aria-label="showDav ? '搜索远端文件' : '搜索文档名称或源码'"
-            :placeholder="showDav ? '搜索远端文件' : '搜索文档名称或源码'" autofocus />
-        </label>
-      </div>
-      <WebDavPanel v-if="showDav" v-model:connection="connection" :library="library" :disabled="busy" :sync="sync"
-        :status="status" :query="query" :import-document="importRemote" @archive="showImport" @clear="query = ''"
-        :can-link="!temporary && normalStatus" @bind="syncAction = 'bind'" @opened="manager?.close()" />
-      <template v-else>
-      <div class="document-list">
-        <table v-if="results.length">
-          <caption class="visually-hidden">{{ showTrash ? '回收站' : '我的文档' }}</caption>
-          <thead>
-            <tr>
-              <th v-for="(label, key) in headers" :key="key" scope="col"
-                :aria-sort="sort === key ? (descending ? 'descending' : 'ascending') : undefined">
-                <button type="button" aria-description="可排序" @click="sortBy(key)">
-                  {{ label }}<ArrowUp :size="13" aria-hidden="true" />
-                </button>
-              </th>
-              <th scope="col">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="doc in results" :key="doc.id" :aria-current="doc.id === library.activeId ? 'true' : undefined">
-              <td>
-                <div class="doc-info">
-                  <Cloud v-if="doc.sync" :size="20" :aria-label="doc.sync.dirty ? '待同步' : '已关联 WebDAV'" />
-                  <FileText v-else :size="20" aria-hidden="true" />
-                  <div>
-                    <div class="doc-name">
-                      <button type="button" :title="'查看文档 · ' + doc.title" @click="ask('preview', doc)">{{ doc.title }}</button>
-                      <span v-if="doc.id === library.activeId">当前</span>
-                    </div>
-                    <small>{{ excerpt(doc.code) }}</small>
-                  </div>
-                </div>
-              </td>
-              <td><time :datetime="doc.updatedAt">{{ time.format(new Date(doc.updatedAt)) }}</time></td>
-              <td>
-                <div class="row-actions">
-                  <button v-if="showTrash" type="button" class="purple" :disabled="busy"
-                    @click="openDocument(restoreDocument(doc.id))"><RotateCcw :size="14" />恢复</button>
-                  <template v-else>
-                    <button type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
-                    <button type="button" :disabled="busy" @click="ask('rename', doc)"><Pencil :size="13" />重命名</button>
-                    <button type="button" :disabled="busy" @click="openDocument(duplicate(doc.id))"><Copy :size="13" />复制</button>
-                  </template>
-                  <button type="button" @click="exportDocument(doc.id)"><FileDown :size="14" />导出</button>
-                  <button type="button" class="danger" :disabled="busy" @click="ask(showTrash ? 'purge' : 'remove', doc)">
-                    <Trash2 :size="14" />{{ showTrash ? '永久删除' : '删除' }}
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-else class="empty-list">
-          <component :is="query.trim() ? Search : Trash2" :size="28" aria-hidden="true" />
-          <strong>{{ query.trim() ? '没有找到匹配的文档' : '回收站为空' }}</strong>
-          <button v-if="query.trim()" type="button" @click="query = ''">清除搜索</button>
-        </div>
-      </div>
-      <footer>
-        <button v-if="!showTrash" type="button" class="danger clear-all" :disabled="busy" @click="ask('clear')">
-          <Trash2 :size="15" aria-hidden="true" />清空全部文档
-        </button>
-        <div v-if="!showTrash" class="transfers">
-          <button type="button" :disabled="busy" @click="requestExport"><Download :size="15" />导出全部文档</button>
-          <button type="button" :disabled="busy" @click="chooseFile(true)"><Upload :size="15" />导入全部文档</button>
-        </div>
-        <span class="count">{{ query.trim() ? '找到 ' + results.length + ' 份 · ' : '' }}已用 {{ items.length }} / {{ MAX_DOCUMENTS }} 份</span>
-        <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
-        <span v-else role="status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
-        <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
-      </footer>
-      </template>
+        <aside>
+          <h3 id="document-manager-title"><FolderOpen :size="20" />管理文档</h3>
+          <nav aria-label="文档范围">
+            <button type="button" :aria-pressed="scope === 'local'" @click="changeList('local')">
+              <HardDrive :size="17" />本地文档<span>{{ library.documents.length }}</span>
+            </button>
+            <button type="button" :aria-pressed="showDav" @click="changeList('dav')">
+              <Cloud :size="17" />远端 WebDAV
+              <i v-if="connection && sync.online.value" title="已连接" aria-hidden="true"></i>
+            </button>
+            <hr />
+            <button type="button" :aria-pressed="showTrash" @click="changeList('trash')">
+              <Trash2 :size="16" />回收站<span>{{ trash.length }}</span>
+            </button>
+          </nav>
+          <div class="utilities">
+            <a v-if="offlineUrl" :href="offlineUrl" download="Mermaid 图像工坊.zip" :aria-busy="preparingOffline"
+              :title="downloadZip ? '未能自动提取 HTML，请下载 ZIP 后解压' : '下载后双击打开，文档请单独导出'" @click="downloadOffline">
+              <Download :size="15" />{{ preparingOffline ? '准备离线版…' : downloadZip ? '改用 ZIP 下载' : '下载离线版' }}
+            </a>
+            <button type="button" @click="emit('settings', showDav ? 'dav' : 'local')"><Settings :size="16" />系统设置</button>
+          </div>
+        </aside>
+        <section class="manager-content" :aria-label="scopeTitle[scope]">
+          <header>
+            <div>
+              <h3>{{ scopeTitle[scope] }}</h3>
+              <small :title="subtitle">{{ subtitle }}</small>
+            </div>
+            <button v-if="showTrash" type="button" class="danger" :disabled="busy || !trash.length" @click="ask('empty')">
+              <Trash2 :size="15" />清空回收站
+            </button>
+            <template v-else-if="!showDav">
+              <button type="button" :disabled="busy" @click="chooseFile(false)"><FileUp :size="15" />导入单份文档</button>
+              <button type="button" class="primary" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
+            </template>
+            <form method="dialog"><button class="icon" aria-label="关闭文档管理"><X :size="18" /></button></form>
+          </header>
+          <WebDavPanel v-if="showDav" :library="library" :disabled="busy" :sync="sync"
+            :status="status" :import-document="importRemote" @archive="showImport" @settings="emit('settings', 'connect')"
+            :can-link="!temporary && normalStatus" @bind="syncAction = 'bind'" @opened="manager?.close()" />
+          <template v-else>
+            <div class="filters">
+              <label class="search">
+                <Search :size="16" aria-hidden="true" />
+                <input v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
+              </label>
+              <div v-if="!showTrash" role="group" aria-label="按同步状态筛选">
+                <button v-for="(label, key) in filters" :key="key" type="button" :aria-pressed="filter === key"
+                  @click="filter = key">{{ label }}</button>
+              </div>
+            </div>
+            <div class="document-list">
+              <table v-if="results.length">
+                <caption class="visually-hidden">{{ scopeTitle[scope] }}</caption>
+                <thead>
+                  <tr>
+                    <template v-for="(label, key) in headers" :key="key">
+                      <th v-if="!showTrash && key === 'updatedAt'" scope="col" class="location-col">保存位置</th>
+                      <th scope="col" :class="key" :aria-sort="sort === key ? (descending ? 'descending' : 'ascending') : undefined">
+                        <button type="button" aria-description="可排序" @click="sortBy(key)">
+                          {{ label }}<ArrowUp :size="13" aria-hidden="true" />
+                        </button>
+                      </th>
+                    </template>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="doc in results" :key="doc.id" :aria-current="doc.id === library.activeId ? 'true' : undefined">
+                    <td>
+                      <div class="doc-info">
+                        <span class="document-icon"><FileText :size="17" aria-hidden="true" /></span>
+                        <div>
+                          <div class="doc-name">
+                            <button type="button" :title="'查看文档 · ' + doc.title" @click="ask('preview', doc)">{{ doc.title }}</button>
+                            <span v-if="doc.id === library.activeId">当前</span>
+                          </div>
+                          <small>{{ excerpt(doc.code) }}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td v-if="!showTrash"><StorageBadge :state="sync.stateOf(doc)" compact /></td>
+                    <td><time :datetime="doc.updatedAt">{{ time.format(new Date(doc.updatedAt)) }}</time></td>
+                    <td>
+                      <div class="row-actions">
+                        <button v-if="showTrash" type="button" class="purple" :disabled="busy"
+                          @click="openDocument(restoreDocument(doc.id))"><RotateCcw :size="14" />恢复</button>
+                        <button v-else type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
+                        <FileActions :name="doc.title">
+                          <template v-if="!showTrash">
+                            <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !sync.online.value"
+                              @click="linkDocument(doc)"><Cloud :size="14" />{{ doc.id === library.activeId ? '关联到 WebDAV' : '打开并关联' }}</button>
+                            <button v-else-if="doc.sync && doc.id === library.activeId" type="button" @click="emit('settings', 'dav')">
+                              <Settings :size="14" />同步设置
+                            </button>
+                            <button type="button" :disabled="busy" @click="ask('rename', doc)"><Pencil :size="14" />重命名</button>
+                            <button type="button" :disabled="busy" @click="openDocument(duplicate(doc.id))"><Copy :size="14" />复制</button>
+                          </template>
+                          <button type="button" @click="exportDocument(doc.id)"><FileDown :size="14" />导出</button>
+                          <hr />
+                          <button type="button" class="danger" :disabled="busy" @click="ask(showTrash ? 'purge' : 'remove', doc)">
+                            <Trash2 :size="14" />{{ showTrash ? '永久删除' : '删除本地文档' }}
+                          </button>
+                        </FileActions>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <div v-else class="empty-list">
+                <component :is="query.trim() ? Search : Trash2" :size="28" aria-hidden="true" />
+                <strong>{{ query.trim() ? '没有找到匹配的文档' : showTrash ? '回收站为空' :
+                  filter === 'linked' ? '还没有关联 WebDAV 的文档' : '所有文档都已关联 WebDAV' }}</strong>
+                <button v-if="query.trim()" type="button" @click="query = ''">清除搜索</button>
+                <button v-else-if="!showTrash" type="button" @click="filter = 'all'">查看全部文档</button>
+              </div>
+            </div>
+            <footer>
+              <button v-if="!showTrash" type="button" class="danger clear-all" :disabled="busy" @click="ask('clear')">
+                <Trash2 :size="15" aria-hidden="true" />清空本地文档
+              </button>
+              <div v-if="!showTrash" class="transfers">
+                <button type="button" :disabled="busy" @click="requestExport"><Download :size="15" />导出全部文档</button>
+                <button type="button" :disabled="busy" @click="chooseFile(true)"><Upload :size="15" />导入全部文档</button>
+              </div>
+              <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}已用 {{ items.length }} / {{ MAX_DOCUMENTS }} 份</span>
+              <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
+              <span v-else role="status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
+              <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
+            </footer>
+          </template>
+        </section>
       </template>
     </dialog>
 
@@ -375,6 +437,7 @@ async function submitAction() {
             <input ref="nameInput" v-model="title" :maxlength="MAX_TITLE_LENGTH" autofocus
               :aria-invalid="invalid" :aria-describedby="invalid ? 'name-error' : undefined" @input="invalid = false" />
           </label>
+          <p v-if="action === 'rename' && target?.sync" class="details">同步后远端文档内的标题也会更新，文件名保持不变。</p>
           <p v-if="invalid" id="name-error" class="danger" role="alert">请输入文档名称。</p>
           <fieldset v-if="action === 'create'">
             <legend>初始内容</legend>
@@ -389,8 +452,8 @@ async function submitAction() {
           请先在回收站腾出 {{ library.documents.length - trashSpace }} 个位置。所有文档都已保留。
         </p>
         <template v-else-if="action === 'clear'">
-          <p>将全部 <strong>{{ library.documents.length }} 份文档</strong>移到回收站，并打开一份空白文档。</p>
-          <p v-if="query.trim()" class="danger">清空范围也包括当前搜索结果之外的文档。</p>
+          <p>将本地全部 <strong>{{ library.documents.length }} 份文档</strong>移到回收站，并打开一份空白文档。</p>
+          <p v-if="query.trim() || filter !== 'all'" class="danger">清空范围也包括当前搜索结果之外的文档，筛选不会缩小清空范围。</p>
           <p class="details">你可以随时从回收站恢复。已有的回收站记录会保留。</p>
         </template>
         <p v-else-if="action === 'remove'">将“{{ target?.title }}”移到回收站？以后可以恢复。</p>
@@ -406,7 +469,7 @@ async function submitAction() {
         <div class="confirm-buttons">
           <button type="button" :autofocus="!needsName" @click="prompt?.close()">{{ action === 'preview' ? '返回列表' : '取消' }}</button>
           <button v-if="action === 'preview' && target" type="button" @click="exportDocument(target.id)">导出文档</button>
-          <button v-if="insufficientSpace" type="button" class="primary" @click="prompt?.close(); changeList(true)">查看回收站</button>
+          <button v-if="insufficientSpace" type="button" class="primary" @click="prompt?.close(); changeList('trash')">查看回收站</button>
           <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy || (action === 'create' && library.documents.length >= MAX_DOCUMENTS)">
@@ -456,13 +519,31 @@ dialog {
   font-size: 13px;
 }
 dialog::backdrop { background: rgb(19 24 49 / 44%); }
-.manager { width: min(950px, 94vw); max-height: calc(100dvh - 100px); }
-.manager[open] { display: flex; flex-direction: column; }
+.manager { width: min(1032px, 94vw); height: min(610px, 100dvh - 76px); }
+.manager[open] { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
+.manager-content, aside { display: flex; flex-direction: column; min-height: 0; }
+aside { padding: 24px 13px 16px; background: var(--surface-soft); border-right: 1px solid var(--border); }
+aside h3 { display: flex; align-items: center; gap: 9px; padding-left: 12px; margin-bottom: 31px; font-size: 17px; }
+aside h3 svg { color: var(--primary-strong); }
+aside button, .utilities a {
+  width: 100%; gap: 10px; justify-content: flex-start; padding: 12px; margin-bottom: 5px; text-align: left;
+  background: transparent; border: none; border-radius: 9px; font: 550 13px var(--font-sans);
+}
+aside button[aria-pressed=true] { background: #e9eaff; color: #4845ca; font-weight: 650; }
+aside button span, aside button i { margin-left: auto; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+aside button i { width: 7px; height: 7px; background: #0e9e76; border-radius: 50%; }
+aside hr { border: none; border-top: 1px solid var(--border); margin: 14px 10px; }
+.utilities { margin-top: auto; }
+.utilities a { display: flex; align-items: center; color: var(--text-secondary); text-decoration: none; }
+.utilities a:hover { background: var(--surface-hover); color: var(--primary-strong); }
 header { padding: 20px 22px 12px; }
-h3 { margin: 0 auto 0 0; font-size: 18px; }
+.manager-content > header > div { flex: 1; min-width: 0; }
+header > div > small { margin-top: 4px; font-size: 12px; }
+
+h3 { margin: 0; font-size: 18px; }
 dialog button { min-height: 34px; padding-inline: 12px; font-weight: 600; }
 .icon { width: 34px; border: none; padding: 0; }
-.purple, .doc-info > svg { color: var(--primary-strong); }
+.purple { color: var(--primary-strong); }
 .danger { color: #b82942; }
 button.danger:hover:not(:disabled) { color: #ab1a35; background: #fff0f3; border-color: #f7c8d1; }
 button.primary { color: white; border-color: var(--primary-strong); background: var(--primary-strong); }
@@ -473,16 +554,16 @@ button.destructive:hover:not(:disabled) { color: white; background: #981431; }
 [role=group] { gap: 3px; padding: 3px; border-radius: 9px; background: var(--surface-hover); }
 [role=group] button { border-color: transparent; min-height: 30px; background: transparent; }
 [role=group] button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 4px #28325221; }
-[role=group] span { font-size: 11px; font-variant-numeric: tabular-nums; }
 .search { position: relative; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }
 .search input { width: 275px; height: 36px; padding-left: 34px; font-size: 13px; }
-.document-list { min-height: 204px; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
+.document-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
 table { table-layout: fixed; width: 100%; border-spacing: 0; text-align: left; }
 thead { position: sticky; top: 0; background: var(--surface-soft); }
 th { color: var(--text-faint); font-size: 12px; font-weight: 600; }
-th:nth-child(2) { width: 178px; }
-th:last-child { width: 346px; padding-right: 24px; text-align: right; }
+th.location-col { width: 153px; }
+th.updatedAt { width: 176px; }
+th:last-child { width: 126px; padding-right: 24px; text-align: right; }
 th button { padding: 0; justify-content: flex-start; width: 100%; background: transparent; border: 0; color: inherit; }
 th button:focus-visible { outline-offset: -2px; }
 th svg { opacity: .35; }
@@ -493,7 +574,7 @@ td { padding-block: 13px; padding-right: 14px; }
 tr + tr td { border-top: 1px solid var(--border); }
 tbody tr:hover { background: #fafaff; }
 .doc-info { gap: 12px; }
-.doc-info > svg { flex: none; }
+.document-icon { display: flex; flex: none; padding: 9px; color: var(--primary-strong); background: #f0f1ff; border-radius: 10px; }
 .doc-info > div { min-width: 0; }
 .doc-name button {
   display: block;
@@ -509,14 +590,12 @@ tbody tr:hover { background: #fafaff; }
 small { display: block; margin-top: 4px; font-size: 11.5px; color: var(--text-faint); }
 time, footer { color: var(--text-faint); font-size: 12px; }
 .row-actions { justify-content: flex-end; gap: 2px; }
-.row-actions button { padding-inline: 8px; border-color: transparent; background: transparent; }
-.empty-list { display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
-footer { padding-block: 14px; }
-.offline { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); text-decoration: none; margin-right: 8px; }
-.offline:hover { color: var(--primary-strong); }
-.clear-all { border-color: transparent; padding-inline: 6px; }
+.row-actions > button { padding-inline: 8px; border-color: transparent; background: transparent; }
+.empty-list { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
+footer { padding-block: 13px; font-size: 11.5px; gap: 6px; }
+.clear-all { border-color: transparent; padding-inline: 3px; }
 .transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: 1px solid var(--border); padding-left: 10px; }
-.transfers button { padding-inline: 9px; color: var(--text-secondary); border-color: transparent; }
+.transfers button { padding-inline: 5px; color: var(--text-secondary); border-color: transparent; }
 .count { border-right: 1px solid var(--border); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
 .action-dialog { width: 460px; padding: 24px; }
 .action-dialog p { line-height: 1.7; overflow-wrap: anywhere; }

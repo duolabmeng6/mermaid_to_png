@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import {
-  Box, ChartGantt, Check, ChevronDown, File, Files, FileText, MessagesSquare,
+  Box, ChartGantt, Check, ChevronDown, Cloud, File, Files, FileText, MessagesSquare,
   Network, Pencil, Search, SearchX, Workflow,
 } from '@lucide/vue'
+import type { DavSync } from '../composables/useDavSync'
 import { isComposingKey } from '../utils/editorInteraction'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { diagramHeader } from '../utils/mermaidSourceLines'
 import { MAX_TITLE_LENGTH, searchDocuments, type WorkDocument } from '../utils/workDocuments'
 
-const props = defineProps<{ documents: WorkDocument[]; active?: WorkDocument; disabled: boolean }>()
-const emit = defineEmits<{ select: [id: string]; rename: [event: Event] }>()
+const props = defineProps<{ documents: WorkDocument[]; active?: WorkDocument; disabled: boolean; stateOf: DavSync['stateOf'] }>()
+const emit = defineEmits<{ select: [id: string]; rename: [event: Event]; remote: [] }>()
 const id = useId()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
 const root = ref<HTMLElement>()
@@ -39,7 +40,7 @@ function describe(code: string) {
 }
 const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt', true).map(doc => ({
   id: doc.id, title: doc.title, date: modified.format(new Date(doc.updatedAt)), ...describe(doc.code),
-  storage: doc.sync ? doc.sync.dirty ? '待同步' : 'WebDAV' : '',
+  storage: doc.sync ? props.stateOf(doc).title : '仅本地',
 })))
 const matches = computed(() => {
   const key = query.value.trim().toLowerCase()
@@ -92,6 +93,7 @@ function choose(doc?: { id: string }) {
 }
 
 function navigate(event: KeyboardEvent) {
+  if (event.target instanceof HTMLButtonElement && event.key !== 'Escape') return
   if (isComposingKey(event) || event.ctrlKey || event.metaKey || event.altKey) return
   const count = matches.value.length
   switch (event.key) {
@@ -131,7 +133,7 @@ function cancelRename(event: KeyboardEvent) {
   <div ref="root" class="document-picker" :class="{ expanded: open }"
     @focusout="event => { if (event.relatedTarget && !root?.contains(event.relatedTarget as Node)) close() }">
     <label class="document-title">
-      <FileText :size="16" aria-hidden="true" />
+      <Cloud v-if="active?.sync" :size="16" aria-hidden="true" /><FileText v-else :size="16" aria-hidden="true" />
       <input aria-label="文档名称" :value="active?.title" :title="active?.title + ' · 点击重命名'" :maxlength="MAX_TITLE_LENGTH"
         :disabled="disabled" @change="emit('rename', $event)" @keydown.esc="cancelRename"
         @keydown.enter="!isComposingKey($event) && ($event.target as HTMLInputElement).blur()" />
@@ -152,10 +154,11 @@ function cancelRename(event: KeyboardEvent) {
             autocomplete="off" placeholder="搜索文档名称" aria-autocomplete="list" aria-expanded="true"
             :aria-controls="id + '-list'" :aria-activedescendant="highlighted" />
         </label>
-        <div class="switch-caption" role="status" @mousedown.prevent>
-          <span>{{ query.trim() ? '搜索结果' : '最近修改' }}</span><span>{{ matches.length }} 份</span>
+        <div class="switch-caption" @mousedown.prevent>
+          <span role="status">{{ query.trim() ? '搜索结果' : '本地文档' }} · {{ matches.length }} 份</span>
+          <button type="button" class="remote-link" @click="close(); emit('remote')"><Cloud :size="14" />远端 WebDAV</button>
         </div>
-        <ul :id="id + '-list'" role="listbox" aria-label="我的文档" @mousedown.prevent>
+        <ul :id="id + '-list'" role="listbox" aria-label="本地文档" @mousedown.prevent>
           <li v-for="(doc, index) in matches" :id="id + '-item-' + index" :key="doc.id"
             role="option" :aria-label="doc.title" :aria-description="[doc.type, doc.storage, doc.date].filter(Boolean).join(' · ')"
             :aria-selected="doc.id === active?.id" :class="{ highlighted: index === cursor }"
@@ -163,7 +166,7 @@ function cancelRename(event: KeyboardEvent) {
             <span class="kind" :class="doc.tone"><component :is="doc.icon" :size="17" aria-hidden="true" /></span>
             <span class="summary">
               <strong :title="doc.title">{{ doc.title }}</strong>
-              <small>{{ doc.type }} · <template v-if="doc.storage">{{ doc.storage }} · </template>{{ doc.date }}</small>
+              <small>{{ doc.type }} · {{ doc.storage }} · {{ doc.date }}</small>
             </span>
             <Check v-if="doc.id === active?.id" :size="17" :stroke-width="2.5" aria-hidden="true" />
           </li>
@@ -246,4 +249,9 @@ strong { overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weig
 .key-hints { gap: 16px; margin: 8px -8px 0; padding: 9px 15px; background: var(--surface-soft); border-top: 1px solid var(--border); }
 .key-hints span { gap: 4px; }
 kbd { border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 4px; background: white; font: 11px var(--font-sans); }
+.remote-link {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: none; border-radius: 6px;
+  font: 550 12px var(--font-sans); color: var(--primary-strong); background: none; cursor: pointer;
+}
+.remote-link:hover { background: var(--surface-hover); }
 </style>

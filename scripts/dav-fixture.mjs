@@ -13,6 +13,22 @@ const calls = []
 const folder = '/dav/'
 let version = 0
 const options = { conflict: false, malformed: false, expose: true }
+function pauseNext(kind) {
+  let release, entered
+  const reached = new Promise(resolve => { entered = resolve })
+  const resume = new Promise(resolve => { release = resolve })
+  options.before = async method => {
+    if (kind !== method) return
+    options.before = undefined
+    entered()
+    await resume
+  }
+  return { reached: () => Promise.race([reached, new Promise((_, reject) => {
+    const timer = setTimeout(() => reject(new Error('Did not receive ' + kind)), 10000)
+    timer.unref()
+  })]), release }
+}
+
 function store(name, source) {
   files.set(name, { source, etag: '"' + ++version + '"' })
 }
@@ -47,12 +63,12 @@ const server = createServer(async (req, res) => {
   req.setEncoding('utf8')
   for await (const piece of req) body += piece
   const name = decodeURIComponent(url.slice(folder.length))
+  if (options.before) await options.before(method, name, body)
   if (method === 'PROPFIND' && !name && headers.depth === '1' && body.includes('getetag')) {
     res.setHeader('Content-Type', 'application/xml')
     return end(207, options.malformed ? '<html>Login</html>' : listing())
   }
   if (!name || name.includes('/')) return end(403)
-  if (options.before) await options.before(method, name, body)
   const file = files.get(name)
   if (method === 'GET' && file) {
     if (file.etag && headers['if-none-match'] === file.etag) return end(304)
@@ -72,4 +88,4 @@ server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const base = 'http://127.0.0.1:' + server.address().port + folder
 
-export { app, username, password, files, calls, options, store, server, base }
+export { app, username, password, files, calls, options, pauseNext, store, server, base }

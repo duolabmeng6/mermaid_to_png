@@ -1,8 +1,14 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
-import { writeSyncFile, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument, type DavSession } from '../utils/webDav'
+import { writeSyncFile, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
 import { MAX_DOCUMENTS, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
-import type { useWorkDocuments } from './useWorkDocuments'
+import { useDavDirectory } from './useDavDirectory'
+import type { WorkDocuments } from './useWorkDocuments'
+
+export interface StorageState {
+  kind: 'local' | 'linked' | 'synced' | 'working' | 'paused' | 'pending' | 'conflict' | 'error'
+  title: string
+}
 
 type Intent = 'check' | 'poll' | 'save' | 'auto'
 export type Resolution = 'both' | 'local' | 'remote'
@@ -21,15 +27,16 @@ function linked(account: string, name: string, digest: string, auto = false): Da
   return { account, name, digest, auto, dirty: false, syncedAt: new Date().toISOString() }
 }
 
-export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (text: string, type: 'success' | 'error') => void) {
+export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'success' | 'error') => void) {
   const { active, library, findDocument, applySync, temporary } = docs
-  const connection = shallowRef<DavSession>()
+  const directory = useDavDirectory()
+  const { connection } = directory
   const online = ref(navigator.onLine)
   const timers = new Map<string, number>()
   const scheduled = new Map<string, string>()
   const jobs = shallowReactive(new Map<string, AbortController>())
   const checking = shallowReactive(new Set<string>())
-  const tags = new Map<string, string>()
+  const tags = shallowReactive(new Map<string, string>())
   const queue = new Map<string, Intent>()
   const errors = shallowReactive(new Map<string, string>())
   const conflicts = shallowReactive(new Map<string, Conflict>())
@@ -37,9 +44,26 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
   const link = computed(() => active.value?.sync)
   const connected = computed(() => !!connection.value && (!link.value || connection.value.account === link.value.account))
   const busy = computed(() => jobs.has(currentId.value))
-  const transferring = computed(() => busy.value && !checking.has(currentId.value))
+  const uploading = computed(() => jobs.size > checking.size)
   const error = computed(() => errors.get(currentId.value))
   const conflict = computed(() => conflicts.get(currentId.value))
+  function stateOf(doc?: WorkDocument): StorageState {
+    const target = doc?.sync
+    if (!doc || !target) return { kind: 'local', title: '已保存到本地' }
+    const { id } = doc
+    if (jobs.has(id) && !checking.has(id)) return { kind: 'working', title: 'WebDAV 同步中…' }
+    if (!online.value) return { kind: 'paused', title: target.dirty ? '离线 · 待同步' : '离线 · 已保存' }
+    if (!connection.value || target.account !== connection.value.account) {
+      return { kind: 'paused', title: target.dirty ? '待连接同步' : connection.value ? '其他 WebDAV 目录' : 'WebDAV 未连接' }
+    }
+    if (conflicts.has(id)) return { kind: 'conflict', title: '版本冲突' }
+    if (errors.has(id)) return { kind: 'error', title: '同步失败' }
+    if (target.dirty) return { kind: 'pending', title: 'WebDAV 待同步' }
+    if (checking.has(id) && !tags.has(id)) return { kind: 'working', title: '正在核对…' }
+    if (!tags.has(id)) return { kind: 'linked', title: '已关联 WebDAV' }
+    return { kind: 'synced', title: 'WebDAV 已同步' }
+  }
+
   let composing = false
   let checkAfterDialog = false
 
@@ -90,7 +114,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
     if (next && !conflicts.has(id)) void run(id, next)
   }
 
-  async function bind(title: string, auto: boolean) {
+  async function bind(title: string) {
     const id = currentId.value
     const session = connection.value
     if (!session || link.value || busy.value || temporary.value) throw new Error(localError)
@@ -106,9 +130,10 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
       const sent = serializeWorkDocument(findDocument(id)!)
       await createDav(session, name, sent, signal)
       created = true
+      directory.invalidate()
       const file = await readSyncFile(session, name, signal)
       if (serializeWorkDocument(file.document) !== sent) throw new Error(changed)
-      const next = linked(session.account, name, await fingerprint(sent), auto)
+      const next = linked(session.account, name, await fingerprint(sent))
       if (!await applySync(id, undefined, { kind: 'ack', link: next, sent }, signal)) throw new Error(localError)
       tags.set(id, file.entry.etag)
       notify('已关联 WebDAV，另一台电脑可以打开编辑', 'success')
@@ -123,6 +148,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
     const found = byName(name)
     if (found) {
       if (!await docs.selectDocument(found.id)) throw new Error(localError)
+      tags.delete(found.id)
       checkAfterDialog = true
       return
     }
@@ -230,6 +256,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
             if (!(e instanceof DavRevisionConflict)) throw e
             rejected = e
           }
+          directory.invalidate()
           const written = await readSyncFile(session, previous.name, signal)
           const observed = serializeWorkDocument(written.document)
           if (observed !== local) {
@@ -306,7 +333,8 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
       docs.status.value !== '已保存' || conflicts.has(currentId.value)) return
     void run(currentId.value, link.value.auto && link.value.dirty && !timers.has(currentId.value) ? 'auto' : intent)
   }
-  function afterManagerClose() {
+  function afterDialogClose() {
+    if (document.querySelector('dialog[open]')) return
     if (checkAfterDialog) checkActive()
     checkAfterDialog = false
   }
@@ -316,7 +344,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
         void run(doc.id, 'auto')
       }
     }
-    if (document.querySelector('.manager[open]')) checkAfterDialog = !!link.value && connected.value
+    if (document.querySelector('dialog[open]')) checkAfterDialog = !!link.value && connected.value
     else checkActive()
   }
   function networkChanged() {
@@ -325,7 +353,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
   }
   watch(connection, () => { reset(); if (connection.value) reconnect() }, { flush: 'sync' })
   watch(currentId, () => {
-    if (document.querySelector('.manager[open]')) checkAfterDialog = !!link.value && connected.value
+    if (document.querySelector('dialog[open]')) checkAfterDialog = !!link.value && connected.value
     else checkActive()
   }, { flush: 'post' })
   const events = new AbortController()
@@ -342,7 +370,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
   })
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
-  return { connection, active, link, connected, busy, transferring, online, error, conflict, byName, save, bind, openRemote, unlink, afterManagerClose,
+  return { directory, connection, active, link, connected, busy, uploading, stateOf, online, error, conflict, byName, save, bind, openRemote, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }
 

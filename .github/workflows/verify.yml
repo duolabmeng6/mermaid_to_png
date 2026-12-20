@@ -80,6 +80,7 @@ jobs:
             node scripts/selectors.mjs
             node scripts/library.mjs
             node scripts/webdav.mjs
+            node scripts/settings.mjs
             node scripts/sync.mjs
             node scripts/assistant.mjs
             node scripts/group-order.mjs

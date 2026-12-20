@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { CheckCircle2, Eye, EyeOff, LoaderCircle, Settings2, Trash2, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { CheckCircle2, Eye, EyeOff, LoaderCircle, Trash2 } from '@lucide/vue'
 import AiModelPicker from './AiModelPicker.vue'
 import {
   aiProviders, apiBase, chatCompletion, defaultAiSettings, fetchAiModels, needsApiKey, preferredModel,
   saveAiSettings, type AiSettings,
 } from '../utils/aiConnection'
 
-const props = defineProps<{ settings: AiSettings | null }>()
-const emit = defineEmits<{ close: []; saved: [settings: AiSettings | null] }>()
-const dialog = ref<HTMLDialogElement>()
+const props = defineProps<{ settings: AiSettings | null; active: boolean }>()
+const emit = defineEmits<{ saved: [settings: AiSettings | null] }>()
 const draft = reactive({ ...(props.settings ?? defaultAiSettings()) })
 const normalized = computed(() => {
   try { return apiBase(draft.base) } catch { return '' }
@@ -98,88 +97,78 @@ function save(remove = false) {
     const value = saveAiSettings(remove ? null : draft)
     resetModels()
     emit('saved', value)
-    dialog.value?.close()
   } catch (e) { error.value = (e as Error).message }
 }
-onMounted(() => dialog.value?.showModal())
+watch(() => props.active, active => {
+  if (!active) { showKey.value = false; resetModels() }
+})
 onBeforeUnmount(resetModels)
 </script>
 
 <template>
-  <dialog ref="dialog" class="ai-settings" aria-labelledby="ai-settings-title" @close="emit('close')">
-    <form novalidate @submit.prevent="save()">
-      <header>
-        <span class="panel-icon panel-icon--purple"><Settings2 :size="20" /></span>
-        <div><h2 id="ai-settings-title">系统设置</h2><p>AI 助手 · OpenAI 兼容对话接口</p></div>
-        <button type="button" class="icon" aria-label="关闭设置" @click="dialog?.close()"><X :size="18" /></button>
-      </header>
-      <div class="fields">
-        <div class="field">
-          <strong>模型服务</strong>
-          <div class="providers" role="group" aria-label="模型服务预设">
-            <button v-for="item in aiProviders" :key="item.base" type="button" :aria-pressed="provider?.base === item.base"
-              @click="changeBase(item.base)">{{ item.name }}</button>
-            <button type="button" :aria-pressed="!provider" @click="provider && changeBase('')">自定义</button>
-          </div>
+  <form class="ai-settings" novalidate @submit.prevent="save()">
+    <div class="fields">
+      <div class="field">
+        <strong>模型服务</strong>
+        <div class="providers" role="group" aria-label="模型服务预设">
+          <button v-for="item in aiProviders" :key="item.base" type="button" :aria-pressed="provider?.base === item.base"
+            @click="changeBase(item.base)">{{ item.name }}</button>
+          <button type="button" :aria-pressed="!provider" @click="provider && changeBase('')">自定义</button>
         </div>
-        <label class="field">
-          <strong>接口地址 <span>Base URL</span></strong>
-          <input type="url" aria-label="接口地址" autocomplete="off" spellcheck="false" :value="draft.base"
-            placeholder="https://example.com/v1" @input="changeBase(($event.target as HTMLInputElement).value)" />
-        </label>
-        <div class="field">
-          <label for="ai-key"><strong>API 密钥 <span>{{ requiredKey ? 'API Key' : '可留空' }}</span></strong></label>
-          <div class="key-field">
-            <input id="ai-key" v-model="draft.apiKey" :type="showKey ? 'text' : 'password'" aria-label="API 密钥" spellcheck="false"
-              autocomplete="off" :placeholder="requiredKey ? '填入密钥后自动获取模型' : '本机免密服务可留空'" @input="onKey" />
-            <button type="button" class="icon" :aria-label="showKey ? '隐藏密钥' : '显示密钥'" @click="showKey = !showKey">
-              <EyeOff v-if="showKey" :size="16" /><Eye v-else :size="16" />
-            </button>
-          </div>
-        </div>
-        <div class="field">
-          <strong>模型名称 <span>Model</span></strong>
-          <AiModelPicker v-model="draft.model" :models="models" :loading="loading" @refresh="loadModels" @edit="manual = true; resetTest()" />
-          <p role="status" :class="{ warn: modelError }">{{ loading ? '正在获取模型列表…' : modelError ||
-            (models.length ? '已获取 ' + models.length + ' 个模型，可选择或手动输入。' : '支持手动输入。获取模型时只向上方接口发送密钥。') }}</p>
-        </div>
-        <div class="privacy">
-          <div class="toggles">
-            <label><input v-model="draft.remember" type="checkbox" />在此设备记住密钥</label>
-            <label><input v-model="draft.stream" type="checkbox" @change="resetTest" />流式回复</label>
-          </div>
-          <p>{{ draft.remember ? '密钥将明文保存在此浏览器，同站点脚本可读取。请只在个人设备上使用。' :
-            '密钥仅保留在当前标签页。地址、模型和偏好保存在此浏览器。' }}</p>
-          <p>测试连接只发送测试消息。对话内容和引用的图表直接发往所选服务。</p>
-        </div>
-        <p v-if="error" role="alert" class="warn">{{ error }}</p>
-        <p v-else-if="connected" class="success" role="status"><CheckCircle2 :size="14" />连接成功，模型已回复。</p>
       </div>
-      <footer v-if="removing">
-        <strong>清除本地配置和本次对话？</strong>
-        <button type="button" @click="removing = false">取消</button>
-        <button type="button" class="remove" @click="save(true)">确认清除</button>
-      </footer>
-      <footer v-else>
-        <button v-if="settings" type="button" class="clear" @click="resetTest(); removing = true"><Trash2 :size="14" />清除配置</button>
-        <button type="button" :disabled="loading" @click="testing ? resetTest() : testConnection()">
-          <LoaderCircle v-if="testing" class="spinning" :size="14" />{{ testing ? '停止测试' : '测试连接' }}
-        </button>
-        <button type="submit" class="primary" :disabled="testing || loading && !draft.model">保存设置</button>
-      </footer>
-    </form>
-  </dialog>
+      <label class="field">
+        <strong>接口地址 <span>Base URL</span></strong>
+        <input type="url" aria-label="接口地址" autocomplete="off" spellcheck="false" :value="draft.base"
+          placeholder="https://example.com/v1" @input="changeBase(($event.target as HTMLInputElement).value)" />
+      </label>
+      <div class="field">
+        <label for="ai-key"><strong>API 密钥 <span>{{ requiredKey ? 'API Key' : '可留空' }}</span></strong></label>
+        <div class="key-field">
+          <input id="ai-key" v-model="draft.apiKey" :type="showKey ? 'text' : 'password'" aria-label="API 密钥" spellcheck="false"
+            autocomplete="off" :placeholder="requiredKey ? '填入密钥后自动获取模型' : '本机免密服务可留空'" @input="onKey" />
+          <button type="button" class="icon" :aria-label="showKey ? '隐藏密钥' : '显示密钥'" @click="showKey = !showKey">
+            <EyeOff v-if="showKey" :size="16" /><Eye v-else :size="16" />
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <strong>模型名称 <span>Model</span></strong>
+        <AiModelPicker v-model="draft.model" :models="models" :loading="loading" @refresh="loadModels" @edit="manual = true; resetTest()" />
+        <p role="status" :class="{ warn: modelError }">{{ loading ? '正在获取模型列表…' : modelError ||
+          (models.length ? '已获取 ' + models.length + ' 个模型，可选择或手动输入。' : '支持手动输入。获取模型时只向上方接口发送密钥。') }}</p>
+      </div>
+      <div class="privacy">
+        <div class="toggles">
+          <label><input v-model="draft.remember" type="checkbox" />在此设备记住密钥</label>
+          <label><input v-model="draft.stream" type="checkbox" @change="resetTest" />流式回复</label>
+        </div>
+        <p>{{ draft.remember ? '密钥将明文保存在此浏览器，同站点脚本可读取。请只在个人设备上使用。' :
+          '密钥仅保留在当前标签页。地址、模型和偏好保存在此浏览器。' }}</p>
+        <p>测试连接只发送测试消息。对话内容和引用的图表直接发往所选服务。</p>
+      </div>
+      <p v-if="error" role="alert" class="warn">{{ error }}</p>
+      <p v-else-if="connected" class="success" role="status"><CheckCircle2 :size="14" />连接成功，模型已回复。</p>
+    </div>
+    <footer v-if="removing">
+      <strong>清除本地配置和本次对话？</strong>
+      <button type="button" @click="removing = false">取消</button>
+      <button type="button" class="remove" @click="save(true)">确认清除</button>
+    </footer>
+    <footer v-else>
+      <button v-if="settings" type="button" class="clear" @click="resetTest(); removing = true"><Trash2 :size="14" />清除配置</button>
+      <button type="button" :disabled="loading" @click="testing ? resetTest() : testConnection()">
+        <LoaderCircle v-if="testing" class="spinning" :size="14" />{{ testing ? '停止测试' : '测试连接' }}
+      </button>
+      <button type="submit" class="primary" :disabled="testing || loading && !draft.model">保存设置</button>
+    </footer>
+  </form>
 </template>
 
 <style scoped>
-.ai-settings { width: min(512px, 94vw); padding: 0; max-height: calc(100dvh - 36px); overflow: auto; font-size: 13px; }
-header, footer, button, .toggles, .toggles label, .success { display: flex; align-items: center; gap: 8px; }
-header { padding: 21px 24px 17px; gap: 12px; border-bottom: 1px solid var(--border); }
-header .panel-icon { width: 40px; height: 40px; border-radius: 11px; }
-header button { margin-left: auto; }
-h2 { margin: 0 0 3px; font-size: 17px; }
+.ai-settings { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+footer, button, .toggles, .toggles label, .success { display: flex; align-items: center; gap: 8px; }
 p { margin: 0; font-size: 12px; color: var(--text-faint); line-height: 1.6; }
-.fields { display: grid; gap: 15px; padding: 18px 24px; }
+.fields { display: grid; gap: 14px; padding: 19px 26px; overflow: auto; overscroll-behavior: contain; }
 .field { display: grid; gap: 7px; min-width: 0; }
 strong { font-size: 13px; font-weight: 600; }
 strong span { font-weight: 400; margin-left: 3px; font-size: 12px; color: var(--text-faint); }
@@ -202,7 +191,7 @@ button.icon { height: 30px; width: 30px; padding: 0; border: 0; background: tran
 .toggles input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary-strong); }
 .success { color: #047655; }
 .warn { color: #b62942; }
-footer { justify-content: flex-end; padding: 15px 24px; border-top: 1px solid var(--border); }
+footer { margin-top: auto; justify-content: flex-end; padding: 16px 26px; border-top: 1px solid var(--border); }
 footer .primary { border-color: transparent; background: var(--primary-strong); color: white; }
 footer .primary:hover:enabled { background: #413fc5; }
 footer .clear, footer strong { margin-right: auto; }

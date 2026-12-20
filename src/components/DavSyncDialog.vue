@@ -13,7 +13,6 @@ const emit = defineEmits<{ close: []; bound: [] }>()
 const { active, link, connection, busy, conflict, error, online } = props.sync
 const dialog = ref<HTMLDialogElement>()
 const name = ref((active.value?.title ?? '').replace(/[\\/:*?"<>|%\u0000-\u001f]/g, '-'))
-const auto = ref(false)
 const warning = ref('')
 const confirm = ref<Resolution>()
 const title = { bind: '关联当前文档', unlink: '解除 WebDAV 关联', compare: '选择要保留的版本' }
@@ -50,7 +49,7 @@ async function submit() {
   warning.value = ''
   try {
     if (props.action === 'bind') {
-      await props.sync.bind(name.value, auto.value)
+      await props.sync.bind(name.value)
       emit('bound')
     } else if (props.action === 'unlink') {
       await props.sync.unlink()
@@ -76,7 +75,7 @@ async function submit() {
         <button type="button" class="quiet" :disabled="busy" aria-label="关闭" @click="dialog?.close()"><X :size="17" /></button>
       </header>
       <template v-if="action === 'bind'">
-        <p>将当前文档上传为新文件。另一台电脑连接同一目录，选择「打开编辑」即可接着修改。</p>
+        <p>将这份文档上传为新文件，本地仍会自动保存。</p>
         <label class="field">远端文件名
           <span class="name">
             <FileText :size="16" /><input v-model="name" aria-label="远端文件名" :disabled="busy" required maxlength="80" autofocus />
@@ -84,8 +83,7 @@ async function submit() {
           </span>
         </label>
         <div class="folder" :title="connection?.base">{{ connection?.base }}</div>
-        <label class="check"><input v-model="auto" type="checkbox" :disabled="busy" />停止编辑 3 秒后自动上传</label>
-        <p class="hint">按 Ctrl / ⌘ + S 随时同步。同步包含文档名称、源码和出图设置，改名后远端文件名保持不变。</p>
+        <p class="hint">按 Ctrl / ⌘ + S 同步名称、源码和出图设置。也可在系统设置中开启自动上传。</p>
       </template>
       <template v-else-if="action === 'unlink'">
         <p>解除「{{ active?.title }}」的关联后，修改只保存在本地。两边的文件都会保留。</p>
@@ -126,7 +124,7 @@ async function submit() {
         <template v-else>
           <button type="button" :disabled="busy" @click="dialog?.close()">取消</button>
           <button type="submit" class="primary" :disabled="busy || (action === 'bind' && (!name.trim() || !online))">
-            {{ action === 'unlink' ? '解除关联' : busy ? '正在上传…' : '上传并关联' }}
+            {{ action === 'unlink' ? '解除关联' : busy ? '正在上传并核对…' : '上传并关联' }}
           </button>
         </template>
       </footer>

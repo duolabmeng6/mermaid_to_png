@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
 import { pick } from './picker.mjs'
-import { app, base, calls, files, options, password, server, store, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
 
 const browser = await launch()
 const errors = []
@@ -15,22 +15,6 @@ const serverDoc = () => JSON.parse(files.get(filename).source)
 const shot = async (page, name) => {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
 }
-function pauseNext(kind) {
-  let release, entered
-  const reached = new Promise(resolve => { entered = resolve })
-  const resume = new Promise(resolve => { release = resolve })
-  options.before = async method => {
-    if (kind !== method) return
-    options.before = undefined
-    entered()
-    await resume
-  }
-  return { reached: () => Promise.race([reached, new Promise((_, reject) => {
-    const timer = setTimeout(() => reject(new Error('Did not receive ' + kind)), 10000)
-    timer.unref()
-  })]), release }
-}
-
 async function device() {
   // Each page gets a different browser context, storage area and login.
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
@@ -39,6 +23,7 @@ async function device() {
   const editor = page.locator('.code-input')
   const manager = page.locator('.manager[open]')
   const panel = page.locator('.dav-panel')
+  const settings = page.locator('.system-settings[open]')
   const menu = page.locator('.sync-panel')
   const dialog = page.locator('.sync-dialog[open]')
   const badge = page.locator('.save-status')
@@ -46,14 +31,16 @@ async function device() {
   const selected = async () => { const lib = await library(); return lib.documents.find(doc => doc.id === lib.activeId) }
   const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
   const state = text => badge.filter({ hasText: text }).waitFor()
-  const open = async () => { await click('管理文档'); await click('WebDAV', manager); await panel.waitFor() }
+  const open = async () => { await click('管理文档'); await click('远端 WebDAV', manager); await panel.waitFor() }
   const connect = async (user = username) => {
     await open()
-    await panel.getByLabel('WebDAV 文件夹地址').fill(base)
-    await panel.getByLabel('用户名', { exact: true }).fill(user)
-    await panel.getByLabel('应用密码').fill(password)
     await click('连接 WebDAV', panel)
-    await panel.getByText('断开连接', { exact: true }).waitFor()
+    await settings.getByLabel('WebDAV 文件夹地址').fill(base)
+    await settings.getByLabel('用户名', { exact: true }).fill(user)
+    await settings.getByLabel('应用密码').fill(password)
+    await click('连接 WebDAV', settings)
+    await settings.waitFor({ state: 'hidden' })
+    await panel.locator('.dav-bar').waitFor()
   }
   const close = () => click('关闭文档管理', manager)
   const save = async (key = 'Control') => {
@@ -76,7 +63,7 @@ async function device() {
   }
   await page.goto(app)
   await state('已保存到本地')
-  return { page, editor, manager, panel, menu, dialog, badge, library, selected, click, state, open, connect, close, save, compare, focus, code }
+  return { page, editor, manager, panel, settings, menu, dialog, badge, library, selected, click, state, open, connect, close, save, compare, focus, code }
 }
 
 try {
@@ -91,12 +78,13 @@ try {
   await a.click('关联当前文档', a.panel)
   await a.dialog.waitFor()
   assert.equal(await a.dialog.getByLabel('远端文件名').inputValue(), title)
-  assert.ok(!await a.dialog.getByRole('checkbox').isChecked())
+  assert.equal(await a.dialog.getByRole('checkbox').count(), 0)
   await shot(a.page, 'sync-link')
   await a.click('上传并关联', a.dialog)
   await a.manager.waitFor({ state: 'hidden' })
   await a.state('已同步')
   assert.equal(puts(), 1)
+  assert.equal((await a.selected()).sync.auto, false)
   assert.equal(serverDoc().code, initial)
   assert.equal(serverDoc().sync, undefined)
   await a.badge.press('ArrowDown')
@@ -189,9 +177,11 @@ try {
   await a.focus()
   await a.code(newer)
   await a.badge.click()
-  const auto = a.menu.getByRole('switch', { name: '自动上传' })
+  await a.click('同步设置', a.menu)
+  const auto = a.settings.getByRole('switch', { name: '自动上传' })
+  assert.equal(await auto.getAttribute('aria-checked'), 'false')
   await auto.click()
-  await a.page.locator('.sync-panel [aria-checked=true]').waitFor()
+  await a.settings.locator('[role=switch][aria-checked=true]').waitFor()
   await a.page.keyboard.press('Escape')
   const beforeAuto = puts()
   await a.editor.fill(next)
@@ -226,7 +216,9 @@ try {
   await a.state('待连接同步')
   assert.equal(serverDoc().code, latest)
   await a.open()
-  await a.click('断开连接', a.panel)
+  await a.click('系统设置', a.manager)
+  await a.click('断开连接', a.settings)
+  await a.click('关闭设置', a.settings)
   await a.close()
   options.expose = false
   await a.connect()
@@ -252,7 +244,8 @@ try {
   await a.state('同步失败')
   await a.badge.click()
   await a.menu.getByText(/HTTP 404/).waitFor()
-  await a.click('解除关联', a.menu)
+  await a.click('同步设置', a.menu)
+  await a.click('解除关联', a.settings)
   await a.click('解除关联', a.dialog)
   await a.state('已保存到本地')
   assert.equal((await a.selected()).sync, undefined)

@@ -2,7 +2,7 @@ import { ref, useId, watch } from 'vue'
 
 // The panel stays inside its owning dialog / fullscreen element in the DOM.
 // Native popovers escape clipping without teleporting into an inert subtree.
-export function useFloatingPanel() {
+export function useFloatingPanel(align: 'start' | 'end' = 'start') {
   const id = useId()
   const trigger = ref<HTMLButtonElement>()
   const panel = ref<HTMLElement>()
@@ -30,7 +30,8 @@ export function useFloatingPanel() {
       const top = below < popup.offsetHeight && above > below
         ? rect.top - gap - popup.offsetHeight : rect.bottom + gap
       popup.style.top = Math.max(margin, top) + 'px'
-      popup.style.left = Math.max(margin, Math.min(rect.left, innerWidth - popup.offsetWidth - margin)) + 'px'
+      const left = align === 'end' ? rect.right - popup.offsetWidth : rect.left
+      popup.style.left = Math.max(margin, Math.min(left, innerWidth - popup.offsetWidth - margin)) + 'px'
     }
     function outside(event: Event) {
       if (!event.composedPath().some(item => item === button || item === popup)) close()
