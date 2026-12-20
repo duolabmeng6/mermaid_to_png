@@ -1,6 +1,6 @@
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
-import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, MAX_DOCUMENTS, createWorkDocument,
   importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
@@ -21,8 +21,7 @@ function unlinked(doc: WorkDocument) {
 }
 
 export function useWorkDocuments(
-  props: { content: DocumentContent; disabled: boolean },
-  emit: { (event: 'load', document: WorkDocument): void; (event: 'saved', value: boolean): void },
+  content: Readonly<Ref<DocumentContent>>, disabled: Readonly<Ref<boolean>>, load: (doc: WorkDocument) => void,
 ) {
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
   const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
@@ -40,14 +39,14 @@ export function useWorkDocuments(
   let disposed = false
   let storageConflict = ''
   let expectedStored: string | null = null
-  let savedSuccessfully = false
+  const saved = ref(false)
   let validSnapshot = false
 
   const conflictMessage = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
 
   function capture() {
     const current = active.value
-    const { code, settings } = props.content
+    const { code, settings } = content.value
     if (!current || (current.code === code && JSON.stringify(current.settings) === JSON.stringify(settings))) return false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
@@ -60,7 +59,7 @@ export function useWorkDocuments(
 
   function activate(document: WorkDocument) {
     library.value.activeId = document.id
-    emit('load', structuredClone(toRaw(document)))
+    load(structuredClone(toRaw(document)))
   }
 
   // Read, verify, back up and publish under one origin-wide lock. Build each
@@ -76,8 +75,7 @@ export function useWorkDocuments(
         markConflict()
         return false
       }
-      savedSuccessfully = false
-      emit('saved', false)
+      saved.value = false
       status.value = '无法保存文档，请先导出当前内容备份。'
       return false
     })
@@ -86,7 +84,7 @@ export function useWorkDocuments(
   }
   function edit<Args extends unknown[]>(action: (...args: Args) => boolean | undefined) {
     return (...args: Args) => {
-      if (importing.value || props.disabled) return false
+      if (importing.value || disabled.value) return false
       if (!lock) return action(...args)
       pending.value++
       return Promise.resolve(write(() => action(...args))).finally(() => { pending.value-- })
@@ -100,21 +98,18 @@ export function useWorkDocuments(
       if (temporary.value) {
         validateLibrary(next)
         status.value = temporaryNotice
-        emit('saved', false)
         return true
       }
       expectedStored = saveLibrary(localStorage, next, { source: expectedStored, valid: validSnapshot, purgeTrash })
       validSnapshot = true
-      savedSuccessfully = true
-      emit('saved', true)
+      saved.value = true
       status.value = '已保存'
     } catch (error) {
-      savedSuccessfully = false
-      emit('saved', false)
+      saved.value = false
       if (error instanceof LibraryConflict) storageConflict ||= conflictMessage
       status.value = storageConflict || '本地保存失败，当前内容仍在内存中，请导出文档备份。'
     }
-    return savedSuccessfully
+    return saved.value
   }
   // Publish structural edits only after the browser accepts the snapshot.
   function commit(patch: Partial<DocumentLibrary>, purgeTrash = false) {
@@ -182,14 +177,14 @@ export function useWorkDocuments(
     const template = documentTemplates.find(item => item.id === templateId)
     if (!template || !title.trim()) return false
     return addDocument(createWorkDocument({
-      settings: { ...props.content.settings, layout: 'source',
-        theme: template.id === 'mindmap' ? 'business-blue' : props.content.settings.theme },
+      settings: { ...content.value.settings, layout: 'source',
+        theme: template.id === 'mindmap' ? 'business-blue' : content.value.settings.theme },
       code: template.code,
     }, title))
   }
   function createFromDiagram(code: string) {
     if (!code.trim()) return false
-    return addDocument(createWorkDocument({ code, settings: props.content.settings },
+    return addDocument(createWorkDocument({ code, settings: content.value.settings },
       availableTitle(library.value.documents, 'AI 图表')))
   }
   function duplicate(id = library.value.activeId) {
@@ -262,7 +257,7 @@ export function useWorkDocuments(
     const { documents, activeId, trash = [] } = library.value
     if (!trashSpace.value) { status.value = '回收站已满，请先恢复或清空回收站。'; return false }
     const items = documents.filter(item => item.id !== id)
-    if (!items.length) items.push(createWorkDocument({ ...props.content, code: '' }))
+    if (!items.length) items.push(createWorkDocument({ ...content.value, code: '' }))
     const next = items[Math.min(documents.indexOf(document), items.length - 1)]
     return commit({ documents: items, trash: [...trash, unlinked(document)], activeId: id === activeId ? next.id : activeId })
   }
@@ -275,7 +270,7 @@ export function useWorkDocuments(
     }
     // Keep the same editable starting point as deleting the last document.
     // Commit once so a failed write cannot leave a partially emptied library.
-    const blank = createWorkDocument({ ...props.content, code: '' })
+    const blank = createWorkDocument({ ...content.value, code: '' })
     return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents.map(unlinked)] })
   }
   function restoreDocument(id: string) {
@@ -296,29 +291,27 @@ export function useWorkDocuments(
   }
   function markConflict() {
     storageConflict = conflictMessage
-    savedSuccessfully = false
+    saved.value = false
     window.clearTimeout(timer)
-    emit('saved', false)
     status.value = conflictMessage
   }
   function flush() {
-    if (!ready || temporary.value || storageConflict || (!capture() && savedSuccessfully)) return
+    if (!ready || temporary.value || storageConflict || (!capture() && saved.value)) return
     window.clearTimeout(timer)
-    savedSuccessfully = false
+    saved.value = false
     // Never bypass a pending write with an unlocked unload-time snapshot.
-    void write(() => savedSuccessfully || persist(), true)
+    void write(() => saved.value || persist(), true)
   }
   function onVisibilityChange() {
     if (window.document.visibilityState === 'hidden') flush()
   }
   function beforeLeave(event: BeforeUnloadEvent) {
     flush()
-    if (writing.value || !savedSuccessfully) { event.preventDefault(); event.returnValue = '' }
+    if (writing.value || !saved.value) { event.preventDefault(); event.returnValue = '' }
   }
-  watch(() => props.content, () => {
+  watch(content, () => {
     if (!ready || !capture()) return
-    savedSuccessfully = false
-    emit('saved', false)
+    saved.value = false
     if (temporary.value) { status.value = temporaryNotice; return }
     if (storageConflict) { status.value = storageConflict; return }
     status.value = '正在保存…'
@@ -353,11 +346,10 @@ export function useWorkDocuments(
       library.value = loaded
       activate(active.value!)
       validSnapshot = !recovered
-      savedSuccessfully = !recovered
-      emit('saved', !recovered)
+      saved.value = !recovered
       status.value = recovered ? '已从上一次有效备份恢复，请导出文档留存。' : '已保存'
     } else {
-      const document = createWorkDocument(props.content, '我的图表')
+      const document = createWorkDocument(content.value, '我的图表')
       library.value = { version: 1, activeId: document.id, documents: [document] }
       activate(document)
       if (storageConflict) status.value = storageConflict
@@ -380,7 +372,7 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, temporary, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, saved, temporary, fileInput, importing, writing, exportDocument, importDocument,
     findDocument, saveNow: edit(saveNow), applySync: edit(applySync),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
@@ -388,3 +380,5 @@ export function useWorkDocuments(
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: edit(clearDocuments), trashSpace, restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }
+
+export type WorkDocuments = ReturnType<typeof useWorkDocuments>

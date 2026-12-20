@@ -94,27 +94,15 @@ async function setup(existing?: string, backup?: string, locks?: unknown, blockS
   })
   const content = ref<DocumentContent>(structuredClone(initial))
   const loaded = ref('')
-  const saved = ref(false)
   const root = node('root')
   let controls!: ReturnType<typeof useWorkDocuments>
   const app = renderer.createApp(
     defineComponent({
       setup: () => {
-        const documents = useWorkDocuments(
-          {
-            get content() {
-              return content.value
-            },
-            disabled: false,
-          },
-          ((event: string, value: WorkDocument | boolean) => {
-            if (event === 'load') {
-              const document = value as WorkDocument
-              loaded.value = document.id
-              content.value = { code: document.code, settings: document.settings }
-            } else saved.value = value as boolean
-          }) as Parameters<typeof useWorkDocuments>[1],
-        )
+        const documents = useWorkDocuments(content, ref(false), document => {
+          loaded.value = document.id
+          content.value = { code: document.code, settings: document.settings }
+        })
         controls = documents
         return () =>
           h('select', {
@@ -126,7 +114,7 @@ async function setup(existing?: string, backup?: string, locks?: unknown, blockS
   app.mount(root)
   cleanup = () => app.unmount()
   await nextTick()
-  return { content, root, loaded, saved, data, events, controls }
+  return { content, root, loaded, saved: controls.saved, data, events, controls }
 }
 
 describe('WebDAV 与本地写入的交错', () => {

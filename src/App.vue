@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
+import { useWorkDocuments } from './composables/useWorkDocuments'
+import { useDavSync } from './composables/useDavSync'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
 import AiAssistant from './components/AiAssistant.vue'
 import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/aiDiagram'
@@ -141,6 +143,9 @@ const documentContent = computed<DocumentContent>(() => ({
     background: background.value, pngScale: pngScale.value, pngPadding: pngPadding.value },
 }))
 
+const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
+const sync = useDavSync(documents, showToast)
+
 // Tie each proposal to the exact editor revision, even for two identical Markdown blocks.
 const editVersion = ref(0)
 watch([documentId, code, activeDiagramIndex], () => { editVersion.value++ }, { flush: 'sync' })
@@ -152,7 +157,7 @@ const assistantTarget = computed<AssistantTarget>(() => ({
 const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return false
   if (newDocument) {
-    if (!await documentBar.value?.createFromDiagram(source)) return false
+    if (!await documents.createFromDiagram(source)) return false
     showToast('已存为新文档，原文档已保留', 'success')
     return true
   }
@@ -221,7 +226,7 @@ function saveShortcut(event: KeyboardEvent) {
     (event.target instanceof Element && event.target.closest('#ai-chat, [contenteditable="true"]'))) return
   if (mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
   document.querySelector<HTMLInputElement>('.document-title input:focus')?.blur()
-  void nextTick(() => documentBar.value?.save())
+  void nextTick(sync.save)
 }
 
 function handleGlobalHistoryShortcut(event: KeyboardEvent) {
@@ -593,7 +598,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" :content="documentContent" :disabled="isExporting" @load="loadDocument" @notice="showToast"
+      <WorkDocumentBar ref="documentBar" :documents="documents" :sync="sync" :disabled="isExporting"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
         <div class="header-history" aria-label="编辑历史">

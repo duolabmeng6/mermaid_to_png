@@ -5,8 +5,8 @@ import {
   ArrowUp, Box, ChartGantt, Cloud, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, Network, Pencil, Plus, RotateCcw, Search, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
-import { useWorkDocuments } from '../composables/useWorkDocuments'
-import { useDavSync } from '../composables/useDavSync'
+import type { WorkDocuments } from '../composables/useWorkDocuments'
+import type { DavSync } from '../composables/useDavSync'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { getThemePreset } from '../data/themePresets'
@@ -15,10 +15,10 @@ import type { ImportMode, LibraryFile } from '../utils/libraryFile'
 import { documentTemplates } from '../data/examples'
 import {
   MAX_DOCUMENTS, MAX_TITLE_LENGTH, searchDocuments, availableTitle,
-  type DocumentContent, type DocumentSort, type WorkDocument,
+  type DocumentSort, type WorkDocument,
 } from '../utils/workDocuments'
 
-const props = defineProps<{ content: DocumentContent; disabled: boolean }>()
+const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean }>()
 const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
 const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
 const DavSyncDialog = defineAsyncComponent(() => import('./DavSyncDialog.vue'))
@@ -26,16 +26,14 @@ const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
-const emit = defineEmits<{ load: [document: WorkDocument]; saved: [value: boolean]; cleared: [count: number]
-  notice: [text: string, type: 'success' | 'error'] }>()
-const documents = useWorkDocuments(props, emit)
+const emit = defineEmits<{ cleared: [count: number] }>()
+const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
-  trashSpace, restoreDocument, emptyTrash, createFromDiagram } = documents
-const sync = useDavSync(documents, (text, type) => emit('notice', text, type))
+  trashSpace, restoreDocument, emptyTrash } = documents
 const { connection } = sync
 const syncAction = ref<'bind' | 'compare' | 'unlink'>()
-defineExpose({ createFromDiagram, save: sync.save })
+defineExpose({ openManager })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
