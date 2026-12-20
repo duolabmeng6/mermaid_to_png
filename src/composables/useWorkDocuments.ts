@@ -30,7 +30,7 @@ function trashed(doc: WorkDocument) {
 }
 
 export function useWorkDocuments(
-  content: Readonly<Ref<DocumentContent>>, disabled: Readonly<Ref<boolean>>, load: (doc: WorkDocument) => void,
+  content: Readonly<Ref<DocumentContent>>, disabled: Readonly<Ref<boolean>>, load: (doc: WorkDocument, external: boolean) => void,
 ) {
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
   const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
@@ -82,10 +82,10 @@ export function useWorkDocuments(
     return true
   }
 
-  function activate(document: WorkDocument) {
+  function activate(document: WorkDocument, external = false) {
     library.value.activeId = document.id
     try { sessionStorage.setItem(TAB_DOCUMENT, document.id) } catch { /* Optional per-tab preference. */ }
-    load(structuredClone(toRaw(document)))
+    load(structuredClone(toRaw(document)), external)
   }
 
   // Read, verify, back up and publish under one origin-wide lock. Build each
@@ -222,13 +222,16 @@ export function useWorkDocuments(
       if (update.keepBoth) {
         copy = createWorkDocument(doc, availableTitle(all, doc.title, ' 本地副本'))
       }
-      next = { ...update.incoming, id, sync: update.link, revisions: toRaw(doc).revisions }
+      const local = toRaw(doc)
+      const revisions = doc.code !== update.incoming.code && doc.code.trim() && local.revisions?.[0]?.code !== doc.code
+        ? withRevision(local, '同步更新前').revisions : local.revisions
+      next = { ...update.incoming, id, sync: update.link, revisions }
     }
     const documents = all.map(item => item.id === id ? next : item)
     const current = library.value.activeId === id
     if (copy) documents.push(copy)
     if (!commit({ documents, activeId: copy && current ? copy.id : library.value.activeId })) return false
-    if (current && !copy && update.kind === 'pull') activate(next)
+    if (current && !copy && update.kind === 'pull') activate(next, true)
     return true
   }
   // A recovery copy is local metadata; it does not set sync.dirty.
@@ -425,7 +428,7 @@ export function useWorkDocuments(
     next.activeId = local.id
     expectedStored = source
     library.value = next
-    if (!unchanged && !matchesEditor(incoming)) activate(incoming)
+    if (!unchanged && !matchesEditor(incoming)) activate(incoming, true)
     if (receipt) confirmedInOtherTab.value = [local.id]
     if (allowReload && !window.navigator?.locks) lock = createDocumentLock(() => expectedStored)
     return true

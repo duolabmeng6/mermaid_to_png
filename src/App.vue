@@ -283,8 +283,9 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
-function loadDocument(document: WorkDocument) {
+function loadDocument(document: WorkDocument, external: boolean) {
   if (document.id !== documentId.value) toast.value = null
+  if (external && document.code !== code.value) mermaidEditor.value?.resetHistory(document.code)
   loadedRevision.value++
   documentId.value = document.id
   code.value = document.code

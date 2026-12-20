@@ -76,7 +76,15 @@ function locateLine(number: number) {
   target.scrollTop = Math.max(0, (number - 1) * lineHeight - target.clientHeight / 3)
   target.scrollLeft = 0
 }
-defineExpose({ canUndo, canRedo, navigateHistory, locateLine })
+// Remote text starts a new local editing session. A normal undo must never
+// turn a received revision into an outgoing edit on this computer.
+function resetHistory(value: string) {
+  history.undo.length = 0
+  history.redo.length = 0
+  pendingSnapshot = null
+  currentEditorValue = value
+}
+defineExpose({ canUndo, canRedo, navigateHistory, locateLine, resetHistory })
 
 const lineCount = computed(() => countBreaks(editorValue.value) + 1)
 
