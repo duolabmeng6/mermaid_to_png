@@ -107,3 +107,19 @@ index 18e9aa3cb1641f94b0e391a74a43fd52ef636658..21f34ba6b773163c616dd3293f5627bb
        background-color: ${options.edgeLabelBackground};
        fill: ${options.edgeLabelBackground};
      }
+diff --git a/dist/chunks/mermaid.core/cose-bilkent-JH36ORCC.mjs b/dist/chunks/mermaid.core/cose-bilkent-JH36ORCC.mjs
+--- a/dist/chunks/mermaid.core/cose-bilkent-JH36ORCC.mjs
++++ b/dist/chunks/mermaid.core/cose-bilkent-JH36ORCC.mjs
+@@ -228,7 +228,11 @@
+       };
+     })
+   };
+-  const layoutResult = await executeCoseBilkentLayout(updatedLayoutData, data4Layout.config);
++  // Let the host reuse stable coordinates after measuring the real shapes.
++  // Only a function provided at initialization can participate.
++  const place = data4Layout.type === "mindmap" && data4Layout.config.mindmap?.placeBranches;
++  const layout = () => executeCoseBilkentLayout(updatedLayoutData, data4Layout.config);
++  const layoutResult = await (typeof place === "function" ? place(updatedLayoutData, layout) : layout());
+   log2.debug("Positioning nodes based on layout results");
+   layoutResult.nodes.forEach((positionedNode) => {
+     const node = nodeDb[positionedNode.id];

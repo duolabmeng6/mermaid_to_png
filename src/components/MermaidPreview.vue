@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   AlertTriangle,
-  ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
+  ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
   FileArchive,
   FileDown,
@@ -261,7 +261,7 @@ let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
 let suppressNextSortClick = false
 let preparedDiagramCode = ''
-let historyNodeAnchor: HistoryNodeAnchor | null | undefined
+let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect }> | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
 let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean } } | undefined
@@ -306,8 +306,16 @@ function restoreFolds() {
 }
 function prepareHistoryNavigation() {
   const nodeId = selectedNodeIds.values().next().value ?? getEditableNode(document.activeElement)?.dataset.id
-  const node = nodeId && editableNodes.value.get(nodeId)
-  historyNodeAnchor = node ? { id: node.id, label: node.label, mindmap: isMindmapDiagram.value } : null
+  const mindmap = isMindmapDiagram.value
+  const index = nodeId && mindmap ? getMindmapNodeIndexFromDomId(nodeId) : null
+  const parent = index === null ? null : mindmapNodeOptions.value[index]?.parentIndex
+  // Undoing a new branch removes the focused leaf. Keep its parent in reach
+  // instead of focusing the next branch that inherited its numeric ID.
+  historyNodeAnchor = []
+  for (const id of [nodeId, parent == null ? null : 'node_' + parent]) {
+    const node = id && editableNodes.value.get(id)
+    if (node) historyNodeAnchor.push({ id: node.id, label: node.label, mindmap, before: node.element.getBoundingClientRect() })
+  }
   rememberPreviewPosition()
 }
 function cancelPendingFocus() {
@@ -511,7 +519,7 @@ function schedulePendingNodeFocusRestore() {
     if (!node) return previewStage.value?.focus({ preventScroll: true })
     if (!selectedNodeIds.size) setNodeSelection(node.dataset.id!)
     node.focus({ preventScroll: true })
-    if (request.insertion) node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (request.insertion && !fallback) node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }))
 }
 
@@ -776,7 +784,7 @@ function openNodeLabelEditor(nodeId?: string | null) {
   inlineEditingNode.value = { nodeId, label: node.label, ...position }
   void nextTick().then(() => {
     syncInlineNodeEditorPosition()
-    inlineNodeEditorInput.value?.focus()
+    inlineNodeEditorInput.value?.focus({ preventScroll: Boolean(props.draftNode) })
     inlineNodeEditorInput.value?.select()
   })
 }
@@ -793,8 +801,13 @@ function cancelNewNode(restoreFocus: boolean) {
   if (!draft) return
   closeInlineNodeEditor(false)
   cancelPendingFocus()
-  if (restoreFocus) setPendingNodeFocus(draft.parent)
+  if (restoreFocus) anchorInsertion(draft.parent, draft.parent)
   emit('cancelInsert')
+}
+
+function anchorInsertion(id: string, parent: string) {
+  const before = findEditableNodeById(parent)?.getBoundingClientRect()
+  pendingNode = { id, insertion: { parent, before } }
 }
 
 function handleInlineNodeEditorKeydown(event: KeyboardEvent) {
@@ -832,6 +845,7 @@ function saveInlineNodeLabel(restoreFocus = true) {
     return false
   }
   if (!restoreFocus) cancelPendingFocus()
+  else if (props.draftNode) anchorInsertion(editor.nodeId, props.draftNode.parent)
   closeInlineNodeEditor(restoreFocus)
   return true
 }
@@ -1542,14 +1556,21 @@ watch(
     if (revealId) { locateNode(revealId); revealId = undefined }
     if (historyNodeAnchor !== undefined) {
       pendingNode = undefined
-      const targetId = historyNodeAnchor ? resolveHistoryNode(historyNodeAnchor, searchableNodes.value) : null
+      for (const anchor of historyNodeAnchor) {
+        const id = resolveHistoryNode(anchor, searchableNodes.value)
+        if (!id) continue
+        setNodeSelection(id)
+        pendingNode = { id, insertion: anchor.mindmap ? { parent: id, before: anchor.before } : undefined }
+        break
+      }
       historyNodeAnchor = undefined
-      if (targetId) { setNodeSelection(targetId); setPendingNodeFocus(targetId) }
-      else previewStage.value?.focus({ preventScroll: true })
+      if (!pendingNode) previewStage.value?.focus({ preventScroll: true })
     }
     const insertion = pendingNode?.insertion
     const parent = insertion?.parent && findEditableNodeById(insertion.parent)
-    if (parent && insertion.before) alignAfterInsert(insertion.before, parent)
+    if (parent && insertion.before && pendingNode) {
+      alignAfterInsert(insertion.before, parent, findEditableNodeById(pendingNode.id))
+    }
     if (pendingNode?.insertion?.edit && props.draftNode) {
       openNodeLabelEditor(pendingNode.id)
       if (!inlineEditingNode.value) cancelNewNode(true)
@@ -1747,14 +1768,11 @@ onBeforeUnmount(() => {
           @update:model-value="updatePreviewZoom" />
       </div>
 
-      <button
-        class="reset-view-button"
-        type="button"
-        title="将预览滚动位置恢复到左上角"
-        @click="resetPreviewPosition"
-      >
-        回到左上角
+      <button class="reset-view-button" type="button" title="重置缩放和位置，查看整张图" @click="updatePreviewZoom('fit')">
+        重新适应窗口
       </button>
+      <button v-if="previewZoom !== 'fit'" class="reset-view-button" type="button" aria-label="回到左上角"
+        title="回到左上角，保持缩放比例" @click="resetPreviewPosition"><ArrowUpLeft :size="14" /></button>
 
       <div v-if="supportsNodes" class="node-search" role="search">
         <Search :size="14" aria-hidden="true" />

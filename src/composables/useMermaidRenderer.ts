@@ -9,6 +9,7 @@ import { applyDiagramLayout, type DiagramLayout } from '../utils/applyDiagramLay
 import { getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
+import { radialLayout, type Position } from '../utils/radialLayout'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
 const FONT_FAMILY =
@@ -18,7 +19,7 @@ const RENDER_DELAY = 100
 let renderSequence = 0
 const renderQueue = new RenderQueue()
 
-interface Diagram { svg: string; dimensions: DiagramDimensions }
+interface Diagram { svg: string; dimensions: DiagramDimensions; positions?: Position[] }
 export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
 type Template = Diagram & { id: string }
 const templates = new RenderCache<Template>(12 * 1024 * 1024)
@@ -37,7 +38,7 @@ export async function renderMermaidDiagram(
   selectedTheme: MermaidTheme,
   layout: DiagramLayout = 'source',
   nodeSizing: NodeSizing = readDiagramAppearance(null),
-  options: { priority?: keyof typeof priorities; signal?: AbortSignal } = {},
+  options: { priority?: keyof typeof priorities; signal?: AbortSignal; positions?: Position[] } = {},
 ): Promise<RenderedMermaidDiagram> {
   const sizing = readDiagramAppearance(nodeSizing)
   const key = renderKey(source, selectedTheme, layout, sizing)
@@ -50,12 +51,13 @@ export async function renderMermaidDiagram(
     // A higher-priority request may have completed while this one was queued.
     const ready = cached()
     if (ready) return ready
+    const mindmap = isMindmapSource(source)
     const diagram = await renderDiagram(applyDiagramLayout(source, layout), selectedTheme, sizing,
-      isMindmapSource(source) && (layout === 'radial' || layout === 'tree')
+      mindmap && (layout === 'radial' || layout === 'tree')
         ? { layoutAlgorithm: layout === 'tree' ? 'dagre' : 'cose-bilkent' }
-        : undefined)
+        : undefined, mindmap && layout !== 'tree' ? radialLayout(options.positions) : undefined)
     fresh = true
-    if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2)
+    if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120)
     return diagram
   }, priorities[priority], options.signal)
 
@@ -64,7 +66,7 @@ export async function renderMermaidDiagram(
   // Blob thumbnails and exports are isolated. Keep the original bytes for
   // PNG reuse across visits to a diagram, even when its live ID changes.
   const svg = fresh || priority !== 'preview' ? template.svg : template.svg.replaceAll(template.id, nextId())
-  return { svg, exportSvg: template.svg, dimensions: { ...template.dimensions } }
+  return { svg, exportSvg: template.svg, positions: template.positions, dimensions: { ...template.dimensions } }
 }
 
 export function useMermaidRenderer(
@@ -100,7 +102,9 @@ export function useMermaidRenderer(
       isRendering.value = true
       const run = async () => {
         try {
-          const result = await renderMermaidDiagram(source, selectedTheme, selectedLayout, sizing, { signal })
+          const positions = !switched && previous[1] === selectedTheme && previous[2] === selectedLayout && previous[3] === sizing
+            ? preview.value?.positions : undefined
+          const result = await renderMermaidDiagram(source, selectedTheme, selectedLayout, sizing, { signal, positions })
           if (signal.aborted) return
           if (source === savedCode.value) lastGood.value = source
           preview.value = result
@@ -130,7 +134,8 @@ async function renderDiagram(
   source: string,
   selectedTheme: MermaidTheme,
   nodeSizing: NodeSizing,
-  mindmapLayout: { layoutAlgorithm: string } | undefined = undefined,
+  mindmapLayout?: { layoutAlgorithm: string },
+  radial?: ReturnType<typeof radialLayout>,
 ): Promise<Template> {
   const selectedPreset = getThemePreset(selectedTheme)
   const appearance = getAppearanceConfig(nodeSizing)
@@ -162,7 +167,7 @@ async function renderDiagram(
       useMaxWidth: true,
       ...appearance.flowchart,
     },
-    mindmap: { ...appearance.mindmap, ...mindmapLayout },
+    mindmap: { ...appearance.mindmap, ...mindmapLayout, ...(radial && { placeBranches: radial.placeBranches }) },
     sequence: {
       useMaxWidth: true,
     },
@@ -174,6 +179,7 @@ async function renderDiagram(
   return {
     id,
     svg,
+    positions: radial?.positions,
     dimensions: getSvgDimensions(svg),
   }
 }

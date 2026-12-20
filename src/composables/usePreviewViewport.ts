@@ -1,7 +1,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DiagramDimensions } from '../types/diagram'
 import {
-  insertionOffset,
+  insertionOffset, revealOffset,
   getNextPreviewZoom,
   getScrollAdjustment,
   getZoomAnchor,
@@ -175,7 +175,7 @@ export function usePreviewViewport(
     cleanup(() => observer.disconnect())
   })
 
-  function alignAfterInsert(before: DOMRect, node: Element) {
+  function alignAfterInsert(before: DOMRect, node: Element, child?: Element) {
     const stage = previewStage.value
     const diagram = diagramElement.value
     if (!stage || !diagram) return
@@ -192,6 +192,15 @@ export function usePreviewViewport(
     diagram.style.translate = `${x}px ${y}px`
     if (stage.scrollWidth > stage.clientWidth) stage.scrollLeft -= dx
     if (stage.scrollHeight > stage.clientHeight) stage.scrollTop -= dy
+    if (child && previewZoom.value !== 'fit') {
+      const bounds = stage.getBoundingClientRect()
+      const anchor = node.getBoundingClientRect()
+      const field = child.getBoundingClientRect()
+      stage.scrollLeft += revealOffset(stage.clientWidth, anchor.left - bounds.left, anchor.right - bounds.left,
+        field.left + field.width / 2 - bounds.left, Math.max(80, field.width))
+      stage.scrollTop += revealOffset(stage.clientHeight, anchor.top - bounds.top, anchor.bottom - bounds.top,
+        field.top + field.height / 2 - bounds.top, Math.max(32, field.height))
+    }
     rememberPreviewPosition()
   }
   return {

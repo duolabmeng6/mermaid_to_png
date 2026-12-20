@@ -54,3 +54,15 @@ export function insertionOffset(delta: number, available: number, size: number) 
   const limit = Math.max(0, (available - size) / 2)
   return Math.min(limit, Math.max(-limit, delta))
 }
+
+/** Nearest scroll that reveals the editing field and its anchor together.
+ * When zoom makes that impossible, keep the field in view first. */
+export function revealOffset(size: number, from: number, to: number, center: number, extent: number) {
+  const half = Math.min(Math.max(0, size / 2 - 6), extent / 2)
+  const min = center + half + 6 - size
+  const max = center - half - 6
+  const low = Math.max(min, to + 6 - size)
+  const high = Math.min(max, from - 6)
+  if (low <= high) return Math.min(high, Math.max(0, low))
+  return Math.min(max, Math.max(min, (from + to - size) / 2))
+}

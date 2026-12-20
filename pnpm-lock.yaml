@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   dagre-d3-es@7.0.14: 649ac975dd7085da52f1cc92bd491674b0dc415c1810ba1725899d4171af7f20
-  mermaid@11.17.2: 13dd13f01dbfed7fa53e5150cb37eb0d53969c865a6d6e4d8dc4357248a0dc0d
+  mermaid@11.17.2: a0dbd9cab3a6bd1e96bee7d892799d15a2c4a91783d4a2fca2ce59474daa7d3b
 
 importers:
 
@@ -20,7 +20,7 @@ importers:
         version: 0.8.3
       mermaid:
         specifier: 11.17.2
-        version: 11.17.2(patch_hash=13dd13f01dbfed7fa53e5150cb37eb0d53969c865a6d6e4d8dc4357248a0dc0d)
+        version: 11.17.2(patch_hash=a0dbd9cab3a6bd1e96bee7d892799d15a2c4a91783d4a2fca2ce59474daa7d3b)
       vue:
         specifier: ^3.5.42
         version: 3.5.42(typescript@5.9.3)
@@ -1647,7 +1647,7 @@ snapshots:
 
   marked@16.3.0: {}
 
-  mermaid@11.17.2(patch_hash=13dd13f01dbfed7fa53e5150cb37eb0d53969c865a6d6e4d8dc4357248a0dc0d):
+  mermaid@11.17.2(patch_hash=a0dbd9cab3a6bd1e96bee7d892799d15a2c4a91783d4a2fca2ce59474daa7d3b):
     dependencies:
       '@braintree/sanitize-url': 7.1.2
       '@iconify/utils': 3.1.4
