@@ -25,6 +25,7 @@ const action = computed(() => {
   if (showReconnect.value) return restoring.value ? { label: '重连中…', icon: LoaderCircle } : { label: '立即重连', icon: RefreshCw }
   if (restoring.value) return { label: '连接中…', icon: LoaderCircle }
   if (saving.value && !link.value) return { label: '上传中…', icon: LoaderCircle }
+  if (active.value?.restoreHint) return { label: '另存至云端', icon: CloudUpload }
   if (!link.value) return { label: error.value ? '重试保存' : '保存至云端', icon: CloudUpload }
   if (!connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
   if (conflict.value) return { label: '处理冲突', icon: Split }
@@ -33,6 +34,7 @@ const action = computed(() => {
 const hint = computed(() => {
   if (!online.value) return '联网后可继续同步'
   if (showReconnect.value) return 'WebDAV 暂时不可用，' + retryText.value
+  if (active.value?.restoreHint) return '保存为云端新文件。要继续同步原文件，请先核对原云端文件。'
   if (!link.value) return connection.value ? '上传至 ' + connection.value.base + ' 并开启自动同步' : '先连接 WebDAV，再确认保存此文档'
   if (!connected.value) return '连接原来的 WebDAV 账号和目录'
   return link.value.name + ' · 上次同步 ' + time.format(new Date(link.value.syncedAt))
@@ -41,6 +43,7 @@ const detail = computed(() => {
   if (!online.value) return !link.value && connection.value ? '离线 · 暂停上传' : ''
   if (showReconnect.value) return restoring.value ? '本地文档已保留' : retryText.value
   if (restoring.value) return ''
+  if (active.value?.restoreHint) return ''
   if (!link.value) return !connection.value ? '' : saving.value ? '等待云端确认' : error.value ? '本地文档已保留' : '上传后自动同步'
   if (!connected.value || error.value || conflict.value) return '本地文档已保留'
   if (saving.value) return '已保存到本地'
@@ -75,7 +78,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
 
 <template>
   <div class="sync-control" @keydown.esc.stop.prevent="close(true)">
-    <button type="button" class="cloud-action" :class="{ primary: connected && !link && online && !showReconnect, attention: conflict || error && !showReconnect }"
+    <button type="button" class="cloud-action" :class="{ primary: connected && !link && !active?.restoreHint && online && !showReconnect, attention: conflict || error && !showReconnect }"
       :disabled="disabled || saving || !canRequest" :title="hint" :aria-description="hint" @click="cloudAction">
       <component :is="action.icon" :size="16" aria-hidden="true" :class="{ spinning: action.icon === LoaderCircle }" />{{ action.label }}
     </button>
@@ -118,10 +121,11 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       </template>
       <template v-else>
         <p v-if="error" role="alert" class="warning">{{ error }}</p>
-        <p v-if="connected">「保存至云端」会自动同步后续修改。需要自定义云端文件名时，点「关联当前文档」。</p>
+        <p v-if="active?.restoreHint">这份恢复稿仅存在本地。可在顶部核对原文件，或在这里另存为新的云端文件。</p>
+        <p v-else-if="connected">「保存至云端」会自动同步后续修改。需要自定义云端文件名时，点「关联当前文档」。</p>
         <p v-else>连接自己的 WebDAV 目录后，可以在其他电脑上接着编辑。</p>
         <button v-if="connected" class="primary" type="button" :disabled="busy || disabled || !canRequest" @click="show('bind')">
-          <CloudUpload :size="16" />关联当前文档
+          <CloudUpload :size="16" />{{ active?.restoreHint ? '另存至云端' : '关联当前文档' }}
         </button>
         <button v-else class="primary" type="button" :disabled="disabled" @click="configure"><Cloud :size="16" />连接 WebDAV</button>
       </template>

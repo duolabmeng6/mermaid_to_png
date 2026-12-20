@@ -348,6 +348,42 @@ describe('WebDAV 与本地写入的交错', () => {
     expect(content.value.code).toBe('删除前的最后一句')
   })
 
+  it.each([false, true])('恢复线索仅存在本地，移动到回收站或清空（%s）都不会自动同步', async all => {
+    const { controls, id, link, data, sent } = await linked()
+    expect(await (all ? controls.clearDocuments() : controls.removeDocument(id))).toBe(true)
+    const stored = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(stored.trash![0].restoreHint).toEqual(link)
+    expect(stored.trash![0].sync).toBeUndefined()
+    const { serializeLibraryFile } = await import('../utils/libraryFile')
+    expect(serializeLibraryFile(stored, true)).not.toContain(link.account)
+    expect(await controls.restoreDocument(id)).toBe(true)
+    const hint = parseLibrary(data.get(LIBRARY_KEY)!).documents.find(d => d.id === id)!.restoreHint!
+    expect(hint).toEqual(link)
+    expect(serializeWorkDocument(controls.active.value!)).toBe(sent)
+    const choice = { local: sent, link, remote: createWorkDocument(initial, controls.active.value!.title),
+      signal: new AbortController().signal }
+    expect(await controls.resolveRestored(id, hint, { ...choice, link: { ...link, account: '2'.repeat(64) } })).toBe(false)
+    expect(await controls.resolveRestored(id, hint, { ...choice, signal: AbortSignal.abort() })).toBe(false)
+    expect(await controls.resolveRestored(id, hint, choice)).toBe(true)
+    expect(controls.active.value?.sync).toEqual(link)
+    expect(controls.active.value?.restoreHint).toBeUndefined()
+    expect(await controls.resolveRestored(id, hint, choice)).toBe(false)
+  })
+
+  it('核对时本地改动或关联到其他文件，不会被晚到的原文件核对覆盖', async () => {
+    const { controls, content, id, link, sent } = await linked()
+    await controls.removeDocument(id)
+    await controls.restoreDocument(id)
+    const choice = { local: sent, link, remote: createWorkDocument(initial), signal: new AbortController().signal }
+    content.value.code = '继续编辑'
+    expect(await controls.resolveRestored(id, link, choice)).toBe(false)
+    expect(controls.active.value?.restoreHint).toEqual(link)
+    expect(await controls.applySync(id, undefined, { kind: 'ack', link: { ...link, name: '另一份.mermaid-studio.json' }, sent })).toBe(true)
+    expect(controls.active.value?.restoreHint).toBeUndefined()
+    expect(await controls.resolveRestored(id, link)).toBe(false)
+    expect(controls.active.value?.code).toBe('继续编辑')
+  })
+
   it('保留两份时超过 50 份也能生成独立副本，空间确实不足时保留原状', async () => {
     const { controls, id, link, sent, data } = await linked()
     for (let i = 1; i < 50; i++) expect(await controls.duplicate(id)).toBe(true)

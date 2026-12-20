@@ -194,6 +194,7 @@ const documentContent = computed<DocumentContent>(() => ({
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const sync = useDavSync(documents, showToast)
 const lastErrorTarget = ref('')
+const RestoredDocument = defineAsyncComponent(() => import('./components/RestoredDocument.vue'))
 const RecoveryDialog = defineAsyncComponent(() => import('./components/RecoveryDialog.vue'))
 const viewingRecovery = ref(false)
 const storedRecovery = computed(() => matchingRecovery(documents.active.value?.recovery,
@@ -273,6 +274,7 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
 }
 
 function loadDocument(document: WorkDocument) {
+  if (document.id !== documentId.value) toast.value = null
   loadedRevision.value++
   documentId.value = document.id
   code.value = document.code
@@ -807,6 +809,8 @@ onBeforeUnmount(() => {
         </a>
       </div>
     </header>
+    <RestoredDocument v-if="documents.active.value?.restoreHint" :key="documentId" :sync="sync" :documents="documents"
+      :doc="documents.active.value" @settings="settingsEntry = 'dav'" />
     <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :documents="documents" :ai="aiSettings"
       :disabled="isExporting" @close="closeSettings" @saved="saveAssistant" />
 

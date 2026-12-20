@@ -15,6 +15,15 @@ export interface StorageState {
 
 type Intent = 'check' | 'poll' | 'save' | 'auto'
 export type Resolution = 'both' | 'local' | 'remote'
+export interface RestoreCheck {
+  id: string
+  hint: DavLink
+  local: string
+  remote: WorkDocument
+  digest: string
+  identical: boolean
+  etag: string
+}
 interface Conflict {
   local: string
   remote: WorkDocument
@@ -57,6 +66,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   function stateOf(doc?: WorkDocument): StorageState {
     const target = doc?.sync
     if (!target) {
+      if (doc && checking.has(doc.id)) return { kind: 'working', title: '正在核对原云端文件…' }
       if (doc && isBusy(doc.id)) return { kind: 'working', title: '正在保存至云端…' }
       if (doc && problem(doc.id)) return { kind: 'error', title: unverified.has(doc.id) ? '云端待核对' : '云端保存失败' }
       return { kind: 'local', title: '已保存到本地' }
@@ -192,6 +202,51 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (findDocument(id)) errors.set(id, reason)
       if (e instanceof DavRevisionConflict) throw e
       throw new Error(reason)
+    } finally { finish(id, controller) }
+  }
+
+  // Always review first. Confirmation checks the live file once more and
+  // commits the local link (or a second document) without writing to WebDAV.
+  async function inspectRestore(id: string, expected?: RestoreCheck): Promise<RestoreCheck> {
+    const session = connection.value
+    const hint = findDocument(id)?.restoreHint
+    if (!hint || id !== currentId.value || busy.value || temporary.value) throw new Error(localError)
+    if (!session || hint.account !== session.account) throw new Error('请连接原 WebDAV 账号和目录。')
+    if (!canRequest.value || !online.value) throw new Error('请联网并等待 WebDAV 恢复连接。')
+    const other = byName(hint.name)
+    if (other) throw new Error('原文件已关联本机的「' + other.title + '」，这份稿可独立保留。')
+    const controller = new AbortController()
+    const { signal } = controller
+    jobs.set(id, controller)
+    checking.add(id)
+    try {
+      if (!await docs.saveNow()) throw new Error(localError)
+      signal.throwIfAborted()
+      const current = findDocument(id)
+      if (!current || currentId.value !== id || !sameLink(current.restoreHint, hint)) throw new Error(changed)
+      const local = serializeWorkDocument(current)
+      const file = await readSyncFile(session, hint.name, signal)
+      const remote = file.document
+      const source = serializeWorkDocument(remote)
+      const digest = await fingerprint(source)
+      const etag = file.entry.etag
+      signal.throwIfAborted()
+      const doc = findDocument(id)
+      if (!doc || id !== currentId.value || session !== connection.value || !sameLink(doc.restoreHint, hint) ||
+        doc.sync || serializeWorkDocument(doc) !== local) throw new Error(changed)
+      const identical = local === source
+      if (expected) {
+        if (expected.id !== id || !sameLink(expected.hint, hint) || expected.digest !== digest ||
+          expected.local !== local || expected.etag !== etag) throw new Error('版本已变化，请返回重新核对。两份文档都已保留。')
+        const link = linked(session.account, hint.name, digest, hint.auto)
+        if (!await docs.resolveRestored(id, hint, { local, link, remote, signal })) throw new Error(localError)
+        tags.set(identical ? id : remote.id, etag)
+        notify(identical ? '已恢复 WebDAV 关联' : '已保留本地副本，当前打开的是云端版本', 'success')
+      }
+      return { id, hint, local, remote, digest, identical, etag }
+    } catch (error) {
+      if (!signal.aborted) directory.handleFailure(session, error)
+      throw error
     } finally { finish(id, controller) }
   }
 
@@ -458,7 +513,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
   return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, canRequest, error, conflict,
-    byName, titles, save, bind, openRemote, unlink, afterDialogClose,
+    byName, titles, save, bind, openRemote, inspectRestore, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }
 

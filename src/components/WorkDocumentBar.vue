@@ -226,6 +226,7 @@ function bound(id?: string) {
 async function saveToCloud(doc = active.value) {
   if (!doc || doc.sync || sync.isBusy(doc.id)) return
   if (!connection.value) return emit('settings', 'cloud')
+  if (doc.restoreHint) return confirmCloudName(doc)
   transferError.value = ''
   transferNotice.value = ''
   try {
@@ -252,6 +253,12 @@ function managerClosed() {
   if (manager.value?.open) return
   managerOpen.value = false
   sync.afterDialogClose()
+}
+
+async function recover(id: string) {
+  const ok = await restoreDocument(id)
+  if (ok && !active.value?.restoreHint) emit('imported', '文档已恢复到本地')
+  return ok
 }
 
 async function openDocument(result: ReturnType<typeof selectDocument>) {
@@ -302,7 +309,7 @@ async function submitAction() {
       case 'remove': return id && removeDocument(id)
       case 'purge': return id && emptyTrash(id)
       case 'rename': return id && rename(id, title.value)
-      case 'preview': return id && (showTrash.value ? restoreDocument(id) : selectDocument(id))
+      case 'preview': return id && (showTrash.value ? recover(id) : selectDocument(id))
     }
   }
   if (!await applyAction()) {
@@ -428,12 +435,12 @@ async function submitAction() {
                     <td>
                       <div class="row-actions">
                         <button v-if="showTrash" type="button" class="purple" :disabled="busy"
-                          @click="openDocument(restoreDocument(doc.id))"><RotateCcw :size="14" />恢复</button>
+                          @click="openDocument(recover(doc.id))"><RotateCcw :size="14" />恢复</button>
                         <button v-else type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
                         <button v-if="!showTrash && !doc.sync && connection && !temporary && normalStatus" type="button"
                           class="row-upload" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                           :title="sync.problem(doc.id) || '上传这一份文档，后续修改自动同步到 ' + connection.base"
-                          @click="saveToCloud(doc)"><CloudUpload :size="14" />{{ sync.isBusy(doc.id) ? '保存中…' : sync.problem(doc.id) ? '重试保存' : '保存至云端' }}</button>
+                          @click="saveToCloud(doc)"><CloudUpload :size="14" />{{ sync.isBusy(doc.id) ? '保存中…' : sync.problem(doc.id) ? '重试保存' : doc.restoreHint ? '另存至云端' : '保存至云端' }}</button>
                         <FileActions :name="doc.title">
                           <template v-if="!showTrash">
                             <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !canRequest || sync.isBusy(doc.id)"

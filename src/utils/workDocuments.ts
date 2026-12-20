@@ -19,7 +19,7 @@ export interface DocumentContent { code: string; settings: DocumentSettings }
 export const REVISION_LIMIT = 8
 export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
-  id: string; title: string; updatedAt: string; sync?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
+  id: string; title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
 }
 
 // Local source history never enters the document, library export, AI prompt or DAV payload.
@@ -111,6 +111,10 @@ export function parseLibrary(source: string): DocumentLibrary {
   const value = JSON.parse(source)
   const library = validateLibrary(value)
   function history(doc: WorkDocument, index: number, list: WorkDocument[]) {
+    // This is an inert, local-only pointer. A restored document never gains
+    // a live sync target until the user verifies it against WebDAV.
+    const hint = storedLink(list[index].restoreHint)
+    if (hint && !list[index].sync) doc.restoreHint = hint
     const recovery = readRecovery(list[index].recovery)
     if (recovery) doc.recovery = recovery
     const revisions = list[index].revisions

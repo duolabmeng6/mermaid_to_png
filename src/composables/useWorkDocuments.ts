@@ -20,8 +20,12 @@ type SyncEdit =
   | { kind: 'unlink' }
 
 function unlinked(doc: WorkDocument) {
-  const { sync: _, ...local } = toRaw(doc)
+  const { sync: _, restoreHint: _hint, ...local } = toRaw(doc)
   return local
+}
+
+function trashed(doc: WorkDocument) {
+  return doc.sync ? { ...unlinked(doc), restoreHint: toRaw(doc.sync) } : toRaw(doc)
 }
 
 export function useWorkDocuments(
@@ -320,7 +324,7 @@ export function useWorkDocuments(
     const items = documents.filter(item => item.id !== id)
     if (!items.length) items.push(createWorkDocument({ ...content.value, code: '' }))
     const next = items[Math.min(documents.indexOf(document), items.length - 1)]
-    return commit({ documents: items, trash: [...trash, unlinked(document)], activeId: id === activeId ? next.id : activeId })
+    return commit({ documents: items, trash: [...trash, trashed(document)], activeId: id === activeId ? next.id : activeId })
   }
   function clearDocuments() {
     capture()
@@ -328,12 +332,37 @@ export function useWorkDocuments(
     // Keep the same editable starting point as deleting the last document.
     // Commit once so a failed write cannot leave a partially emptied library.
     const blank = createWorkDocument({ ...content.value, code: '' })
-    return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents.map(unlinked)] })
+    return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents.map(trashed)] })
   }
   function restoreDocument(id: string) {
     const trash = library.value.trash ?? []
     const document = trash.find(item => item.id === id)
     return !!document && addDocument(document, trash.filter(item => item.id !== id))
+  }
+  // No remote write. A stale decision, conflicting target or quota failure
+  // leaves both versions and the recovery hint intact.
+  function resolveRestored(id: string, hint: DavLink, choice?: {
+    local: string; link: DavLink; remote: WorkDocument; signal: AbortSignal
+  }) {
+    capture()
+    const doc = active.value
+    if (!doc || doc.id !== id || doc.sync || !doc.restoreHint || !sameLink(doc.restoreHint, hint)) return false
+    const local: WorkDocument = unlinked(doc)
+    const all = library.value.documents
+    const documents = all.map(item => item.id === id ? local : item)
+    if (choice) {
+      const { link, remote, signal } = choice
+      if (signal.aborted || temporary.value || serializeWorkDocument(local) !== choice.local ||
+        link.account !== hint.account || link.name !== hint.name ||
+        all.some(d => d.sync?.account === link.account && d.sync.name === link.name)) return false
+      if (serializeWorkDocument(remote) !== choice.local) {
+        if (remote.title === local.title) local.title = availableTitle(all, local.title, ' 本地副本')
+        documents.push({ ...remote, sync: link })
+        return commit({ documents, activeId: remote.id })
+      }
+      local.sync = link
+    }
+    return commit({ documents })
   }
   function emptyTrash(id?: string) {
     const trash = library.value.trash ?? []
@@ -517,7 +546,7 @@ export function useWorkDocuments(
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
-    clearDocuments: edit(clearDocuments), restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
+    clearDocuments: edit(clearDocuments), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: edit(emptyTrash) }
 }
 
 export type WorkDocuments = ReturnType<typeof useWorkDocuments>
