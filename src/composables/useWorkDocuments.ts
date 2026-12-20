@@ -9,6 +9,9 @@ import { saveBlob } from '../utils/exportDiagram'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, importLibrary, libraryFileName,
   parseLibraryFile, serializeLibraryFile, type ImportMode, type LibraryFile } from '../utils/libraryFile'
 
+const TAB_DOCUMENT = LIBRARY_KEY + ':selected'
+type TabConflict = { source: string; other?: WorkDocument }
+
 type SyncEdit =
   | { kind: 'ack'; link: DavLink; sent: string }
   | { kind: 'pull'; link: DavLink; expected: string; incoming: WorkDocument; keepBoth: boolean }
@@ -42,7 +45,8 @@ export function useWorkDocuments(
   const saved = ref(false)
   let validSnapshot = false
 
-  const conflictMessage = '其他标签页已修改文档，请先导出当前文档备份，再刷新以同步。'
+  const tabConflict = shallowRef<TabConflict>()
+  const conflictMessage = '其他标签页已修改文档，本页内容已暂停写入。'
 
   function matchesEditor(doc: WorkDocument) {
     const { code, settings } = content.value
@@ -64,6 +68,7 @@ export function useWorkDocuments(
 
   function activate(document: WorkDocument) {
     library.value.activeId = document.id
+    try { sessionStorage.setItem(TAB_DOCUMENT, document.id) } catch { /* Optional per-tab preference. */ }
     load(structuredClone(toRaw(document)))
   }
 
@@ -73,9 +78,20 @@ export function useWorkDocuments(
   // while Chrome propagates a large localStorage write across processes.
   let tail = Promise.resolve()
   let lock: ReturnType<typeof createDocumentLock>
-  function write<T>(action: () => T, finalSave = false) {
-    if (!lock) return action()
-    const result = tail.then(() => lock!(() => disposed && !finalSave ? false : action())).catch(error => {
+  function write<T>(action: () => T, finalSave = false, resolving = false) {
+    function run() {
+      if (disposed && !finalSave) return false
+      if (!resolving && validSnapshot && !storageConflict) {
+        const current = localStorage.getItem(LIBRARY_KEY)
+        if (current !== expectedStored && !(current && acceptSnapshot(current, false))) {
+          markConflict()
+          return false
+        }
+      }
+      return action()
+    }
+    if (!lock) return run()
+    const result = tail.then(() => lock!(run)).catch(error => {
       if (error instanceof LibraryConflict) {
         markConflict()
         return false
@@ -90,7 +106,7 @@ export function useWorkDocuments(
   function edit<Args extends unknown[]>(action: (...args: Args) => boolean | undefined) {
     return (...args: Args) => {
       if (importing.value || disabled.value) return false
-      if (!lock) return action(...args)
+      if (!lock) return write(() => action(...args))
       pending.value++
       return Promise.resolve(write(() => action(...args))).finally(() => { pending.value-- })
     }
@@ -111,7 +127,7 @@ export function useWorkDocuments(
       status.value = '已保存'
     } catch (error) {
       saved.value = false
-      if (error instanceof LibraryConflict) storageConflict ||= conflictMessage
+      if (error instanceof LibraryConflict && !storageConflict) markConflict()
       status.value = storageConflict || (error instanceof DOMException && error.name === 'QuotaExceededError'
         ? '本地保存失败，浏览器存储空间不足。请先导出备份，再清理空间。'
         : '本地保存失败，当前内容仍在内存中，请导出文档备份。')
@@ -152,7 +168,7 @@ export function useWorkDocuments(
       active.value && matchesEditor(active.value)) {
       try {
         const current = localStorage.getItem(LIBRARY_KEY)
-        if (current === expectedStored || (current && acceptConfirmations(current))) return true
+        if (current === expectedStored || (current && acceptSnapshot(current, false))) return true
       } catch { /* Retain the normal save error and recovery paths below. */ }
     }
     return writeNow()
@@ -307,31 +323,40 @@ export function useWorkDocuments(
     return commit({ trash: id === undefined ? [] : trash.filter(item => item.id !== id) }, true)
   }
 
-  // Restored tabs can finish the same pending upload. Only accept an
-  // acknowledgement for an existing link, never a new destination or policy.
-  function acceptConfirmations(source: string) {
-    if (!saved.value || !validSnapshot || storageConflict || temporary.value || writing.value) return false
-    const before = library.value
-    if (!before.documents.some(doc => doc.sync?.dirty)) return false
+  // Selection is per tab. Only the open editor can contain a local draft.
+  // Import unrelated peer changes before applying our own operation under the lock.
+  function acceptSnapshot(source: string, allowReload: boolean) {
+    if (!validSnapshot || !expectedStored || storageConflict || temporary.value) return false
+    const local = active.value
+    if (!local) return false
+    const before = parseLibrary(expectedStored)
     const next = parseLibrary(source)
-    if (before.activeId !== next.activeId || before.documents.length !== next.documents.length ||
-      JSON.stringify(before.trash ?? []) !== JSON.stringify(next.trash)) return false
-    const confirmed: { local: WorkDocument; link: DavLink }[] = []
-    for (const [index, doc] of next.documents.entries()) {
-      const local = before.documents[index]
-      if (local.id !== doc.id || local.title !== doc.title || local.updatedAt !== doc.updatedAt ||
-        local.code !== doc.code || JSON.stringify(local.settings) !== JSON.stringify(doc.settings)) return false
-      const pending = local.sync
-      const link = doc.sync
-      if (sameLink(pending, link) && pending?.dirty === link?.dirty && pending?.syncedAt === link?.syncedAt) continue
-      if (!pending?.dirty || !link || link.dirty || pending.account !== link.account ||
-        pending.name !== link.name || pending.auto !== link.auto) return false
-      confirmed.push({ local, link })
+    const base = before.documents.find(d => d.id === local.id)
+    const index = next.documents.findIndex(d => d.id === local.id)
+    const incoming = next.documents[index]
+    if (!base || !incoming) return false
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+    const unchanged = same(base, incoming)
+    const receipt = base.sync?.dirty && incoming.sync && !incoming.sync.dirty
+    if (unchanged) {
+      next.documents[index] = toRaw(local)
+    } else {
+      const title = window.document?.querySelector<HTMLInputElement>('.document-title input:focus')
+      if (!saved.value || !matchesEditor(local) || (title && title.value !== local.title) ||
+        window.document?.querySelector('.inline-node-editor, dialog[open]')) return false
+      if (receipt) {
+        // A DAV acknowledgement may only advance the remote baseline.
+        if (!same(unlinked(base), unlinked(incoming)) || !same(before.trash, next.trash) ||
+          base.sync!.account !== incoming.sync!.account || base.sync!.name !== incoming.sync!.name ||
+          base.sync!.auto !== incoming.sync!.auto) return false
+      } else if (!allowReload || writing.value) return false
     }
+    next.activeId = local.id
     expectedStored = source
-    if (!window.navigator?.locks) lock = createDocumentLock(() => expectedStored)
-    for (const { local, link } of confirmed) local.sync = link
-    if (confirmed.length) confirmedInOtherTab.value = confirmed.map(({ local }) => local.id)
+    library.value = next
+    if (!unchanged && !matchesEditor(incoming)) activate(incoming)
+    if (receipt) confirmedInOtherTab.value = [local.id]
+    if (allowReload && !window.navigator?.locks) lock = createDocumentLock(() => expectedStored)
     return true
   }
   function handleStorage(event: StorageEvent) {
@@ -340,7 +365,8 @@ export function useWorkDocuments(
     if (event.key === LIBRARY_KEY && event.newValue) {
       try {
         const current = localStorage.getItem(LIBRARY_KEY)
-        if (current && current !== expectedStored && acceptConfirmations(current)) return
+        if (current === expectedStored) { parseLibrary(event.newValue); return }
+        if (current && acceptSnapshot(current, true)) return
       } catch { /* Keep the local draft on unreadable or invalid changes. */ }
     }
     markConflict()
@@ -350,6 +376,42 @@ export function useWorkDocuments(
     saved.value = false
     window.clearTimeout(timer)
     status.value = conflictMessage
+    try {
+      const source = localStorage.getItem(LIBRARY_KEY)
+      if (source && active.value) {
+        const other = parseLibrary(source).documents.find(doc => doc.id === active.value!.id)
+        tabConflict.value = { source, other }
+      }
+    } catch { tabConflict.value = undefined }
+  }
+  async function keepBothTabs(decision: TabConflict) {
+    if (pending.value || !active.value || tabConflict.value !== decision) return false
+    const local = active.value
+    const original = content.value.code
+    pending.value++
+    if (!window.navigator?.locks) lock = createDocumentLock(() => expectedStored)
+    try {
+      return await write(() => {
+        const source = localStorage.getItem(LIBRARY_KEY)
+        if (decision !== tabConflict.value || source !== decision.source || active.value?.id !== local.id ||
+            original !== content.value.code) {
+          markConflict()
+          return false
+        }
+        const latest = parseLibrary(source)
+        const copy = createWorkDocument(content.value, availableTitle(latest.documents, local.title, ' 本页副本'))
+        latest.documents.push(copy)
+        latest.activeId = copy.id
+        expectedStored = saveLibrary(localStorage, latest, { source, valid: true })
+        storageConflict = ''
+        tabConflict.value = undefined
+        library.value = latest
+        activate(copy)
+        saved.value = validSnapshot = true
+        status.value = '已保存'
+        return true
+      }, false, true)
+    } finally { pending.value-- }
   }
   function flush() {
     if (!ready || temporary.value || storageConflict || (!capture() && saved.value)) return
@@ -399,6 +461,10 @@ export function useWorkDocuments(
     if (!temporary.value) lock = createDocumentLock(() => expectedStored)
     if (loaded) {
       library.value = loaded
+      try {
+        const selected = sessionStorage.getItem(TAB_DOCUMENT)
+        if (selected && findDocument(selected)) loaded.activeId = selected
+      } catch { /* Fall back to the last saved document. */ }
       activate(active.value!)
       validSnapshot = !recovered
       saved.value = !recovered
@@ -427,7 +493,7 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     findDocument, saveNow, applySync: edit(applySync),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),

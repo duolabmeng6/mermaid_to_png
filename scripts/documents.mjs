@@ -294,8 +294,7 @@ try {
   await button(dialog, '创建并打开').click()
   await dialog.getByRole('alert').filter({ hasText: '本地保存失败' }).waitFor()
   assert.deepEqual(await library(second), stored)
-  // Hold the first tab inside its actual lock callback. A second tab must
-  // refuse the stale write even before any storage event can reach it.
+  // A queued writer must recheck the current document after acquiring the lock.
   const race = await browser.newContext({ viewport })
   const tabs = [await race.newPage(), await race.newPage()]
   await initial(tabs[0])
@@ -321,12 +320,13 @@ try {
   await tabs[0].waitForFunction(() => !!window.releaseWrite)
   try {
     await renameTab(1)
-    await tabs[1].locator('.save-status').filter({ hasText: '其他标签页' }).waitFor()
+    await tabs[1].locator('.document-bar[aria-busy="true"]').waitFor()
     assert.deepEqual(await library(tabs[0]), originalLibrary)
   } finally {
     await tabs[0].evaluate(() => window.releaseWrite())
   }
   await Promise.all(tabs.map(idle))
+  await tabs[1].locator('.save-status').filter({ hasText: '其他标签页' }).waitFor()
   const statuses = await Promise.all(tabs.map((tab) => tab.locator('.save-status').textContent()))
   assert.equal(statuses.filter((value) => value.includes('其他标签页')).length, 1)
   const winner = statuses.findIndex((value) => value.includes('已保存'))

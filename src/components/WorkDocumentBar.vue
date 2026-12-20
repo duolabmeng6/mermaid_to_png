@@ -46,7 +46,7 @@ const readyForCloud = computed(() => canRequest.value && !sync.directory.retryin
 const cloudPrompt = ref<{ id: string; title: string; suggestion?: string }>()
 const createInCloud = ref(false)
 watch([connection, readyForCloud], () => { createInCloud.value = false })
-const syncAction = ref<'bind' | 'compare' | 'unlink'>()
+const syncAction = ref<'bind' | 'compare' | 'unlink' | 'tabs'>()
 defineExpose({ navigate })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const picker = ref<InstanceType<typeof DocumentPicker>>()
@@ -330,10 +330,11 @@ async function submitAction() {
     <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy"
       @cloud="saveToCloud()" @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
     <span v-else role="status" class="save-status notice">{{ status }}
+      <button v-if="documents.tabConflict.value" type="button" @click="syncAction = 'tabs'">对比版本</button>
       <button v-if="temporary" type="button" @click="requestExport">导出全部文档</button>
       <button v-else type="button" @click="exportDocument()">导出当前文档</button>
     </span>
-    <DavSyncDialog v-if="syncAction" :sync="sync" :action="syncAction" :cloud="cloudPrompt"
+    <DavSyncDialog v-if="syncAction" :documents="documents" :sync="sync" @separated="emit('imported', '已保留两个版本，本页已打开独立的本地副本')" :action="syncAction" :cloud="cloudPrompt"
       @close="syncAction = undefined; cloudPrompt = undefined; sync.afterDialogClose()" @bound="bound(cloudPrompt?.id)" />
 
     <dialog ref="manager" class="manager" aria-labelledby="document-manager-title" @close="managerClosed">

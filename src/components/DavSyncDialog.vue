@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import type { WorkDocuments } from '../composables/useWorkDocuments'
 import { Cloud, CloudUpload, Download, FileText, Link2Off, Monitor, Split, X } from '@lucide/vue'
 import type { DavSync, Resolution } from '../composables/useDavSync'
 import { cloudTitle } from '../utils/webDav'
@@ -11,26 +12,29 @@ import { saveBlob } from '../utils/exportDiagram'
 
 const props = defineProps<{
   sync: DavSync
-  action: 'bind' | 'compare' | 'unlink'
+  documents: WorkDocuments
+  action: 'bind' | 'compare' | 'unlink' | 'tabs'
   cloud?: { id: string; title: string; suggestion?: string }
 }>()
-const emit = defineEmits<{ close: []; bound: [] }>()
+const emit = defineEmits<{ close: []; bound: []; separated: [] }>()
 const { active, link, connection, conflict, error, canRequest } = props.sync
 const dialog = ref<HTMLDialogElement>()
 const owner = props.cloud?.id ?? active.value!.id
-const busy = computed(() => props.sync.isBusy(owner))
+const tabs = props.action === 'tabs'
+const decision = props.documents.tabConflict
+const busy = computed(() => tabs ? props.documents.writing.value : props.sync.isBusy(owner))
 const name = ref(props.cloud?.suggestion ?? cloudTitle(props.cloud?.title ?? active.value?.title ?? ''))
 const warning = ref(props.cloud?.suggestion ? '云端已有同名文件，请确认新文件名。' : '')
 const confirm = ref<Resolution>()
-const title = { bind: props.cloud ? '保存至云端' : '关联当前文档', unlink: '解除 WebDAV 关联', compare: '选择要保留的版本' }
+const title = { tabs: '其他标签页也修改了文档', bind: props.cloud ? '保存至云端' : '关联当前文档', unlink: '解除 WebDAV 关联', compare: '选择要保留的版本' }
 const versions = computed(() => {
   const local = active.value
-  const remote = conflict.value?.remote
+  const remote = tabs ? decision.value?.other : conflict.value?.remote
   if (!local || !remote) return []
   return [local, remote].map((doc, index) => {
     const other = index ? local : remote
     return {
-      doc, other, text: index ? '远端版本' : '本机版本', icon: index ? Cloud : Monitor,
+      doc, other, text: tabs ? (index ? '其他标签页' : '本页草稿') : (index ? '远端版本' : '本机版本'), icon: index && !tabs ? Cloud : Monitor,
       preview: syncPreview(doc.code, other.code), changes: changedSettings(doc.settings, other.settings),
     }
   })
@@ -49,14 +53,23 @@ function revealChange() {
 }
 onMounted(() => { dialog.value?.showModal(); revealChange() })
 watch(versions, revealChange, { flush: 'post' })
-watch(connection, () => { if (props.action !== 'unlink') dialog.value?.close() })
+watch(decision, value => {
+  if (tabs && value) warning.value = '其他标签页又保存了修改，已更新比较内容，请重新核对。'
+})
+watch(connection, () => { if (!tabs && props.action !== 'unlink') dialog.value?.close() })
 watch(() => active.value?.id, () => dialog.value?.close())
 
 async function submit() {
   if (busy.value) return
   warning.value = ''
   try {
-    if (props.action === 'bind') {
+    if (tabs) {
+      if (!decision.value || !await props.documents.keepBothTabs(decision.value)) {
+        warning.value = '未能保留两份，请核对最新内容和本地容量，必要时先导出本页草稿。'
+        return
+      }
+      emit('separated')
+    } else if (props.action === 'bind') {
       if (!await props.sync.bind({ id: owner, title: name.value })) return
       emit('bound')
     } else if (props.action === 'unlink') {
@@ -73,7 +86,7 @@ async function submit() {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="sync-title" :class="{ compare: action === 'compare' }" class="sync-dialog"
+  <dialog ref="dialog" aria-labelledby="sync-title" :class="{ compare: action === 'compare' || tabs }" class="sync-dialog"
     @close="emit('close')" @cancel="busy && $event.preventDefault()">
     <form @submit.prevent="submit">
       <header>
@@ -100,7 +113,8 @@ async function submit() {
         <p v-if="link?.dirty" class="warning">还有本机改动没有上传。</p>
       </template>
       <template v-else>
-        <p v-if="versions[0]?.preview.line">同步已暂停。已标出源码第 {{ versions[0].preview.line }} 行的首处差异。</p>
+        <p v-if="tabs && !versions.length">原文档已被移除。你可以将本页草稿存成独立的本地副本。</p>
+        <p v-else-if="versions[0]?.preview.line">同步已暂停。已标出源码第 {{ versions[0].preview.line }} 行的首处差异。</p>
         <p v-else>两份源码相同，请核对文档名称和出图设置。</p>
         <div class="versions">
           <section v-for="version in versions" :key="version.text">
@@ -122,12 +136,17 @@ async function submit() {
               <small v-if="version.preview.clipped">仅展示节选，可下载完整文档。</small>
           </section>
         </div>
-        <p v-if="confirm" class="warning">将用{{ confirm === 'local' ? '本机' : '远端' }}版本覆盖{{ destination }}版本。未合并的{{ destination }}改动将丢失。</p>
+        <p v-if="tabs" class="hint">原文档与已有的 WebDAV 关联保持不变，本页草稿将存为独立的本地副本。</p>
+        <p v-else-if="confirm" class="warning">将用{{ confirm === 'local' ? '本机' : '远端' }}版本覆盖{{ destination }}版本。未合并的{{ destination }}改动将丢失。</p>
         <p v-else class="hint">保留两份会让原文档继续关联远端版本，并打开一份独立的本地副本。</p>
       </template>
       <p v-if="warning" role="alert" class="warning">{{ warning }}</p>
       <footer>
-        <template v-if="action === 'compare'">
+        <template v-if="tabs">
+          <button type="button" :disabled="busy" @click="dialog?.close()">稍后处理</button>
+          <button type="submit" class="primary" :disabled="busy">{{ versions.length ? '保留两个版本' : '另存本页草稿' }}</button>
+        </template>
+        <template v-else-if="action === 'compare'">
           <button v-if="confirm" type="button" :disabled="busy" @click="confirm = undefined">返回比较</button>
           <template v-else>
             <button type="button" :disabled="busy || !canRequest" @click="confirm = 'local'">只用本机版本</button>

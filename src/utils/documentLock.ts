@@ -28,7 +28,7 @@ function transaction<T>(mode: IDBTransactionMode, run: (generation: number, stor
 
 export function createDocumentLock(snapshot: () => string | null) {
   if (window.navigator?.locks) {
-    return <T>(action: () => T) => window.navigator.locks.request(LIBRARY_KEY, { ifAvailable: true }, lock => {
+    return <T>(action: () => T) => window.navigator.locks.request(LIBRARY_KEY, { mode: 'exclusive' }, lock => {
       if (!lock) throw new LibraryConflict()
       return action()
     })
@@ -41,8 +41,11 @@ export function createDocumentLock(snapshot: () => string | null) {
     const initial = await baseline
     if (initial === null) throw new Error('无法读取文档版本')
     return transaction('readwrite', (generation, store) => {
-      if ((expected ?? initial) !== generation) throw new LibraryConflict()
       const before = snapshot()
+      // A peer may have finished while we waited. Only rebase one generation
+      // when its value is already visible to the synchronous compare-and-save.
+      const delta = generation - (expected ?? initial)
+      if (delta !== 0 && (delta !== 1 || localStorage.getItem(LIBRARY_KEY) === before)) throw new LibraryConflict()
       const result = action()
       if (snapshot() !== before) {
         expected = generation + 1

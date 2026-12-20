@@ -117,6 +117,53 @@ async function setup(existing?: string, backup?: string, locks?: unknown, blockS
   return { content, root, loaded, saved: controls.saved, data, events, controls }
 }
 
+describe('按文档接收标签页变更', () => {
+  async function pair() {
+    const a = createWorkDocument(initial, 'A')
+    const b = createWorkDocument(initial, 'B')
+    const input = { version: 1, documents: [a, b], activeId: a.id }
+    const test = await setup(JSON.stringify(input))
+    function publish(notify: boolean) {
+      const source = JSON.stringify(input)
+      test.data.set(LIBRARY_KEY, source)
+      if (notify) test.events.storage({ key: LIBRARY_KEY, newValue: source })
+    }
+    return { ...test, input, a, b, publish }
+  }
+  it.each([false, true])('另页切换和写入另一份稿不打断本页输入，已收到通知 %s', async notify => {
+    const { controls, content, input, b, a, publish, data } = await pair()
+    content.value.code = '我的修改'
+    await nextTick()
+    input.activeId = b.id
+    b.code = '远端修改'
+    publish(notify)
+    expect(await controls.saveNow()).toBe(true)
+    expect(controls.active.value?.id).toBe(a.id)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents.map(d => d.code)).toEqual(['我的修改', '远端修改'])
+  })
+  it('空闲时跟进活动文档，冲突对比后再次发生写入需要重新核对', async () => {
+    const { controls, content, publish, a, data } = await pair()
+    a.code = '来自另一页'
+    publish(true)
+    expect(content.value.code).toBe(a.code)
+    content.value.code = '这是草稿'
+    await nextTick()
+    a.code = '又一次更新'
+    publish(true)
+    const decision = controls.tabConflict.value!
+    a.code = '最终更新'
+    publish(false)
+    expect(await controls.keepBothTabs(decision)).toBe(false)
+    expect(controls.tabConflict.value?.other?.code).toBe(a.code)
+    expect(await controls.keepBothTabs(controls.tabConflict.value!)).toBe(true)
+    const stored = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(stored.documents[0].code).toBe('最终更新')
+    expect(stored.documents[2]).toMatchObject({ title: 'A 本页副本', code: '这是草稿' })
+    expect(stored.activeId).toBe(stored.documents[2].id)
+    expect(controls.tabConflict.value).toBeUndefined()
+  })
+})
+
 describe('WebDAV 与本地写入的交错', () => {
   async function linked() {
     const test = await setup()
