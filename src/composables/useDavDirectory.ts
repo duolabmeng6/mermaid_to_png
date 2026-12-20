@@ -1,7 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import { createDavRetry } from './davRetry'
 import {
-  DAV_PROFILE_KEY, readProfile, removePassword, sameAddress, savedConnection, storePassword,
+  DAV_DEFAULTS_KEY, DAV_PROFILE_KEY, readDavDefaults, readProfile, removePassword, sameAddress,
+  saveDavDefault, savedConnection, storePassword,
   writeProfile, type DavProfile, type Remember,
 } from '../utils/davCredentials'
 import { DavAuthenticationError, DavUnavailableError, davConnection, davSession, listDav, type DavConnection, type DavEntry, type DavSession } from '../utils/webDav'
@@ -23,6 +24,7 @@ export function useDavDirectory(onRecovered: () => void) {
   const expired = shallowRef(false)
   const entries = shallowRef<DavEntry[]>([])
   const profile = shallowRef(readProfile())
+  const defaults = shallowRef(readDavDefaults())
   const saving = shallowRef(false)
   const warning = shallowRef('')
   let restoreTask: AbortController | undefined
@@ -35,6 +37,13 @@ export function useDavDirectory(onRecovered: () => void) {
     retry.schedule(error.retryAfter)
   }
 
+  function setCreateInCloud(enabled: boolean) {
+    try {
+      defaults.value = saveDavDefault('createInCloud', enabled)
+      warning.value = ''
+    } catch { warning.value = '未能保存新建文档的同步偏好，请检查浏览器存储权限。' }
+  }
+
   function updateProfile(next?: DavProfile) {
     const previous = profile.value?.credential
     writeProfile(next)
@@ -43,6 +52,10 @@ export function useDavDirectory(onRecovered: () => void) {
       void removePassword(previous).catch(() => {
         warning.value = '登录信息已移除，但无法删除本地密文。请检查浏览器存储权限。'
       })
+    }
+    if (defaults.value.rememberLogin !== !!next) {
+      try { defaults.value = saveDavDefault('rememberLogin', !!next) }
+      catch { warning.value = '浏览器无法保存下次登录时的勾选偏好。' }
     }
   }
 
@@ -62,10 +75,17 @@ export function useDavDirectory(onRecovered: () => void) {
     saving.value = true
     let credential: string | undefined
     try {
-      if (choice === 'password') credential = await storePassword(login)
+      if (choice === 'password') {
+        try { credential = await storePassword(login) }
+        catch {
+          signal?.throwIfAborted()
+          warning.value = '已保存地址和用户名，但浏览器无法加密保存密码。下次连接请重新输入。'
+        }
+      }
       signal?.throwIfAborted()
       if (profile.value !== before) throw new Error()
-      if (before || choice !== 'none') updateProfile(choice === 'none' ? undefined : { base, username, credential })
+      if (choice !== 'none') updateProfile({ base, username, credential })
+      else if (before || defaults.value.rememberLogin) updateProfile()
     } catch {
       if (credential) void removePassword(credential).catch(() => {})
       signal?.throwIfAborted()
@@ -225,6 +245,7 @@ export function useDavDirectory(onRecovered: () => void) {
     else void restore()
   }
   function preferencesChanged(event: StorageEvent) {
+    if (event.key === DAV_DEFAULTS_KEY || event.key === null) defaults.value = readDavDefaults()
     if (event.key !== DAV_PROFILE_KEY && event.key !== null) return
     cancelRestore()
     const previous = profile.value
@@ -257,7 +278,8 @@ export function useDavDirectory(onRecovered: () => void) {
 
   return { connection, entries, connect, disconnect, expired, handleFailure, refresh, invalidate,
     online, canRequest, retrying, retryText, retryReason, retryNow, verified,
-    profile, saving, restoring, remember, forget, warning, isFresh: () => retrying.value || restoring.value || performance.now() - readAt < 10_000 }
+    profile, defaults, setCreateInCloud, saving, restoring, remember, forget, warning,
+    isFresh: () => retrying.value || restoring.value || performance.now() - readAt < 10_000 }
 }
 
 export function useDavListing(directory: ReturnType<typeof useDavDirectory>) {

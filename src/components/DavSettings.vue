@@ -14,12 +14,12 @@ import type { SettingsDestination } from './SystemSettings.vue'
 const props = defineProps<{ sync: DavSync; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
 const emit = defineEmits<{ navigate: [action: SettingsDestination]; connected: [] }>()
 const { directory, connection, connected, active: doc, online, busy, link, conflict, stateOf, setAutomatic } = props.sync
-const { profile, saving, restoring, warning, retrying, retryText, retryReason, canRequest } = directory
+const { profile, defaults, saving, restoring, warning, retrying, retryText, retryReason, canRequest } = directory
 const initial = connection.value ?? profile.value
 const login = reactive<DavConnection>({ base: initial?.base ?? '', username: initial?.username ?? '', password: '' })
 const remembered = computed(() => !!profile.value?.credential && sameAddress(profile.value, connection.value ?? login))
-const remember = ref(!!profile.value && sameAddress(profile.value, login))
-const rememberPassword = ref(remembered.value)
+const remember = ref(profile.value ? sameAddress(profile.value, login) : defaults.value.rememberLogin)
+const rememberPassword = ref(profile.value ? remembered.value : remember.value)
 const connecting = ref(false)
 const pending = computed(() => connecting.value || restoring.value || saving.value || retrying.value)
 const visible = ref(false)
@@ -106,9 +106,9 @@ function disconnect() {
           <Monitor :size="17" />
           <div>
             <strong v-if="directory.expired.value">登录已失效，请重新连接</strong>
-            <strong v-else>{{ hasLinks ? '重新连接原来的账号和目录' : '默认只保存在本地' }}</strong>
+            <strong v-else>{{ hasLinks ? '重新连接原来的账号和目录' : '连接后自动同步' }}</strong>
             <p>{{ hasLinks ? '连接后会检查已关联的文档。开启了自动上传的文档会继续同步本机修改。' :
-              '连接后可以浏览远端文件。只有主动关联或从远端打开编辑的文档会同步。' }}</p>
+              '从云端打开或关联的文档会自动同步。其他本地文档不会上传。' }}</p>
           </div>
         </div>
         <label>WebDAV 文件夹地址
@@ -137,7 +137,7 @@ function disconnect() {
           <span v-if="retrying">正在使用本机保存的登录信息。暂停重连后可修改设置。</span>
           <span v-else-if="restoring">正在使用此浏览器保存的登录信息连接…</span>
           <span v-else-if="remembered && profile?.paused">已暂停自动连接。点击「连接 WebDAV」即可恢复。</span>
-          <span v-else-if="rememberPassword">连接成功后在此浏览器加密保存。本站脚本可以使用密码，请只在个人设备开启。</span>
+          <span v-else-if="rememberPassword">在本机加密保存，刷新后自动连接。本站脚本可使用密码，共用电脑请取消勾选。</span>
           <span v-else>密码只在当前页面使用，刷新后需重新连接。</span>
         </div>
         <details>
@@ -160,12 +160,17 @@ function disconnect() {
           <ShieldCheck :size="17" />
           <div>
             <strong>{{ remembered ? (connection.password ? '已记住密码' : '已开启自动连接') : '仅本次连接' }}</strong>
-            <small>{{ remembered ? '刷新、重开或服务恢复后自动连接。手动断开后暂停。' :
+            <small>{{ remembered ? '配置已保存在此浏览器，刷新或重开后自动连接。' :
               connection.password ? '记住后自动连接，本站脚本可使用密码。仅在个人设备开启。' : '此目录无需密码，可以在下次打开时自动连接。' }}</small>
           </div>
           <button v-if="remembered" type="button" :disabled="saving" @click="forgetPassword">{{ connection.password ? '忘记密码' : '关闭自动连接' }}</button>
           <button v-else type="button" :disabled="saving || retrying" @click="directory.remember(connection, 'password')">{{ connection.password ? '记住密码' : '开启自动连接' }}</button>
         </div>
+        <AutoUploadSwitch label="新建文档默认同步" class="creation" :enabled="defaults.createInCloud"
+          :disabled="saving" @change="directory.setCreateInCloud">
+          {{ defaults.createInCloud ? '连接正常时，新建文档默认同时保存至云端。可在创建时取消。' :
+            '新建文档默认只存本地。可在创建时勾选「同时保存至云端」。' }}
+        </AutoUploadSwitch>
         <h4>当前文档</h4>
         <div class="document">
           <div class="identity">
@@ -177,13 +182,14 @@ function disconnect() {
             <p v-if="!connected" class="warning">当前账号或目录与这份文档不匹配。请断开连接，再连接原来的 WebDAV 目录。</p>
             <p v-else-if="conflict" class="warning">两端都有修改。同步已暂停，请比较版本。</p>
             <AutoUploadSwitch :enabled="link.auto" :disabled="blocked || !!conflict || !connected" @change="setAutomatic">
-              {{ retrying || !online ? '开启后，重连时会同步本机的最新修改。' : '只对本机的这份文档生效，停止编辑 3 秒后上传。' }}
+              {{ link.auto ? (retrying || !online ? '恢复连接后会同步本机的最新修改。' : '停止编辑 3 秒后上传，也可按 ' + shortcut + ' 立即同步。') :
+                '本机的这份文档已切换为手动同步。按 ' + shortcut + ' 上传修改。' }}
             </AutoUploadSwitch>
           </template>
-          <p v-else>{{ canLink ? '在顶部点「保存至云端」开启自动上传。也可以在这里自定义文件名，按快捷键同步。' :
+          <p v-else>{{ canLink ? '点「保存至云端」或在这里关联当前文档，后续修改会自动同步。' :
             '请先确认本地文档已保存，再关联到 WebDAV。' }}</p>
         </div>
-        <p v-if="!retrying" class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
+        <p v-if="!link && !retrying" class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
       </template>
       <p v-if="warning && !retrying" class="warning" role="alert"><CircleAlert :size="15" />{{ warning }}</p>
       <p v-else-if="!online && !retrying" class="warning">网络已断开。本地文档仍可编辑。</p>
@@ -236,13 +242,17 @@ button:disabled { opacity: .55; cursor: default; }
 .explain, .server { padding: 15px 16px; background: var(--surface-soft); border-radius: 12px; gap: 11px; margin-bottom: 23px; }
 .explain { align-items: flex-start; }
 .explain svg { color: var(--primary-strong); flex: none; margin-top: 2px; }
-.recovery { align-items: center; padding: 11px 16px; background: #fff6e9; color: #92400e; margin-bottom: 16px; }
+.recovery { align-items: center; padding: 9px 16px; background: #fff6e9; color: #92400e; margin-bottom: 12px; }
 .recovery svg, .recovery p { color: inherit; }
 .recovery strong { font-variant-numeric: tabular-nums; }
 .recovery p { margin: 3px 0 0; }
 .recovery button { margin-left: auto; }
-.recovery ~ .server { margin-bottom: 17px; }
+.fields:has(.recovery ~ .server) { padding-block: 9px; }
+.recovery ~ .server { margin-bottom: 17px; padding-block: 9px; }
 .recovery ~ .memory { margin-bottom: 12px; }
+.recovery ~ .creation { padding-bottom: 10px; margin-bottom: 12px; }
+.recovery ~ .document { padding-block: 10px; }
+.recovery ~ .document .automatic { margin-top: 9px; padding-top: 9px; }
 .interrupted .server-icon { color: var(--text-muted); background: var(--border); }
 label, .pass { display: grid; gap: 8px; font-weight: 600; }
 input { min-width: 0; width: 100%; height: 39px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; color: var(--text-primary); font: 13px var(--font-sans); }
@@ -275,6 +285,7 @@ h4 { font-size: 13px; margin: 0 0 11px; }
 .identity strong { font-size: 14px; }
 .automatic { padding: 16px 0 0; margin: 15px 0 0; border: none; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .automatic:hover:enabled { background: transparent; }
+.creation { padding: 0 0 16px; margin: 0 0 18px; border-top: 0; border-bottom: 1px solid var(--border); }
 small { display: block; }
 .shortcut { margin-top: 17px; }
 kbd { font: 550 11px var(--font-sans); padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; }

@@ -1,9 +1,27 @@
 import { davConnection, type DavConnection } from './webDav'
 
 export const DAV_PROFILE_KEY = 'mermaid-image-studio:webdav:v1'
+export const DAV_DEFAULTS_KEY = 'mermaid-image-studio:webdav-defaults:v1'
 type Address = Pick<DavConnection, 'base' | 'username'>
 export interface DavProfile extends Address { credential?: string; paused?: boolean }
 export type Remember = 'none' | 'address' | 'password'
+export interface DavDefaults { rememberLogin: boolean; createInCloud: boolean }
+
+// Keep device preferences independent of accounts. Changing how new documents
+// are created must not restart a connection in another tab.
+export function readDavDefaults(): DavDefaults {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DAV_DEFAULTS_KEY) ?? 'null')
+    return { rememberLogin: saved?.rememberLogin !== false, createInCloud: saved?.createInCloud !== false }
+  } catch { return { rememberLogin: false, createInCloud: false } }
+}
+
+export function saveDavDefault(key: keyof DavDefaults, enabled: boolean) {
+  const next = readDavDefaults()
+  next[key] = enabled
+  localStorage.setItem(DAV_DEFAULTS_KEY, JSON.stringify(next))
+  return next
+}
 
 export function readProfile(): DavProfile | undefined {
   try {

@@ -23,7 +23,7 @@ const localError = '请先解决本地保存问题，再同步到 WebDAV。'
 const changed = '文档又有变化，请重新检查两个版本。'
 const message = (error: unknown) => error instanceof Error ? error.message : '同步失败，请稍后重试。'
 
-function linked(account: string, name: string, digest: string, auto = false): DavLink {
+function linked(account: string, name: string, digest: string, auto = true): DavLink {
   return { account, name, digest, auto, dirty: false, syncedAt: new Date().toISOString() }
 }
 
@@ -134,7 +134,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     if (next && !conflicts.has(id)) void run(id, next)
   }
 
-  async function bind({ id, title, auto }: { id: string; title?: string; auto: boolean }) {
+  async function bind({ id, title }: { id: string; title?: string }) {
     const session = connection.value
     if (!session || !online.value) throw new Error('请先连接 WebDAV。')
     if (!canRequest.value) throw new Error('请等待 WebDAV 恢复连接。')
@@ -169,7 +169,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         unverified.delete(id)
         throw new DavRevisionConflict('云端内容有变化，请改用其他文件名保存。')
       }
-      const next = linked(session.account, name, digest, auto)
+      const next = linked(session.account, name, digest)
       if (!await applySync(id, undefined, { kind: 'ack', link: next, sent: verified }, signal)) throw new Error(localError)
       signal.throwIfAborted()
       unverified.delete(id)
@@ -177,7 +177,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (recovering) directory.verified(session)
       const latest = findDocument(id)
       if (latest) {
-        const label = latest.sync?.dirty ? '已保存上一版，最新修改待同步' : auto ? '已保存至云端，后续自动同步' : '已关联 WebDAV，另一台电脑可以打开编辑'
+        const label = latest.sync?.dirty ? '已保存上一版，最新修改待同步' : '已保存至云端，后续自动同步'
         notify((id === currentId.value ? '' : '「' + latest.title + '」') + label, 'success')
       }
       return true
@@ -185,7 +185,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (signal.aborted) return false
       if (directory.handleFailure(session, e)) throw e
       const reason = (unverified.has(id) ? '文件已上传，但未完成核对。' : '') + message(e)
-      if (auto && findDocument(id)) errors.set(id, reason)
+      if (findDocument(id)) errors.set(id, reason)
       if (e instanceof DavRevisionConflict) throw e
       throw new Error(reason)
     } finally { finish(id, controller) }
@@ -208,7 +208,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     if (session !== connection.value || !await docs.importRemote({ ...file.document, sync }, signal)) throw new Error(localError)
     tags.set(file.document.id, file.entry.etag)
     checkAfterDialog = false
-    notify('已打开并关联，保存时会同步到 WebDAV', 'success')
+    notify('已打开并关联，后续修改自动同步', 'success')
   }
 
   async function run(id: string, intent: Intent, resolution?: Resolution) {

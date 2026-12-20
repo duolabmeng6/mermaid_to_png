@@ -228,7 +228,7 @@ async function saveToCloud(doc = active.value) {
   transferError.value = ''
   transferNotice.value = ''
   try {
-    if (await sync.bind({ id: doc.id, auto: true })) bound(doc.id)
+    if (await sync.bind({ id: doc.id })) bound(doc.id)
   } catch (e) {
     const current = documents.findDocument(doc.id)
     if (!current || !connection.value) return
@@ -275,7 +275,8 @@ async function ask(next: keyof typeof actions, document?: WorkDocument) {
   action.value = next
   target.value = document
   templateId.value = 'blank'
-  createInCloud.value = false
+  createInCloud.value = next === 'create' && !!connection.value && readyForCloud.value &&
+    !temporary.value && normalStatus.value && sync.directory.defaults.value.createInCloud
   title.value = document?.title ?? availableTitle(library.value.documents, '未命名文档')
   invalid.value = false
   await nextTick()

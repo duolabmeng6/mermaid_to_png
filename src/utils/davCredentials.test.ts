@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DAV_PROFILE_KEY, readProfile, sameAddress, writeProfile } from './davCredentials'
+import {
+  DAV_DEFAULTS_KEY, DAV_PROFILE_KEY, readDavDefaults, readProfile, sameAddress, saveDavDefault, writeProfile,
+} from './davCredentials'
 
 describe('WebDAV 登录偏好', () => {
   const address = { base: 'https://example.com/dav/', username: '工作台' }
@@ -13,6 +15,36 @@ describe('WebDAV 登录偏好', () => {
     })
   })
   afterEach(() => { vi.unstubAllGlobals() })
+
+  it('新设备默认记住登录和同步新文档，两项偏好可独立保存', () => {
+    expect(readDavDefaults()).toEqual({ rememberLogin: true, createInCloud: true })
+    saveDavDefault('createInCloud', false)
+    saveDavDefault('rememberLogin', false)
+    expect(readDavDefaults()).toEqual({ rememberLogin: false, createInCloud: false })
+    saveDavDefault('rememberLogin', true)
+    expect(readDavDefaults()).toEqual({ rememberLogin: true, createInCloud: false })
+    expect(readProfile()).toBeUndefined()
+  })
+
+  it('更改同步偏好不更换账号、不恢复暂停的连接，也不复制登录信息', () => {
+    const profile = { ...address, credential: crypto.randomUUID(), paused: true }
+    writeProfile(profile)
+    storage.set(DAV_DEFAULTS_KEY, JSON.stringify({ ...profile, password: 'discard' }))
+    saveDavDefault('createInCloud', false)
+    expect(readProfile()).toEqual(profile)
+    expect(JSON.parse(storage.get(DAV_DEFAULTS_KEY)!)).toEqual({ rememberLogin: true, createInCloud: false })
+  })
+
+  it('无法读取偏好时不勾选自动上传和保存密码，写入失败后保持原选择', () => {
+    storage.set(DAV_DEFAULTS_KEY, '{')
+    expect(readDavDefaults()).toEqual({ rememberLogin: false, createInCloud: false })
+    saveDavDefault('rememberLogin', true)
+    localStorage.setItem = () => { throw new DOMException('Quota', 'QuotaExceededError') }
+    expect(() => saveDavDefault('createInCloud', true)).toThrow()
+    expect(readDavDefaults()).toEqual({ rememberLogin: true, createInCloud: false })
+    localStorage.getItem = () => { throw new DOMException('Denied', 'SecurityError') }
+    expect(readDavDefaults()).toEqual({ rememberLogin: false, createInCloud: false })
+  })
 
   it('旧版地址可直接使用，不自动启用密码或读取意外字段', () => {
     storage.set(DAV_PROFILE_KEY, JSON.stringify({ ...address, base: 'https://example.com/dav', password: 'discard' }))

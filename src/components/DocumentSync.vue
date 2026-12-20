@@ -116,7 +116,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       </template>
       <template v-else>
         <p v-if="error" role="alert" class="warning">{{ error }}</p>
-        <p v-if="connected">「保存至云端」会自动同步后续修改。要自定义文件名并手动同步，可选择「关联当前文档」。</p>
+        <p v-if="connected">「保存至云端」会自动同步后续修改。需要自定义云端文件名时，点「关联当前文档」。</p>
         <p v-else>连接自己的 WebDAV 目录后，可以在其他电脑上接着编辑。</p>
         <button v-if="connected" class="primary" type="button" :disabled="busy || disabled || !canRequest" @click="show('bind')">
           <CloudUpload :size="16" />关联当前文档

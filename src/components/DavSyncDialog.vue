@@ -57,7 +57,7 @@ async function submit() {
   warning.value = ''
   try {
     if (props.action === 'bind') {
-      if (!await props.sync.bind({ id: owner, title: name.value, auto: !!props.cloud })) return
+      if (!await props.sync.bind({ id: owner, title: name.value })) return
       emit('bound')
     } else if (props.action === 'unlink') {
       await props.sync.unlink()
@@ -84,7 +84,7 @@ async function submit() {
       </header>
       <template v-if="action === 'bind'">
         <p v-if="cloud">「{{ cloud.title }}」会保留在本地，后续修改自动同步至此 WebDAV 目录。</p>
-        <p v-else>将这份文档上传为新文件，本地仍会自动保存。</p>
+        <p v-else>上传为新文件并保留本地文档，后续修改自动同步。</p>
         <label class="field">远端文件名
           <span class="name">
             <FileText :size="16" /><input v-model="name" aria-label="远端文件名" :disabled="busy" required maxlength="80" autofocus />
@@ -93,7 +93,7 @@ async function submit() {
         </label>
         <div class="folder" :title="connection?.base">{{ connection?.base }}</div>
         <p v-if="cloud" class="hint">这里只设置云端文件名，不会改动本地标题或覆盖已有文件。</p>
-        <p v-else class="hint">按 Ctrl / ⌘ + S 同步名称、源码和出图设置。也可在系统设置中开启自动上传。</p>
+        <p v-else class="hint">停止编辑 3 秒后自动上传名称、源码和出图设置。可在顶部保存状态中关闭。</p>
       </template>
       <template v-else-if="action === 'unlink'">
         <p>解除「{{ active?.title }}」的关联后，修改只保存在本地。两边的文件都会保留。</p>

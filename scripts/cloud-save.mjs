@@ -43,11 +43,9 @@ async function checkPicker(title, text) {
 async function create(name, upload = false) {
   await click('新建文档')
   await prompt.getByLabel('文档名称').fill(name)
-  assert.equal(await choice.isChecked(), false)
-  if (upload) {
-    await choice.check()
-    await shot('cloud-create', prompt)
-  }
+  assert.ok(await choice.isChecked())
+  if (upload) await shot('cloud-create', prompt)
+  else await choice.uncheck()
   await click(upload ? '创建并同步' : '创建并打开', prompt)
   await prompt.waitFor({ state: 'hidden' })
 }
@@ -57,6 +55,8 @@ async function connect(tab) {
   await panel.getByLabel('WebDAV 文件夹地址').fill(base)
   await panel.getByLabel('用户名', { exact: true }).fill(username)
   await panel.getByLabel('应用密码', { exact: true }).fill(password)
+  // Exercise two tabs with independent, session-only logins.
+  await panel.getByLabel('记住地址和用户名').uncheck()
   await click('连接 WebDAV', panel)
   return panel
 }
@@ -96,7 +96,7 @@ try {
   assert.equal((await selected()).sync, undefined)
   await checkLayout()
   await shot('cloud-local')
-  console.log('Cloud save · setup asks before transfer, creation and Ctrl+S stay local by default OK')
+  console.log('Cloud save · setup asks before transfer, explicit local creation and Ctrl+S stay local OK')
 
   // Rename and click directly. Neither the blur commit nor edits during PUT may get lost.
   const name = '订单-退款'
@@ -183,7 +183,7 @@ try {
   assert.equal(await filename.inputValue(), '发货清单 3')
   await click('取消', dialog)
   assert.equal(puts(), before + 1)
-  console.log('Cloud save · opt-in during creation and safe alternate filename without replacing an existing file OK')
+  console.log('Cloud save · creation defaults to sync, safe alternate filename without replacing an existing file OK')
 
   await create('仓库盘点')
   const count = puts()

@@ -270,7 +270,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="hint">
         <span>{{ filtered.length }} 份远端文件</span>
-        <span>{{ retrying ? '列表显示上次读取的文件，' + retryText : !online ? '已离线，列表显示上次读取的文件。' : canLink ? '打开编辑会关联到本机，按 Ctrl / ⌘ + S 同步。上传备份只传一次。' :
+        <span>{{ retrying ? '列表显示上次读取的文件，' + retryText : !online ? '已离线，列表显示上次读取的文件。' : canLink ? '首次打开编辑后自动同步。上传备份只传一次。' :
           '本地存储不可用，暂时只能手动传输文件。' }}</span>
       </div>
     </template>
