@@ -141,7 +141,15 @@ async function request(connection: DavConnection, signal: AbortSignal,
     }
     const allowed = method === 'PROPFIND' ? [207] : method === 'GET' ? [200] : [200, 201, 204]
     if (!allowed.includes(response.status)) {
-      await response.body?.cancel().catch(() => {})
+      if (response.status === 412 && (method === 'DELETE' || method === 'PUT')) {
+        const reason = await boundedText(response, 256).catch(() => '')
+        combined.throwIfAborted()
+        if (reason.trim() === 'Conditional mutation not supported') {
+          throw new Error(method === 'DELETE'
+            ? '服务器不支持带版本校验的删除。远端文件已保留，请在网盘中删除。'
+            : '服务器不支持带版本校验的写入。请将本地文档另存为新文件。')
+        }
+      } else await response.body?.cancel().catch(() => {})
       const text = 'HTTP ' + response.status + ' · ' + message(response.status)
       if (response.status === 412) throw new DavRevisionConflict(text)
       throw new Error(text)
@@ -227,6 +235,12 @@ export async function createDav(connection: DavConnection, name: string, source:
     throw new Error('远端存在同名文件。请换个文件名，或取消后从列表查看已有文件。')
   }
   await request(connection, signal, 'PUT', name, source)
+}
+
+export async function writeSyncFile(connection: DavConnection, file: DavDocument, source: string, signal: AbortSignal) {
+  const { name, etag } = file.entry
+  if (!strongTag(etag)) throw new Error('服务器未提供强 ETag，请另存新文件。')
+  await request(connection, signal, 'PUT', name, source, etag)
 }
 
 export async function changeDav(connection: DavConnection, file: DavFile, source: string | null, signal: AbortSignal) {

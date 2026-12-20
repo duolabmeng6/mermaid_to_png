@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
-import { changeDav, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument, type DavSession } from '../utils/webDav'
+import { writeSyncFile, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument, type DavSession } from '../utils/webDav'
 import { MAX_DOCUMENTS, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import type { useWorkDocuments } from './useWorkDocuments'
 
@@ -225,7 +225,7 @@ export function useDavSync(docs: ReturnType<typeof useWorkDocuments>, notify: (t
           // Another computer can win between our last read and conditional
           // PUT. Read its version for review, never retry a rejected PUT here.
           let rejected: DavRevisionConflict | undefined
-          try { await changeDav(session, file, local, signal) }
+          try { await writeSyncFile(session, file, local, signal) }
           catch (e) {
             if (!(e instanceof DavRevisionConflict)) throw e
             rejected = e

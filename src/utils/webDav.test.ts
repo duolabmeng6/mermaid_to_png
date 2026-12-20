@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import {
-  changeDav, childName, davConnection, listDav, readDav, readSyncFile, remoteName, strongTag, type DavEntry,
+  changeDav, writeSyncFile, childName, davConnection, listDav, readDav, readSyncFile, remoteName, strongTag, type DavEntry,
 } from './webDav'
 import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
 import { serializeLibraryFile } from './libraryFile'
@@ -119,6 +119,24 @@ describe('WebDAV 传输', () => {
     await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/412.*已变化/)
     expect(fetch.mock.calls[2][1]).toMatchObject({ method: 'PUT', body: source, headers: { 'If-Match': '"a"' } })
     expect(fetch.mock.calls[4][1]).toMatchObject({ method: 'DELETE', body: undefined, headers: { 'If-Match': '"a"' } })
+  })
+  it('同一次同步使用刚读到的强版本，不重复读取或无条件重试', async () => {
+    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(new Response(null, { status: 412 }))
+    const file = await readSyncFile(auth, entry.name, signal)
+    await expect(writeSyncFile(auth, file, source, signal)).rejects.toThrow(/412/)
+    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'PUT'])
+    expect(fetch.mock.calls[1][1]?.headers).toMatchObject({ 'If-Match': file.entry.etag })
+    file.entry.etag = ''
+    await expect(writeSyncFile(auth, file, source, signal)).rejects.toThrow(/强 ETag/)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+  it('区分服务器不支持条件删除与版本冲突，保留文件且不泄露响应正文', async () => {
+    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(new Response('Conditional mutation not supported\n', { status: 412 }))
+    const file = await readDav(auth, entry, signal)
+    await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/不支持.*删除.*文件已保留/)
+    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'DELETE'])
+    expect(fetch.mock.calls[2][1]?.headers).toMatchObject({ 'If-Match': file.entry.etag })
   })
   it('错误只展示安全提示，取消后不继续处理响应', async () => {
     const fetch = mock()
