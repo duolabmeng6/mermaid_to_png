@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import {
-  changeDav, writeSyncFile, DavDeleteConfirmation, DavRevisionConflict, childName, cloudTitle, davConnection, listDav,
+  changeDav, writeSyncFile, DavDeleteConfirmation, DavRevisionConflict, DavUnavailableError, childName, cloudTitle, davConnection, listDav,
   readDav, readSyncFile, remoteName, strongTag, suggestCloudCopy, type DavEntry,
 } from './webDav'
 import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
@@ -176,6 +176,54 @@ describe('WebDAV 传输', () => {
     await challenge.confirm(auth, file, entry.name, signal)
     expect(fetch.mock.calls.at(-1)?.[1]?.method).toBe('DELETE')
     expect(fetch.mock.calls.at(-1)?.[1]?.headers).not.toHaveProperty('If-Match')
+  })
+  it('区分网络临时不可用和需要用户处理的拒绝、配置错误或版本冲突', async () => {
+    const fetch = mock()
+    for (const status of [408, 425, 429, 500, 502, 503, 504, 520, 522, 524]) {
+      fetch.mockResolvedValueOnce(new Response('server error', { status }))
+      await expect(listDav(auth, signal)).rejects.toBeInstanceOf(DavUnavailableError)
+    }
+    for (const status of [400, 401, 403, 404, 405, 409, 412, 413, 423, 501, 507]) {
+      fetch.mockResolvedValueOnce(new Response('permission or configuration error', { status }))
+      await expect(listDav(auth, signal)).rejects.not.toBeInstanceOf(DavUnavailableError)
+    }
+    fetch.mockRejectedValueOnce(new TypeError('offline'))
+    await expect(listDav(auth, signal)).rejects.toBeInstanceOf(DavUnavailableError)
+    fetch.mockRejectedValueOnce(new DOMException('Stopped', 'AbortError'))
+    await expect(listDav(auth, signal)).rejects.not.toBeInstanceOf(DavUnavailableError)
+  })
+  it('不把响应中的无效 UTF-8 当作断网并反复重试', async () => {
+    const fetch = mock()
+    for (const bytes of [[0xff], [0xe4, 0xb8]]) {
+      fetch.mockResolvedValueOnce(new Response(new Uint8Array(bytes), { status: 207 }))
+      const reading = listDav(auth, signal)
+      await expect(reading).rejects.toThrow(/UTF-8/)
+      await expect(reading).rejects.not.toBeInstanceOf(DavUnavailableError)
+    }
+  })
+  it('请求超时允许重连，用户同时取消时优先停止', async () => {
+    const timeout = AbortSignal.abort(new DOMException('Timeout', 'TimeoutError'))
+    const clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout)
+    try {
+      mock().mockRejectedValue(timeout.reason)
+      await expect(listDav(auth, signal)).rejects.toBeInstanceOf(DavUnavailableError)
+      const cancelled = AbortSignal.abort()
+      await expect(listDav(auth, cancelled)).rejects.toBe(cancelled.reason)
+    } finally { clock.mockRestore() }
+  })
+  it('遵守 Retry-After 秒数和 HTTP 日期，忽略无效或过期值', async () => {
+    const fetch = mock()
+    const now = Date.parse('2026-01-06T10:00:00Z')
+    const time = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      for (const [header, ms] of [
+        ['90', 90_000], ['Tue, 06 Jan 2026 10:00:40 GMT', 40_000],
+        ['Tue, 06 Jan 2026 09:00:00 GMT', 0], ['invalid', 0],
+      ] as const) {
+        fetch.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': header } }))
+        await expect(listDav(auth, signal)).rejects.toMatchObject({ retryAfter: ms })
+      }
+    } finally { time.mockRestore() }
   })
   it('错误只展示安全提示，取消后不继续处理响应', async () => {
     const fetch = mock()

@@ -15,7 +15,7 @@ const props = defineProps<{
   cloud?: { id: string; title: string; suggestion?: string }
 }>()
 const emit = defineEmits<{ close: []; bound: [] }>()
-const { active, link, connection, conflict, error, online } = props.sync
+const { active, link, connection, conflict, error, canRequest } = props.sync
 const dialog = ref<HTMLDialogElement>()
 const owner = props.cloud?.id ?? active.value!.id
 const busy = computed(() => props.sync.isBusy(owner))
@@ -130,16 +130,16 @@ async function submit() {
         <template v-if="action === 'compare'">
           <button v-if="confirm" type="button" :disabled="busy" @click="confirm = undefined">返回比较</button>
           <template v-else>
-            <button type="button" :disabled="busy || !online" @click="confirm = 'local'">只用本机版本</button>
-            <button type="button" :disabled="busy || !online" @click="confirm = 'remote'">只用远端版本</button>
+            <button type="button" :disabled="busy || !canRequest" @click="confirm = 'local'">只用本机版本</button>
+            <button type="button" :disabled="busy || !canRequest" @click="confirm = 'remote'">只用远端版本</button>
           </template>
-          <button type="submit" :class="confirm ? 'danger' : 'primary'" :disabled="busy || !online">
+          <button type="submit" :class="confirm ? 'danger' : 'primary'" :disabled="busy || !canRequest">
             {{ busy ? '正在核对…' : confirm ? '确认覆盖' + destination : '保留两个版本' }}
           </button>
         </template>
         <template v-else>
           <button type="button" :disabled="busy" @click="dialog?.close()">取消</button>
-          <button type="submit" class="primary" :disabled="busy || (action === 'bind' && (!name.trim() || !online))">
+          <button type="submit" class="primary" :disabled="busy || (action === 'bind' && (!name.trim() || !canRequest))">
             {{ action === 'unlink' ? '解除关联' : busy ? '正在上传并核对…' : cloud ? '保存至云端' : '上传并关联' }}
           </button>
         </template>

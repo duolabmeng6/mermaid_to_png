@@ -16,6 +16,15 @@ export class DavRevisionConflict extends Error {
   constructor(message: string, readonly listing?: DavEntry[]) { super(message) }
 }
 export class DavAuthenticationError extends Error {}
+export class DavUnavailableError extends Error {
+  constructor(message: string, readonly retryAfter = 0) { super(message) }
+}
+
+function retryAfterMs(value: string | null) {
+  if (!value) return 0
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+  return Number.isFinite(delay) ? Math.max(0, Math.min(delay, 86_400_000)) : 0
+}
 
 export class DavDeleteConfirmation extends Error {
   constructor(private readonly base: string, private readonly username: string, readonly name: string, private readonly tag: string) {
@@ -131,6 +140,9 @@ function message(status: number) {
     case 403: return '没有操作权限，请检查文件夹的读写权限。'
     case 404: return '未找到远端文件或文件夹，请核对地址或刷新列表。'
     case 405: case 501: return '服务器不支持该操作，请检查 WebDAV 路径和允许的方法。'
+    case 408: case 504: return '服务器响应超时。'
+    case 429: return '请求过于频繁，请稍后再试。'
+    case 500: case 502: case 503: return 'WebDAV 服务暂时不可用。'
     case 409: return '目标文件夹不存在或发生冲突，请检查后重试。'
     case 412: return changed
     case 413: return '上传的文件过大，请检查服务器的大小限制。'
@@ -144,6 +156,10 @@ async function boundedText(response: Response, limit: number) {
   if (!response.body) throw new Error('服务器返回了空内容。')
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
+  function decode(bytes?: Uint8Array) {
+    try { return decoder.decode(bytes, { stream: bytes !== undefined }) }
+    catch { throw new Error('远端内容不是有效的 UTF-8 文本。') }
+  }
   const tooLarge = '远端响应过大，请使用较小的文件或独立文件夹。'
   let length = 0
   let text = ''
@@ -151,10 +167,10 @@ async function boundedText(response: Response, limit: number) {
     if (Number(response.headers.get('content-length')) > limit) throw new Error(tooLarge)
     while (true) {
       const { value, done } = await reader.read()
-      if (done) return text + decoder.decode()
+      if (done) return text + decode()
       length += value.length
       if (length > limit) throw new Error(tooLarge)
-      text += decoder.decode(value, { stream: true })
+      text += decode(value)
     }
   } finally { await reader.cancel().catch(() => {}) }
 }
@@ -197,6 +213,10 @@ async function request(connection: DavConnection, signal: AbortSignal,
       const text = 'HTTP ' + response.status + ' · ' + message(response.status)
       if (response.status === 401) throw new DavAuthenticationError(text)
       if (response.status === 412) throw new DavRevisionConflict(text)
+      if ([408, 425, 429, 500, 502, 503, 504].includes(response.status) ||
+        (response.status >= 520 && response.status <= 524)) {
+        throw new DavUnavailableError(text, retryAfterMs(response.headers.get('Retry-After')))
+      }
       throw new Error(text)
     }
     const limit = method === 'PROPFIND' ? maxListingBytes : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
@@ -206,8 +226,8 @@ async function request(connection: DavConnection, signal: AbortSignal,
     return { source, etag: strongTag(response.headers.get('etag')) }
   } catch (error) {
     if (signal.aborted) throw signal.reason
-    if (timeout.aborted) throw new Error('连接超时，请刷新确认远端状态。')
-    if (error instanceof TypeError) throw new Error('无法读取 WebDAV 响应，请检查网络、地址、证书和跨域权限（CORS）。')
+    if (timeout.aborted) throw new DavUnavailableError('连接超时，请刷新确认远端状态。')
+    if (error instanceof TypeError) throw new DavUnavailableError('无法读取 WebDAV 响应，请检查网络、地址、证书和跨域权限（CORS）。')
     throw error
   }
 }

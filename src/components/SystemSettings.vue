@@ -77,8 +77,9 @@ onMounted(() => {
           <h3 id="settings-section">{{ tabs[tab].name }}</h3>
           <p>{{ tabs[tab].caption }}</p>
         </div>
-        <span v-if="tab === 'dav'" class="status" role="status" :class="{ connected: connection && online }">
-          {{ !online ? '离线' : connection ? '已连接' : sync.directory.restoring.value ? '正在连接' : '未连接' }}
+        <span v-if="tab === 'dav'" class="status" role="status" :class="{ connected: connection && sync.canRequest.value && !sync.directory.retrying.value, reconnecting: online && sync.directory.retrying.value }">
+          {{ !online ? '离线' : sync.directory.retrying.value ? (sync.directory.restoring.value ? '正在重连' : '等待重连')
+            : sync.directory.restoring.value ? '正在连接' : connection ? '已连接' : '未连接' }}
         </span>
         <button type="button" class="close" aria-label="关闭设置" @click="close()"><X :size="18" /></button>
       </header>
@@ -137,6 +138,7 @@ h3 { font-size: 17px; margin: 0 0 4px; }
 p { font-size: 12px; line-height: 1.7; color: var(--text-muted); margin: 0; }
 .status { background: var(--surface-hover); color: var(--text-muted); padding: 4px 9px; border-radius: 7px; font-size: 12px; gap: 6px; }
 .status::before { content: ''; background: currentColor; width: 6px; height: 6px; border-radius: 50%; }
+.reconnecting { color: #92400e; background: #fff6e9; }
 .connected { color: #087556; background: #e9f8f1; }
 .close { width: 32px; height: 32px; justify-content: center; }
 .local-settings { padding: 27px; overflow: auto; }

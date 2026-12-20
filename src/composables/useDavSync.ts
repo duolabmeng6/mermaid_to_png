@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
 import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
 import { LIBRARY_KEY, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
@@ -29,9 +29,8 @@ function linked(account: string, name: string, digest: string, auto = false): Da
 
 export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'success' | 'error') => void) {
   const { active, library, findDocument, applySync, temporary } = docs
-  const directory = useDavDirectory()
-  const { connection } = directory
-  const online = ref(navigator.onLine)
+  const directory = useDavDirectory(reconnect)
+  const { connection, online, retrying, canRequest } = directory
   const timers = new Map<string, number>()
   const scheduled = new Map<string, string>()
   const jobs = shallowReactive(new Map<string, AbortController>())
@@ -62,12 +61,15 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     const { id } = doc
     if (jobs.has(id) && !checking.has(id)) return { kind: 'working', title: 'WebDAV 同步中…' }
     if (!online.value) return { kind: 'paused', title: target.dirty ? '离线 · 待同步' : '离线 · 已保存' }
+    if (conflicts.has(id)) return { kind: 'conflict', title: '版本冲突' }
+    if (retrying.value && (!connection.value || connection.value.account === target.account)) {
+      return { kind: 'paused', title: directory.restoring.value ? 'WebDAV 正在重连' : 'WebDAV 等待重连' }
+    }
     if (directory.restoring.value) return { kind: 'working', title: 'WebDAV 正在连接…' }
     if (directory.expired.value) return { kind: 'paused', title: 'WebDAV 需重连' }
     if (!connection.value || target.account !== connection.value.account) {
       return { kind: 'paused', title: target.dirty ? '待连接同步' : connection.value ? '其他 WebDAV 目录' : 'WebDAV 未连接' }
     }
-    if (conflicts.has(id)) return { kind: 'conflict', title: '版本冲突' }
     if (errors.has(id)) return { kind: 'error', title: '同步失败' }
     if (target.dirty) return { kind: 'pending', title: 'WebDAV 待同步' }
     if (checking.has(id) && !tags.get(id)) return { kind: 'working', title: '正在核对…' }
@@ -135,6 +137,9 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   async function bind({ id, title, auto }: { id: string; title?: string; auto: boolean }) {
     const session = connection.value
     if (!session || !online.value) throw new Error('请先连接 WebDAV。')
+    if (!canRequest.value) throw new Error('请等待 WebDAV 恢复连接。')
+    const retry = unverified.get(id)
+    const recovering = retrying.value
     if (findDocument(id)?.sync || isBusy(id) || temporary.value) throw new Error(localError)
     const controller = new AbortController()
     const { signal } = controller
@@ -145,7 +150,6 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       signal.throwIfAborted()
       const doc = findDocument(id)
       if (!doc || doc.sync) throw new Error(changed)
-      const retry = unverified.get(id)
       const name = title === undefined && retry ? retry.name : remoteName(title ?? cloudTitle(doc.title), false)
       if (byName(name)) throw new DavRevisionConflict('本机已有文档关联这个文件，请使用其他文件名。')
       if (retry?.name !== name) {
@@ -170,6 +174,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       signal.throwIfAborted()
       unverified.delete(id)
       tags.set(id, file.entry.etag)
+      if (recovering) directory.verified(session)
       const latest = findDocument(id)
       if (latest) {
         const label = latest.sync?.dirty ? '已保存上一版，最新修改待同步' : auto ? '已保存至云端，后续自动同步' : '已关联 WebDAV，另一台电脑可以打开编辑'
@@ -178,7 +183,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       return true
     } catch (e) {
       if (signal.aborted) return false
-      if (directory.expire(session, e)) throw e
+      if (directory.handleFailure(session, e)) throw e
       const reason = (unverified.has(id) ? '文件已上传，但未完成核对。' : '') + message(e)
       if (auto && findDocument(id)) errors.set(id, reason)
       if (e instanceof DavRevisionConflict) throw e
@@ -210,6 +215,8 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     const session = connection.value
     const initial = findDocument(id)?.sync
     if (!initial || !session || session.account !== initial.account || !online.value || temporary.value) return false
+    const recovering = retrying.value
+    if (recovering && (intent !== 'save' || !canRequest.value)) return false
     const manual = intent === 'save'
     const upload = manual || intent === 'auto'
     if (jobs.has(id)) {
@@ -314,6 +321,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       }
       tags.set(id, verified)
       conflicts.delete(id)
+      if (recovering) directory.verified(session)
       return true
     }
     try {
@@ -323,7 +331,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       return await navigator.locks.request(LIBRARY_KEY + ':upload:' + id, { ifAvailable: true },
         lock => lock ? transfer() : false)
     } catch (e) {
-      if (!signal.aborted && !directory.expire(session, e)) {
+      if (!signal.aborted && !directory.handleFailure(session, e)) {
         errors.set(id, message(e))
         if (manual) notify('同步未完成，请查看顶部保存状态', 'error')
       }
@@ -333,12 +341,18 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
 
   async function save() {
     const id = currentId.value
-    if (online.value && link.value && connected.value) return run(id, 'save')
+    if (canRequest.value && link.value && connected.value) return run(id, 'save')
     if (!await docs.saveNow() || temporary.value) {
       notify('本地保存未完成，请先导出文档备份。', 'error')
       return false
     }
-    notify(!link.value ? '已保存到本地' : !online.value ? '已保存到本地，联网后可同步' : '已保存到本地，请连接原 WebDAV 账号', 'success')
+    let text = '已保存到本地'
+    if (link.value) {
+      if (!online.value) text += '，联网后可同步'
+      else if (retrying.value || directory.restoring.value) text += link.value.auto ? '，重连后自动同步' : '，重连后请点「立即同步」'
+      else text += '，请连接原 WebDAV 账号'
+    }
+    notify(text, 'success')
     return true
   }
 
@@ -395,10 +409,6 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     if (choosingDocument()) checkAfterDialog = !!link.value && connected.value
     else checkActive()
   }
-  function networkChanged() {
-    online.value = navigator.onLine
-    if (online.value) reconnect()
-  }
   watch(directory.expired, expired => {
     if (expired) notify('WebDAV 登录已失效，请重新连接。本地文档已保留。', 'error')
   })
@@ -427,8 +437,6 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   let interval: number
   onMounted(() => {
     const options = { signal: events.signal }
-    window.addEventListener('online', networkChanged, options)
-    window.addEventListener('offline', networkChanged, options)
     window.addEventListener('focus', () => checkActive(), options)
     document.addEventListener('compositionstart', () => { composing = true }, options)
     document.addEventListener('compositionend', () => { composing = false }, options)
@@ -437,7 +445,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   })
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
-  return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, error, conflict,
+  return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, canRequest, error, conflict,
     byName, save, bind, openRemote, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }

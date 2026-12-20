@@ -56,14 +56,19 @@ const server = createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', origin)
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Depth, Content-Type, If-Match, If-None-Match')
   res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, PROPFIND, GET, PUT, DELETE')
-  if (options.expose) res.setHeader('Access-Control-Expose-Headers', 'ETag')
+  if (options.expose) res.setHeader('Access-Control-Expose-Headers', 'ETag, Retry-After')
   if (method === 'OPTIONS') return end(204)
-  if (options.expired || !headers.authorization || headers.authorization !== auth && headers.authorization !== options.allow) return end(401, 'private auth details')
+  const authorized = headers.authorization ? headers.authorization === auth || headers.authorization === options.allow : options.anonymous
+  if (options.expired || !authorized) return end(401, 'private auth details')
   let body = ''
   req.setEncoding('utf8')
   for await (const piece of req) body += piece
   const name = decodeURIComponent(url.slice(folder.length))
   if (options.before) await options.before(method, name, body)
+  if (options.unavailable) {
+    if (options.retryAfter) res.setHeader('Retry-After', options.retryAfter)
+    return end(options.unavailable)
+  }
   if (method === 'PROPFIND' && !name && headers.depth === '1' && body.includes('getetag')) {
     res.setHeader('Content-Type', 'application/xml')
     return end(207, options.malformed ? '<html>Login</html>' : listing())

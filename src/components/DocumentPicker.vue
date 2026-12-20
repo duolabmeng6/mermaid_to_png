@@ -14,7 +14,7 @@ const emit = defineEmits<{
   select: [id: string]; rename: [event: Event]; remote: []; connect: []; archive: [file: LibraryFile, name: string]
 }>()
 const { directory, connection, online } = props.sync
-const { entries, expired, restoring } = directory
+const { entries, expired, restoring, retrying, retryText, canRequest } = directory
 const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
 const id = useId()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
@@ -59,7 +59,6 @@ watch([locals, remote, key], ([docs, files, term], [oldDocs, oldFiles, oldTerm])
 watch(connection, () => { cancelListing(); cancelRead(); error.value = '' })
 watch(online, available => {
   if (!available) { cancelRead(); cancelListing() }
-  else if (open.value) void refresh()
 })
 onBeforeUnmount(cancelRead)
 
@@ -109,7 +108,7 @@ function toggle(event: MouseEvent) {
 
 async function chooseRemote(item: DavEntry) {
   const session = connection.value
-  if (!session || loading.value === item.name || (!online.value && !props.sync.byName(item.name))) return
+  if (!session || loading.value === item.name || (!canRequest.value && !props.sync.byName(item.name))) return
   cancelRead()
   read = new AbortController()
   const { signal } = read
@@ -127,7 +126,7 @@ async function chooseRemote(item: DavEntry) {
       if (!signal.aborted) close(true)
     }
   } catch (e) {
-    if (!signal.aborted && !directory.expire(session, e)) error.value = e instanceof Error ? e.message : '打开失败，请重试。'
+    if (!signal.aborted && !directory.handleFailure(session, e)) error.value = e instanceof Error ? e.message : '打开失败，请重试。'
   } finally {
     if (!signal.aborted) loading.value = ''
   }
@@ -211,11 +210,15 @@ function cancelRename(event: KeyboardEvent) {
           <div v-else class="no-match"><SearchX :size="17" />{{ connection ? '没有匹配的本地文档' : '没有找到匹配的文档' }}</div>
           <div class="switch-caption dav">
             <span :title="connection?.base"><Cloud :size="16" />远端 WebDAV <b v-if="connection">{{ remote.length }}</b></span>
-            <template v-if="connection">
+            <template v-if="retrying">
+              <span class="wait">{{ retryText }}</span>
+              <button type="button" @click="close(true); emit('connect')">重连设置</button>
+            </template>
+            <template v-else-if="connection">
               <button type="button" class="remote-link" title="管理远端文件" @click="close(true); emit('remote')">管理</button>
               <button v-if="loading" type="button" @click="cancelRead(); focusSearch()">取消读取</button>
-              <button v-else type="button" title="刷新远端列表" aria-label="刷新远端列表" :aria-disabled="!online || refreshing"
-                @click="online && !refreshing && refresh()">
+              <button v-else type="button" title="刷新远端列表" aria-label="刷新远端列表" :aria-disabled="!canRequest || refreshing"
+                @click="canRequest && !refreshing && refresh()">
                 <RefreshCw :size="14" :class="{ spinning: refreshing }" />
               </button>
             </template>
@@ -227,9 +230,9 @@ function cancelRename(event: KeyboardEvent) {
               {{ expired || directory.profile.value?.credential ? '重新连接' : '连接 WebDAV' }}
             </button>
           </div>
-          <div v-if="error" class="warning" role="alert">{{ error }}</div>
+          <div v-if="error && !retrying" class="warning" role="alert">{{ error }}</div>
           <div v-else-if="connection && !online" class="warning" role="status">已离线，可打开已关联的本地文档。</div>
-          <div v-else-if="!connection && !restoring && (expired || directory.warning.value)" class="warning" role="status">
+          <div v-else-if="!connection && !restoring && !retrying && (expired || directory.warning.value)" class="warning" role="status">
             {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
           </div>
           <PickerRows v-if="remote.length" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"

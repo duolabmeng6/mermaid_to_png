@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { app, base, calls, options, password, pauseNext, server, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, server, username } from './dav-fixture.mjs'
 
 const browser = await launch()
 const key = 'mermaid-image-studio:webdav:v1'
@@ -10,8 +10,8 @@ const shot = async (target, name) => {
   if (process.env.SHOTS) await target.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
 }
 
-async function device(blockPasswords = false) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
+async function device(blockPasswords = false, context = browser) {
+  const page = await context.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(12000)
   page.on('pageerror', e => errors.push(e.message))
   if (blockPasswords) await page.addInitScript(() => {
@@ -64,6 +64,179 @@ async function stored(page) {
     assert.ok(!record.text.includes(password))
   }
   return records.length
+}
+
+async function sharedLogin() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
+  const a = await device(false, context)
+  await a.fill()
+  await a.save.check()
+  await a.connect()
+  await a.text('已连接')
+  options.unavailable = 503
+  const b = await device(false, context)
+  await b.text('等待重连')
+  const slow = pauseNext('PROPFIND')
+  options.unavailable = 0
+  await b.dialog.getByRole('button', { name: '立即重连', exact: true }).click()
+  await slow.reached()
+  try {
+    await a.click('断开连接')
+    await b.text('未连接')
+    assert.ok((await b.profile()).paused)
+  } finally { slow.release() }
+  const paused = requests()
+  await context.setOffline(true)
+  await b.text('离线')
+  await context.setOffline(false)
+  await b.text('未连接')
+  assert.equal(requests(), paused)
+  await a.connect()
+  await a.text('已连接')
+  await b.text('已连接')
+  assert.equal(requests(), paused + 2)
+  options.unavailable = 503
+  await b.reload()
+  await b.text('等待重连')
+  await b.click('暂停重连')
+  await a.text('未连接')
+  options.unavailable = 0
+  await a.click('忘记密码')
+  await b.dialog.getByRole('button', { name: '忘记密码', exact: true }).waitFor({ state: 'hidden' })
+  await b.reload()
+  await b.text('未连接')
+  assert.equal(requests(), paused + 3)
+  await context.close()
+  console.log('WebDAV · pause, cancel a slow retry, reconnect and forget across two tabs OK')
+}
+
+async function reconnect() {
+  const d = await device()
+  await d.fill()
+  await d.save.check()
+  await d.connect()
+  await d.text('已连接')
+  const initial = requests()
+  options.unavailable = 503
+  await d.reload()
+  await d.text('等待重连')
+  assert.equal(requests(), initial + 1)
+  const slow = pauseNext('PROPFIND')
+  options.unavailable = 0
+  await shot(d.dialog, 'retry-startup')
+  await slow.reached()
+  try {
+    await d.text('正在重连')
+    await d.page.evaluate(() => {
+      for (let i = 0; i < 4; i++) window.dispatchEvent(new Event('online'))
+    })
+    assert.equal(requests(), initial + 2)
+  } finally { slow.release() }
+  await d.text('已连接')
+  await d.click('关闭设置')
+  await d.click('选择文档')
+  await d.page.locator('.switch-panel').getByRole('button', { name: '管理', exact: true }).waitFor()
+  await d.page.keyboard.press('Escape')
+  assert.equal(requests(), initial + 2)
+  console.log('WebDAV · saved login recovers from 503 without another online event or duplicate probes OK')
+
+  // A lost connection must not turn a local draft into an upload.
+  assert.equal(files.size, 0)
+  await d.click('保存至云端')
+  const status = text => d.page.locator('.save-status').filter({ hasText: text }).waitFor()
+  await status('已同步')
+  const puts = () => calls.filter(method => method === 'PUT').length
+  const count = puts()
+  options.unavailable = 502
+  const editor = d.page.locator('.code-input')
+  const code = 'flowchart TD\nA[离线输入] --> B[继续编辑]'
+  await editor.fill(code)
+  await editor.press('Control+s')
+  await status('等待重连')
+  await shot(d.page.locator('.document-bar'), 'retry-header')
+  assert.equal(puts(), count)
+  const latest = code + '\nB --> C[恢复后上传这一版]'
+  await editor.fill(latest)
+  options.unavailable = 0
+  await status('已同步')
+  assert.equal(puts(), count + 1)
+  assert.equal(JSON.parse([...files.values()][0].source).code, latest)
+  await d.settings()
+  await d.text('已连接')
+  console.log('WebDAV · live outage and continued editing resume exactly the newest linked auto draft OK')
+
+  options.unavailable = 429
+  options.retryAfter = '90'
+  await d.reload()
+  await d.text('等待重连')
+  const limited = requests()
+  const retry = d.dialog.getByRole('button', { name: '立即重连', exact: true })
+  assert.ok(await retry.isDisabled())
+  await d.page.context().setOffline(true)
+  await d.text('离线')
+  await d.page.context().setOffline(false)
+  await d.text('等待重连')
+  assert.equal(requests(), limited)
+  await d.click('暂停重连')
+  await d.text('未连接')
+  assert.equal((await d.profile()).paused, true)
+  await d.reload()
+  await d.text('未连接')
+  assert.equal(requests(), limited)
+  console.log('WebDAV · Retry-After honored across offline/online and explicit pause persists through reload OK')
+
+  options.retryAfter = ''
+  options.unavailable = 503
+  await d.connect()
+  await d.text('等待重连')
+  assert.ok(!(await d.profile()).paused)
+  const held = pauseNext('PROPFIND')
+  options.unavailable = 0
+  await retry.click()
+  await held.reached()
+  try {
+    await d.text('正在重连')
+    await d.click('暂停重连')
+    await d.text('未连接')
+  } finally { held.release() }
+  await d.reload()
+  await d.text('未连接')
+  assert.equal(requests(), limited + 2)
+  await d.connect()
+  await d.text('已连接')
+  await d.click('关闭设置')
+  await status('已同步')
+  console.log('WebDAV · manual retry, cancel during slow response and resume using the same saved login OK')
+
+  options.unavailable = 403
+  await d.reload()
+  await d.dialog.getByText(/HTTP 403/).waitFor()
+  const denied = requests()
+  await d.page.context().setOffline(true)
+  await d.text('离线')
+  options.unavailable = 0
+  await d.page.context().setOffline(false)
+  await d.text('未连接')
+  assert.equal(requests(), denied)
+  assert.ok((await d.profile()).credential)
+  await d.click('忘记密码')
+  console.log('WebDAV · permission failure stops retries and preserves saved credentials OK')
+
+  const anonymous = await device()
+  options.anonymous = true
+  await anonymous.address.fill(base)
+  await anonymous.connect()
+  await anonymous.text('仅本次连接')
+  await anonymous.click('开启自动连接')
+  await anonymous.text('已开启自动连接')
+  await anonymous.reload()
+  await anonymous.text('已连接')
+  await anonymous.click('关闭自动连接')
+  await anonymous.reload()
+  await anonymous.text('未连接')
+  options.anonymous = false
+  assert.equal(puts(), count + 1)
+  console.log('WebDAV · passwordless directory can opt into automatic login and switch it off OK')
 }
 
 try {
@@ -182,8 +355,10 @@ try {
   assert.equal(await c.profile(), null)
   assert.ok(!await c.page.evaluate(text => JSON.stringify([localStorage, sessionStorage]).includes(text), password))
   assert.ok(!calls.includes('PUT'))
-  assert.deepEqual(errors, [])
   console.log('WebDAV · changed identity sends no password, unavailable database never falls back to plaintext OK')
+  await sharedLogin()
+  await reconnect()
+  assert.deepEqual(errors, [])
 } finally {
   await browser.close()
   server.close()

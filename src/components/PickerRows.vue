@@ -53,14 +53,13 @@ function remoteInfo(item: DavEntry) {
   const archive = isLibraryName(item.name)
   const linked = props.sync.byName(item.name)
   const current = linked && linked.id === props.sync.active.value?.id
-  const offline = !props.sync.online.value
   const action = archive ? '预览导入' : current ? '当前文档' : linked ? '继续编辑' : '打开编辑'
   const type = archive ? '整库备份' : linked ? props.sync.stateOf(linked).title : '仅远端'
   return {
     key: item.name, title: displayName(item), active: false,
     detail: [type, item.modified === null ? '' : modified.format(new Date(item.modified))].filter(Boolean).join(' · '),
     icon: archive ? Files : Cloud, tone: archive ? 'amber' : 'blue', action,
-    pending: props.pending === item.name, disabled: offline && !linked,
+    pending: props.pending === item.name, disabled: !props.sync.canRequest.value && !linked,
   }
 }
 

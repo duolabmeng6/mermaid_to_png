@@ -41,10 +41,11 @@ const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   restoreDocument, emptyTrash } = documents
-const { connection } = sync
+const { connection, canRequest } = sync
+const readyForCloud = computed(() => canRequest.value && !sync.directory.retrying.value)
 const cloudPrompt = ref<{ id: string; title: string; suggestion?: string }>()
 const createInCloud = ref(false)
-watch([connection, sync.online], () => { createInCloud.value = false })
+watch([connection, readyForCloud], () => { createInCloud.value = false })
 const syncAction = ref<'bind' | 'compare' | 'unlink'>()
 defineExpose({ navigate })
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
@@ -310,7 +311,7 @@ async function submitAction() {
   prompt.value?.close()
   if (action.value === 'clear') emit('cleared', count)
   if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
-  if (action.value === 'create' && createInCloud.value && connection.value && sync.online.value) void saveToCloud()
+  if (action.value === 'create' && createInCloud.value && connection.value && readyForCloud.value) void saveToCloud()
 }
 </script>
 
@@ -344,7 +345,7 @@ async function submitAction() {
             </button>
             <button type="button" :aria-pressed="showDav" @click="changeList('dav')">
               <Cloud :size="17" />远端 WebDAV
-              <i v-if="connection && sync.online.value" title="已连接" aria-hidden="true"></i>
+              <i v-if="connection && readyForCloud" title="已连接" aria-hidden="true"></i>
             </button>
             <hr />
             <button type="button" :aria-pressed="showTrash" @click="changeList('trash')">
@@ -426,12 +427,12 @@ async function submitAction() {
                           @click="openDocument(restoreDocument(doc.id))"><RotateCcw :size="14" />恢复</button>
                         <button v-else type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
                         <button v-if="!showTrash && !doc.sync && connection && !temporary && normalStatus" type="button"
-                          class="row-upload" :disabled="busy || !sync.online.value || sync.isBusy(doc.id)"
+                          class="row-upload" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                           :title="sync.problem(doc.id) || '上传这一份文档，后续修改自动同步到 ' + connection.base"
                           @click="saveToCloud(doc)"><CloudUpload :size="14" />{{ sync.isBusy(doc.id) ? '保存中…' : sync.problem(doc.id) ? '重试保存' : '保存至云端' }}</button>
                         <FileActions :name="doc.title">
                           <template v-if="!showTrash">
-                            <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !sync.online.value || sync.isBusy(doc.id)"
+                            <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                               @click="linkDocument(doc)"><Cloud :size="14" />{{ doc.id === library.activeId ? '关联到 WebDAV' : '打开并关联' }}</button>
                             <button v-else-if="doc.sync && doc.id === library.activeId" type="button" @click="emit('settings', 'dav')">
                               <Settings :size="14" />同步设置
@@ -507,8 +508,8 @@ async function submitAction() {
             </label>
           </fieldset>
           <label v-if="action === 'create' && connection && !temporary && normalStatus" class="cloud-choice">
-            <input v-model="createInCloud" type="checkbox" :disabled="!sync.online.value" aria-label="同时保存至云端" />
-            <span>同时保存至云端<small :title="connection.base">{{ sync.online.value ? '保留本地文档，自动同步至 ' + connection.base : '网络已断开，可先创建本地文档' }}</small></span>
+            <input v-model="createInCloud" type="checkbox" :disabled="!readyForCloud" aria-label="同时保存至云端" />
+            <span>同时保存至云端<small :title="connection.base">{{ readyForCloud ? '保留本地文档，自动同步至 ' + connection.base : '连接恢复前，可先创建本地文档' }}</small></span>
             <Cloud :size="18" />
           </label>
         </template>

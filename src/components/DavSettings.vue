@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
-  ChevronRight, CircleAlert, Cloud, CloudUpload, Eye, EyeOff, FolderOpen, Link2Off, LoaderCircle,
+  ChevronRight, CircleAlert, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FolderOpen, Link2Off, LoaderCircle, RefreshCw,
   Monitor, Server, ShieldCheck, Split,
 } from '@lucide/vue'
 import type { DavSync } from '../composables/useDavSync'
@@ -14,14 +14,14 @@ import type { SettingsDestination } from './SystemSettings.vue'
 const props = defineProps<{ sync: DavSync; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
 const emit = defineEmits<{ navigate: [action: SettingsDestination]; connected: [] }>()
 const { directory, connection, connected, active: doc, online, busy, link, conflict, stateOf, setAutomatic } = props.sync
-const { profile, saving, restoring, warning } = directory
+const { profile, saving, restoring, warning, retrying, retryText, retryReason, canRequest } = directory
 const initial = connection.value ?? profile.value
 const login = reactive<DavConnection>({ base: initial?.base ?? '', username: initial?.username ?? '', password: '' })
 const remembered = computed(() => !!profile.value?.credential && sameAddress(profile.value, connection.value ?? login))
 const remember = ref(!!profile.value && sameAddress(profile.value, login))
 const rememberPassword = ref(remembered.value)
 const connecting = ref(false)
-const pending = computed(() => connecting.value || restoring.value || saving.value)
+const pending = computed(() => connecting.value || restoring.value || saving.value || retrying.value)
 const visible = ref(false)
 const origin = window.location.protocol === 'file:' ? 'null' : window.location.origin
 const address = computed(() => connection.value ? new URL(connection.value.base) : undefined)
@@ -91,8 +91,18 @@ function disconnect() {
 <template>
   <form class="dav-settings" novalidate @submit.prevent="!connection && connect()">
     <div class="fields">
+      <div v-if="retrying" class="explain recovery">
+        <CloudOff :size="18" />
+        <div>
+          <strong>{{ retryText }}</strong>
+          <p>{{ online ? retryReason : '网络已断开。本地文档可继续编辑。' }}</p>
+        </div>
+        <button v-if="connection" type="button" :disabled="!canRequest" @click="directory.retryNow">
+          <RefreshCw :size="14" :class="{ spinning: restoring }" />立即重连
+        </button>
+      </div>
       <template v-if="!connection">
-        <div class="explain">
+        <div v-if="!retrying" class="explain">
           <Monitor :size="17" />
           <div>
             <strong v-if="directory.expired.value">登录已失效，请重新连接</strong>
@@ -124,7 +134,8 @@ function disconnect() {
           <button v-if="remembered" type="button" class="quiet forget" :disabled="pending" @click="forgetPassword">忘记密码</button>
         </div>
         <div class="privacy"><ShieldCheck :size="15" />
-          <span v-if="restoring">正在使用此浏览器保存的密码连接…</span>
+          <span v-if="retrying">正在使用本机保存的登录信息。暂停重连后可修改设置。</span>
+          <span v-else-if="restoring">正在使用此浏览器保存的登录信息连接…</span>
           <span v-else-if="remembered && profile?.paused">已暂停自动连接。点击「连接 WebDAV」即可恢复。</span>
           <span v-else-if="rememberPassword">连接成功后在此浏览器加密保存。本站脚本可以使用密码，请只在个人设备开启。</span>
           <span v-else>密码只在当前页面使用，刷新后需重新连接。</span>
@@ -137,7 +148,7 @@ function disconnect() {
         </details>
       </template>
       <template v-else-if="address">
-        <div class="server">
+        <div class="server" :class="{ interrupted: retrying || !online }">
           <span class="server-icon"><Server :size="19" /></span>
           <div>
             <strong :title="address.host">{{ address.host }}</strong>
@@ -145,14 +156,15 @@ function disconnect() {
           </div>
           <button type="button" :disabled="sync.uploading.value || saving" @click="disconnect">断开连接</button>
         </div>
-        <div v-if="connection.password" class="memory">
+        <div class="memory">
           <ShieldCheck :size="17" />
           <div>
-            <strong>{{ remembered ? '已记住密码' : '仅本次连接' }}</strong>
-            <small>{{ remembered ? '刷新或下次打开时自动连接。断开后暂停自动连接。' : '记住后自动连接，本站脚本可使用密码。仅在个人设备开启。' }}</small>
+            <strong>{{ remembered ? (connection.password ? '已记住密码' : '已开启自动连接') : '仅本次连接' }}</strong>
+            <small>{{ remembered ? '刷新、重开或服务恢复后自动连接。手动断开后暂停。' :
+              connection.password ? '记住后自动连接，本站脚本可使用密码。仅在个人设备开启。' : '此目录无需密码，可以在下次打开时自动连接。' }}</small>
           </div>
-          <button v-if="remembered" type="button" :disabled="saving" @click="forgetPassword">忘记密码</button>
-          <button v-else type="button" :disabled="saving" @click="directory.remember(connection, 'password')">记住密码</button>
+          <button v-if="remembered" type="button" :disabled="saving" @click="forgetPassword">{{ connection.password ? '忘记密码' : '关闭自动连接' }}</button>
+          <button v-else type="button" :disabled="saving || retrying" @click="directory.remember(connection, 'password')">{{ connection.password ? '记住密码' : '开启自动连接' }}</button>
         </div>
         <h4>当前文档</h4>
         <div class="document">
@@ -165,18 +177,24 @@ function disconnect() {
             <p v-if="!connected" class="warning">当前账号或目录与这份文档不匹配。请断开连接，再连接原来的 WebDAV 目录。</p>
             <p v-else-if="conflict" class="warning">两端都有修改。同步已暂停，请比较版本。</p>
             <AutoUploadSwitch :enabled="link.auto" :disabled="blocked || !!conflict || !connected" @change="setAutomatic">
-              只对本机的这份文档生效，停止编辑 3 秒后上传。
+              {{ retrying || !online ? '开启后，重连时会同步本机的最新修改。' : '只对本机的这份文档生效，停止编辑 3 秒后上传。' }}
             </AutoUploadSwitch>
           </template>
           <p v-else>{{ canLink ? '在顶部点「保存至云端」开启自动上传。也可以在这里自定义文件名，按快捷键同步。' :
             '请先确认本地文档已保存，再关联到 WebDAV。' }}</p>
         </div>
-        <p class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
+        <p v-if="!retrying" class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
       </template>
-      <p v-if="warning" class="warning" role="alert"><CircleAlert :size="15" />{{ warning }}</p>
-      <p v-else-if="!online" class="warning">网络已断开。本地文档仍可编辑。</p>
+      <p v-if="warning && !retrying" class="warning" role="alert"><CircleAlert :size="15" />{{ warning }}</p>
+      <p v-else-if="!online && !retrying" class="warning">网络已断开。本地文档仍可编辑。</p>
     </div>
-    <footer v-if="!connection">
+    <footer v-if="!connection && retrying">
+      <button type="button" @click="disconnect">暂停重连</button>
+      <button type="button" class="primary" :disabled="!canRequest" @click="directory.retryNow">
+        <RefreshCw :size="15" :class="{ spinning: restoring }" />立即重连
+      </button>
+    </footer>
+    <footer v-else-if="!connection">
       <button v-if="pending" type="button" @click="restoring ? disconnect() : cancel()">取消连接</button>
       <button v-else-if="link" type="button" class="quiet unlink" :disabled="blocked" @click="emit('navigate', 'unlink')">
         <Link2Off :size="14" />解除关联
@@ -193,7 +211,7 @@ function disconnect() {
       <button type="button" :class="{ primary: link && !conflict }" @click="emit('navigate', 'dav')">
         <FolderOpen :size="15" />打开远端文档<ChevronRight :size="14" />
       </button>
-      <button v-if="!link && canLink" type="button" class="primary" :disabled="blocked || !online" @click="emit('navigate', 'bind')">
+      <button v-if="!link && canLink" type="button" class="primary" :disabled="blocked || !canRequest" @click="emit('navigate', 'bind')">
         <CloudUpload :size="15" />关联当前文档
       </button>
       <button v-if="conflict" type="button" class="primary" :disabled="blocked || !online" @click="emit('navigate', 'compare')">
@@ -218,6 +236,14 @@ button:disabled { opacity: .55; cursor: default; }
 .explain, .server { padding: 15px 16px; background: var(--surface-soft); border-radius: 12px; gap: 11px; margin-bottom: 23px; }
 .explain { align-items: flex-start; }
 .explain svg { color: var(--primary-strong); flex: none; margin-top: 2px; }
+.recovery { align-items: center; padding: 11px 16px; background: #fff6e9; color: #92400e; margin-bottom: 16px; }
+.recovery svg, .recovery p { color: inherit; }
+.recovery strong { font-variant-numeric: tabular-nums; }
+.recovery p { margin: 3px 0 0; }
+.recovery button { margin-left: auto; }
+.recovery ~ .server { margin-bottom: 17px; }
+.recovery ~ .memory { margin-bottom: 12px; }
+.interrupted .server-icon { color: var(--text-muted); background: var(--border); }
 label, .pass { display: grid; gap: 8px; font-weight: 600; }
 input { min-width: 0; width: 100%; height: 39px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; color: var(--text-primary); font: 13px var(--font-sans); }
 input::placeholder { color: #7a8297; }

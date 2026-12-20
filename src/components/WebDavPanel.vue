@@ -24,7 +24,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ archive: [file: LibraryFile, name: string]; opened: []; settings: []; bind: [] }>()
 const { directory, connection, byName, link, busy, online } = props.sync
-const { entries, expired } = directory
+const { entries, expired, retrying, retryText, restoring, canRequest } = directory
 const query = ref('')
 const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
@@ -74,7 +74,7 @@ async function run<T>(task: (signal: AbortSignal) => Promise<T>, file = '') {
   const { signal } = current
   try { return await task(signal) }
   catch (e) {
-    if (!signal.aborted && !directory.expire(session, e)) error.value = e instanceof Error ? e.message : '操作失败，请重试。'
+    if (!signal.aborted && !directory.handleFailure(session, e)) error.value = e instanceof Error ? e.message : '操作失败，请重试。'
   } finally {
     current = undefined
     loadingName.value = ''
@@ -111,7 +111,7 @@ async function inspect(item: DavEntry, next: 'view' | 'update' | 'remove') {
 }
 function submit() {
   const remote = connection.value
-  if (!remote || action.value === 'view' || (selected.value && byName(selected.value.entry.name))) return
+  if (!remote || !canRequest.value || action.value === 'view' || (selected.value && byName(selected.value.entry.name))) return
   void run(async signal => {
     const remove = action.value === 'remove'
     const source = remove ? null : isLibrary.value
@@ -173,9 +173,6 @@ watch(connection, () => {
 onMounted(() => {
   if (connection.value && online.value && !directory.isFresh()) void refresh()
 })
-watch(online, available => {
-  if (available && connection.value && !pending.value) void refresh()
-})
 onBeforeUnmount(() => {
   cancel()
   directory.invalidate()
@@ -184,7 +181,16 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="dav-panel" aria-label="WebDAV 文件" :aria-busy="pending || refreshing">
-    <div v-if="directory.restoring.value" class="connect" role="status">
+    <div v-if="retrying && !connection" class="connect">
+      <span class="symbol"><Cloud :size="30" /></span>
+      <h4>WebDAV 暂时不可用</h4>
+      <p>本地文档可继续编辑。{{ retryText }}</p>
+      <button type="button" class="primary" :disabled="!canRequest" @click="directory.retryNow">
+        <RefreshCw :size="15" :class="{ spinning: restoring }" />立即重连
+      </button>
+      <button type="button" class="quiet" @click="emit('settings')">重连设置</button>
+    </div>
+    <div v-else-if="restoring && !connection" class="connect" role="status">
       <LoaderCircle :size="22" class="spinning" />正在连接 WebDAV…
       <button type="button" @click="directory.disconnect()">取消连接</button>
     </div>
@@ -200,11 +206,14 @@ onBeforeUnmount(() => {
           <Search :size="16" aria-hidden="true" />
           <input v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索远端文件" />
         </label>
-        <button type="button" class="quiet" aria-label="刷新" :disabled="blocked || refreshing || !online" @click="notice = ''; refresh()">
+        <button v-if="retrying" type="button" class="quiet" :disabled="blocked || !canRequest" @click="directory.retryNow">
+          <RefreshCw :size="14" :class="{ spinning: restoring }" />立即重连
+        </button>
+        <button v-else type="button" class="quiet" aria-label="刷新" :disabled="blocked || refreshing || !canRequest" @click="notice = ''; refresh()">
           <RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? '刷新中' : '刷新' }}
         </button>
-        <button type="button" :disabled="blocked || !online" @click="show('upload')"><Upload :size="15" />上传备份</button>
-        <button v-if="!link && canLink" type="button" class="primary" :disabled="blocked || busy || !online" @click="emit('bind')">
+        <button type="button" :disabled="blocked || !canRequest" @click="show('upload')"><Upload :size="15" />上传备份</button>
+        <button v-if="!link && canLink" type="button" class="primary" :disabled="blocked || busy || !canRequest" @click="emit('bind')">
           <CloudUpload :size="15" />关联当前文档
         </button>
       </div>
@@ -225,7 +234,7 @@ onBeforeUnmount(() => {
               <div class="remote-name">
                 <span class="kind"><component :is="isLibraryName(item.name) ? Files : FileJson" :size="17" /></span>
                 <div>
-                  <button type="button" class="quiet" :title="item.name" :disabled="blocked || !online"
+                  <button type="button" class="quiet" :title="item.name" :disabled="blocked || !canRequest"
                     @click="inspect(item, 'view')">{{ displayName(item) }}</button>
                   <small>{{ isLibraryName(item.name) ? '文档库备份' : '工坊文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
                 </div>
@@ -241,18 +250,18 @@ onBeforeUnmount(() => {
                 </button>
                 <template v-else>
                   <button v-if="!isLibraryName(item.name) && canLink" type="button" class="quiet accent"
-                    :disabled="blocked || (!online && !byName(item.name))" @click="openRemote(item)">
+                    :disabled="blocked || (!canRequest && !byName(item.name))" @click="openRemote(item)">
                     {{ byName(item.name) ? '继续编辑' : '打开编辑' }}
                   </button>
-                  <button v-else type="button" class="quiet accent" :disabled="blocked || !online" @click="inspect(item, 'view')">查看</button>
-                  <FileActions v-if="!byName(item.name)" :name="item.name" :disabled="blocked || !online">
+                  <button v-else type="button" class="quiet accent" :disabled="blocked || !canRequest" @click="inspect(item, 'view')">查看</button>
+                  <FileActions v-if="!byName(item.name)" :name="item.name" :disabled="blocked || !canRequest">
                     <button v-if="!isLibraryName(item.name) && canLink" type="button" @click="inspect(item, 'view')"><Eye :size="14" />查看</button>
                     <button type="button" @click="inspect(item, 'update')"><CloudUpload :size="14" />更新远端文件</button>
                     <hr />
                     <button type="button" class="danger" @click="inspect(item, 'remove')"><Trash2 :size="14" />删除远端文件</button>
                   </FileActions>
                   <button v-else type="button" class="quiet inspect" aria-label="查看" title="查看远端文件"
-                    :disabled="blocked || !online" @click="inspect(item, 'view')"><Eye :size="16" /></button>
+                    :disabled="blocked || !canRequest" @click="inspect(item, 'view')"><Eye :size="16" /></button>
                 </template>
               </div>
             </div>
@@ -261,7 +270,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="hint">
         <span>{{ filtered.length }} 份远端文件</span>
-        <span>{{ !online ? '已离线，列表显示上次读取的文件。' : canLink ? '打开编辑会关联到本机，按 Ctrl / ⌘ + S 同步。上传备份只传一次。' :
+        <span>{{ retrying ? '列表显示上次读取的文件，' + retryText : !online ? '已离线，列表显示上次读取的文件。' : canLink ? '打开编辑会关联到本机，按 Ctrl / ⌘ + S 同步。上传备份只传一次。' :
           '本地存储不可用，暂时只能手动传输文件。' }}</span>
       </div>
     </template>
@@ -330,9 +339,9 @@ onBeforeUnmount(() => {
           </template>
           <template v-else-if="deletion && selected">
             <button type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />先下载副本</button>
-            <button type="submit" class="destructive" :disabled="blocked || typedName + extension !== deletion.name">直接删除远端文件</button>
+            <button type="submit" class="destructive" :disabled="blocked || !canRequest || typedName + extension !== deletion.name">直接删除远端文件</button>
           </template>
-          <button v-else type="submit" :class="action === 'remove' ? 'destructive' : 'primary'" :disabled="blocked">
+          <button v-else type="submit" :class="action === 'remove' ? 'destructive' : 'primary'" :disabled="blocked || !canRequest">
             {{ pending ? '正在处理…' : action === 'remove' ? '确认删除' : action === 'update' ? '确认更新' : '上传' }}
           </button>
         </footer>

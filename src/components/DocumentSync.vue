@@ -16,8 +16,12 @@ const { id, trigger, panel, open, close, native } = useFloatingPanel()
 const platform = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
 const time = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
-const { restoring } = directory
+const { restoring, retrying, retryText, canRequest } = directory
+// An unverified first upload keeps its explicit verification action.
+const showReconnect = computed(() => retrying.value && !conflict.value &&
+  (link.value ? !connection.value || connected.value : !error.value))
 const action = computed(() => {
+  if (showReconnect.value) return restoring.value ? { label: '重连中…', icon: LoaderCircle } : { label: '立即重连', icon: RefreshCw }
   if (restoring.value) return { label: '连接中…', icon: LoaderCircle }
   if (saving.value && !link.value) return { label: '上传中…', icon: LoaderCircle }
   if (!link.value) return { label: error.value ? '重试保存' : '保存至云端', icon: CloudUpload }
@@ -27,12 +31,14 @@ const action = computed(() => {
 })
 const hint = computed(() => {
   if (!online.value) return '联网后可继续同步'
+  if (showReconnect.value) return 'WebDAV 暂时不可用，' + retryText.value
   if (!link.value) return connection.value ? '上传至 ' + connection.value.base + ' 并开启自动同步' : '先连接 WebDAV，再确认保存此文档'
   if (!connected.value) return '连接原来的 WebDAV 账号和目录'
   return link.value.name + ' · 上次同步 ' + time.format(new Date(link.value.syncedAt))
 })
 const detail = computed(() => {
   if (!online.value) return !link.value && connection.value ? '离线 · 暂停上传' : ''
+  if (showReconnect.value) return restoring.value ? '本地文档已保留' : retryText.value
   if (restoring.value) return ''
   if (!link.value) return !connection.value ? '' : saving.value ? '等待云端确认' : error.value ? '本地文档已保留' : '上传后自动同步'
   if (!connected.value || error.value || conflict.value) return '本地文档已保留'
@@ -42,7 +48,8 @@ const detail = computed(() => {
 })
 function cloudAction() {
   close()
-  if (!link.value) emit('cloud')
+  if (showReconnect.value) directory.retryNow()
+  else if (!link.value) emit('cloud')
   else if (!connected.value) emit('settings')
   else if (conflict.value) emit('show', 'compare')
   else void save()
@@ -65,8 +72,8 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
 
 <template>
   <div class="sync-control" @keydown.esc.stop.prevent="close(true)">
-    <button type="button" class="cloud-action" :class="{ primary: connected && !link && online, attention: conflict || error }"
-      :disabled="disabled || saving || restoring || !online" :title="hint" :aria-description="hint" @click="cloudAction">
+    <button type="button" class="cloud-action" :class="{ primary: connected && !link && online && !showReconnect, attention: conflict || error && !showReconnect }"
+      :disabled="disabled || saving || !canRequest" :title="hint" :aria-description="hint" @click="cloudAction">
       <component :is="action.icon" :size="16" aria-hidden="true" :class="{ spinning: action.icon === LoaderCircle }" />{{ action.label }}
     </button>
     <button ref="trigger" type="button" class="save-status" :class="state.kind"
@@ -74,7 +81,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       title="保存与同步" @click="open = !open" @keydown.down.prevent="focusPanel">
       <span role="status">
         <StorageBadge :state="state" />
-        <small v-if="detail">{{ detail }}</small>
+        <small v-if="detail" :aria-hidden="showReconnect || undefined">{{ detail }}</small>
       </span>
       <ChevronDown :size="13" aria-hidden="true" />
     </button>
@@ -90,13 +97,17 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       <div v-if="connected && connection" class="destination" :title="connection.base">
         <Cloud :size="14" aria-hidden="true" /><span>{{ connection.base }}</span>
       </div>
-      <template v-if="link">
+      <template v-if="showReconnect">
+        <p class="warning">本地文档已保留。{{ retryText }}<br />恢复后会继续同步已开启自动上传的文档。</p>
+        <button v-if="!connection" type="button" @click="configure"><Settings2 :size="14" />重连设置</button>
+      </template>
+      <template v-else-if="link">
         <p v-if="!online" class="note">本机改动已保留。联网后可继续同步。</p>
         <p v-else-if="!connected" class="note">{{ connection ? '当前连接与文档不匹配，请切换回原来的目录和账号。' : '请重新连接原来的 WebDAV 目录和账号。' }}</p>
         <p v-else-if="conflict" class="warning">两端都有新改动，已暂停同步。请选择要保留的版本。</p>
         <p v-else-if="error" class="warning">{{ error }} 本机文档已保留。</p>
         <button v-if="online && !connected" class="primary" type="button" @click="configure"><Cloud :size="15" />{{ connection ? '切换 WebDAV 连接' : '连接 WebDAV' }}</button>
-        <button v-else-if="conflict" class="primary" type="button" :disabled="busy || disabled || !online" @click="show('compare')">
+        <button v-else-if="conflict" class="primary" type="button" :disabled="busy || disabled || !canRequest" @click="show('compare')">
           <Split :size="15" />比较两个版本
         </button>
         <AutoUploadSwitch v-else-if="connected" :enabled="link.auto" :disabled="busy || disabled" @change="setAutomatic">
@@ -107,7 +118,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         <p v-if="error" role="alert" class="warning">{{ error }}</p>
         <p v-if="connected">「保存至云端」会自动同步后续修改。要自定义文件名并手动同步，可选择「关联当前文档」。</p>
         <p v-else>连接自己的 WebDAV 目录后，可以在其他电脑上接着编辑。</p>
-        <button v-if="connected" class="primary" type="button" :disabled="busy || disabled || !online" @click="show('bind')">
+        <button v-if="connected" class="primary" type="button" :disabled="busy || disabled || !canRequest" @click="show('bind')">
           <CloudUpload :size="16" />关联当前文档
         </button>
         <button v-else class="primary" type="button" :disabled="disabled" @click="configure"><Cloud :size="16" />连接 WebDAV</button>
