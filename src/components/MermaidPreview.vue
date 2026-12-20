@@ -147,7 +147,8 @@ const props = defineProps<{
   activeDiagramIndex: number
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
-  insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling') => string | null
+  insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean) => string | null
+  draftNode?: { id: string; parent: string }
   errorMessage: string
   issueHint?: string
   isRendering: boolean
@@ -173,6 +174,7 @@ const emit = defineEmits<{
   styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
   deleteNodes: [nodeIds: string[]]
+  cancelInsert: []
   locateEdge: [edge: FlowchartEdge]
   editEdgeLabel: [edge: FlowchartEdge, label: string]
   deleteEdge: [fromNodeId: string, toNodeId: string, occurrence: number]
@@ -304,6 +306,8 @@ function prepareHistoryNavigation() {
   rememberPreviewPosition()
 }
 function cancelPendingFocus() {
+  // Moving away before the first paint must also discard the provisional graph.
+  if (pendingNode?.insertion?.edit) emit('cancelInsert')
   historyNodeAnchor = undefined
   pendingNode = undefined
 }
@@ -387,8 +391,8 @@ const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length 
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
-const canExport = computed(() => previewReady.value && !!props.exportImage && !props.isExporting)
-const canExportAll = computed(() => props.diagramCount > 1 && !props.isExporting)
+const canExport = computed(() => !props.draftNode && previewReady.value && !!props.exportImage && !props.isExporting)
+const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 && !props.isExporting)
 
 const baseSizeLabel = computed(() => {
   if (!props.preview) return '等待预览'
@@ -753,13 +757,23 @@ function closeInlineNodeEditor(restoreFocus = true) {
   if (restoreFocus) schedulePendingNodeFocusRestore()
 }
 
+function cancelNewNode(restoreFocus: boolean) {
+  const draft = props.draftNode
+  if (!draft) return
+  closeInlineNodeEditor(false)
+  cancelPendingFocus()
+  if (restoreFocus) setPendingNodeFocus(draft.parent)
+  emit('cancelInsert')
+}
+
 function handleInlineNodeEditorKeydown(event: KeyboardEvent) {
   event.stopPropagation()
   if (isComposingKey(event)) return
 
   if (event.key === 'Escape') {
     event.preventDefault()
-    closeInlineNodeEditor()
+    if (props.draftNode) cancelNewNode(true)
+    else closeInlineNodeEditor()
     return
   }
 
@@ -776,7 +790,12 @@ function saveInlineNodeLabel(restoreFocus = true) {
   if (!editor) return true
   const label = editor.label.trim()
   if (!label && restoreFocus) return false
-  if (label && label !== editableNodes.value.get(editor.nodeId)?.label &&
+  const renamed = label !== editableNodes.value.get(editor.nodeId)?.label
+  if (props.draftNode && !restoreFocus && (!label || !renamed)) {
+    cancelNewNode(false)
+    return true
+  }
+  if (label && (renamed || props.draftNode) &&
       (!isDiagramInteractionCurrent() || !props.editNodeLabel(editor.nodeId, label))) {
     inlineNodeEditorInput.value?.focus()
     return false
@@ -1020,13 +1039,13 @@ function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'si
   })
 }
 
-function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling', edit = false) {
-  insertAndFocus('rectangle', '新节点', nodeId, relation, edit)
+function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling') {
+  insertAndFocus('rectangle', '新节点', nodeId, relation, true)
 }
 
 function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false) {
   const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
-  const id = props.insertNode(shape, label, parent, relation)
+  const id = props.insertNode(shape, label, parent, relation, edit)
   if (id) pendingNode = { id, insertion: { parent, before, edit } }
   return id
 }
@@ -1355,6 +1374,11 @@ function handlePreviewKeydown(event: KeyboardEvent) {
     return
   }
 
+  if (event.key === 'Escape' && props.draftNode) {
+    event.preventDefault()
+    cancelNewNode(true)
+    return
+  }
   if (event.key === 'Escape' && nodeDrag.value) {
     event.preventDefault()
     cancelNodeDrag()
@@ -1409,7 +1433,7 @@ function handlePreviewKeydown(event: KeyboardEvent) {
       event.preventDefault()
       window.addEventListener('keydown', guardHeldTab, true)
       window.addEventListener('keyup', guardHeldTab, true)
-      createKeyboardNode(nodeId, 'child', true)
+      createKeyboardNode(nodeId, 'child')
       return
     }
     if (event.key === 'Enter') {
@@ -1495,7 +1519,10 @@ watch(
     const insertion = pendingNode?.insertion
     const parent = insertion?.parent && findEditableNodeById(insertion.parent)
     if (parent && insertion.before) alignAfterInsert(insertion.before, parent)
-    if (pendingNode?.insertion?.edit) openNodeLabelEditor(pendingNode.id)
+    if (pendingNode?.insertion?.edit && props.draftNode) {
+      openNodeLabelEditor(pendingNode.id)
+      if (!inlineEditingNode.value) cancelNewNode(true)
+    }
     schedulePendingNodeFocusRestore()
   },
   { flush: 'post' },
@@ -1520,10 +1547,12 @@ function handleWindowResize() {
   syncInlineNodeEditorPosition()
 }
 
+function documentHasFocus() { return document.hasFocus() }
+
 function handleWindowBlur() {
   releaseTabGuard()
   dismissPreviewTransientState()
-  saveInlineNodeLabel(false)
+  if (!props.draftNode) saveInlineNodeLabel(false)
 }
 
 onMounted(() => {
@@ -1787,7 +1816,7 @@ onBeforeUnmount(() => {
         maxlength="5000"
         rows="1"
         @keydown="handleInlineNodeEditorKeydown"
-        @blur="saveInlineNodeLabel(false)"
+        @blur="(!draftNode || documentHasFocus()) && saveInlineNodeLabel(false)"
         @pointerdown.stop
         @click.stop
         @dblclick.stop

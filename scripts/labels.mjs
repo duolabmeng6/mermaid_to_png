@@ -98,8 +98,10 @@ await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg 
     await page.keyboard.press('Tab')
     await inline.waitFor()
     assert.equal(await nodes.count(), 4)
+    assert.equal(await editor.inputValue(), source.replace('编辑', '"校对"'))
+    await inline.press('Enter')
+    await ready()
     assert.ok((await editor.inputValue()).includes('T --> newNode1['))
-    await inline.press('Escape')
   }
   console.log('All 14 flowchart shapes retain their delimiters and accept Tab after a rename')
 })

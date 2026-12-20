@@ -107,11 +107,15 @@ const previewTarget = computed(() => JSON.stringify([documentId.value, loadedRev
 // Local folding never enters documentContent, history, AI input or WebDAV.
 const localView = ref<string>()
 const exportScope = ref<'full' | 'visible'>('full')
-const viewCode = computed(() => localView.value ?? activeDiagramCode.value)
+const draftNode = shallowRef<{ id: string; parent: string; source: string }>()
+const viewCode = computed(() => draftNode.value?.source ?? localView.value ?? activeDiagramCode.value)
 const viewBlock = computed(() => activeDiagram.value && { ...activeDiagram.value, code: viewCode.value })
 const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fold:')
   ? expandAllMindmapBranches(viewCode.value) : viewCode.value)
-watch([activeDiagramCode, previewTarget], () => { localView.value = undefined }, { flush: 'sync' })
+watch([activeDiagramCode, previewTarget], () => {
+  localView.value = undefined
+  draftNode.value = undefined
+}, { flush: 'sync' })
 watch(previewTarget, () => { exportScope.value = 'full' })
 const { preview, errorMessage, isRendering, lastGood, retry } = useMermaidRenderer(
   viewCode,
@@ -496,13 +500,28 @@ function styleNodes(nodeIds: string[], appearance: NodeAppearance | null) {
   showToast(appearance ? '节点外观已更新，可撤销。' : '已移除节点自定义外观，可撤销。', 'success')
 }
 
+function cancelInsert() {
+  if (!draftNode.value) return
+  draftNode.value = undefined
+  toast.value = null
+}
+
+watch(errorMessage, error => {
+  if (error && draftNode.value) {
+    cancelInsert()
+    showToast('暂时无法在这里插入节点，原图已保留。', 'error')
+  }
+})
+
 function editNodeLabel(nodeId: string, nextLabel: string) {
   const diagram = viewBlock.value
   if (!diagram) return false
+  const draft = draftNode.value
+  if (draft && draft.id !== nodeId) return false
   const update = isMindmapSource(diagram.code) ? updateMindmapNodeLabel : updateFlowchartNodeLabel
   const next = update(diagram.code, nodeId, nextLabel)
   if (!commitDiagram(diagram, next, '无法定位这个节点，请重新双击或在左侧源码中编辑。')) return false
-  showToast('节点文字已更新，可撤销。', 'success')
+  showToast(draft ? '已插入节点，可撤销。' : '节点文字已更新，可撤销。', 'success')
   return true
 }
 
@@ -511,9 +530,10 @@ function insertNode(
   label: string,
   afterNodeId: string | null,
   relation: 'child' | 'sibling',
+  tentative = false,
 ) {
   const diagram = viewBlock.value
-  if (!diagram) return null
+  if (!diagram || draftNode.value) return null
   const mindmap = isMindmapSource(diagram.code)
   const sibling = relation === 'sibling'
   const mindmapShape: MindmapNodeShape = shape === 'diamond' ? 'hexagon' : shape
@@ -528,10 +548,18 @@ function insertNode(
     showToast('暂时无法在这里插入节点，请重新选择或在左侧源码中编辑。', 'error')
     return null
   }
+  const id = 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
+  if (tentative && afterNodeId) {
+    // Only the canvas sees the placeholder. One confirmed edit reaches
+    // source, undo, auto-save and sync, regardless of the time spent typing.
+    draftNode.value = { id, parent: afterNodeId, source: inserted.source }
+    showToast('输入名称后按 Enter 确认，Esc 取消', 'success')
+    return id
+  }
   if (!commitDiagram(diagram, inserted.source, '源码已经变化，请重新选择节点。')) return null
   const kind = sibling ? '同级节点' : afterNodeId ? '子节点' : '独立节点'
   showToast(`已插入${kind}，可撤销。`, 'success')
-  return 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
+  return id
 }
 
 function deleteNodes(nodeIds: string[]) {
@@ -859,6 +887,8 @@ onBeforeUnmount(() => {
           @style-nodes="styleNodes"
           @annotate-node="annotateNode"
           :insert-node="insertNode"
+          :draft-node="draftNode"
+          @cancel-insert="cancelInsert"
           :insert-step="insertStep"
           @locate-edge="locateEdge"
           @delete-nodes="deleteNodes"

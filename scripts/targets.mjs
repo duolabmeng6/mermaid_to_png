@@ -5,7 +5,10 @@ import { studio } from './studio.mjs'
 await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg, shot }) => {
   const zoom = page.getByLabel('预览缩放', { exact: true })
   const menu = page.getByRole('menu')
-  const dismiss = () => page.keyboard.press('Escape')
+  const dismiss = async () => {
+    await page.keyboard.press('Escape')
+    await ready()
+  }
   const label = page.getByLabel('连接线文字', { exact: true })
   const edges = page.locator('.diagram path.edge-hit-area')
   const expectSelected = async (ids) => {
@@ -71,6 +74,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await page.keyboard.press('Enter')
   const sibling = node('newNode1')
   await sibling.waitFor()
+  await inline.press('Enter')
   await ready()
   await focus(sibling)
   await expectSelected(['newNode1'])
@@ -78,6 +82,12 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await inline.waitFor()
   await focus(inline)
   await dismiss()
+  await focus(sibling)
+  assert.equal(await node('newNode2').count(), 0)
+  await page.keyboard.press('Tab')
+  await inline.fill('第二级')
+  await inline.press('Enter')
+  await ready()
   await focus(node('newNode2'))
   await expectSelected(['newNode2'])
   await page.keyboard.press('Control+Backspace')
@@ -92,8 +102,9 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
       direction +
       '\n' +
       Array.from({ length: 26 }, (_, i) => 'R --> N' + i + '[乙]').join('\n')
+    await load(graph)
     for (const id of ['N0', 'N25']) {
-      await load(graph)
+      assert.equal(await editor.inputValue(), graph)
       await node(id).click()
       await page.keyboard.press('Tab')
       await inline.waitFor()

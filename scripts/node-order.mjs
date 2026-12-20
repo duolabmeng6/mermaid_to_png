@@ -119,7 +119,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     const row = ['C', 'D', 'newNode1', 'newNode2']
     for (let i = 0; i < 2; i++) {
       await tab('B')
-      await inline.press('Escape')
+      await save('新节点')
     }
     const before = await geometry()
     await check(row, horizontal)
@@ -135,7 +135,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
       )
     }
     if (direction === 'TD') await shot('tab-branch-order')
-    await inline.press('Escape')
+    await save('新节点')
     const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
     await branchRoutes(horizontal, await readFile(await file.path(), 'utf8'))
     await page.getByRole('button', { name: '撤销上一步操作' }).click()
@@ -149,6 +149,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     await check(['E', 'newNode3', 'newNode4'], horizontal)
     await branchRoutes(horizontal)
     await inline.press('Escape')
+    await ready()
   }
   console.log(
     'Default feedback chart, stable nodes and uncrossed paths in all four directions, preview and SVG OK',
@@ -202,6 +203,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
   await tab('B')
   await check(siblings)
   await page.keyboard.press('Escape')
+  await ready()
   await load('flowchart TD\nA[甲]\nB[乙]\nC[丙]\nP --> A\nP --> B\nP --> C')
   const toggle = page.locator('button').filter({ hasText: '排序模式' }).first()
   await toggle.click()
@@ -212,6 +214,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
   await tab('A')
   await check(['C', 'A', 'B'])
   await page.keyboard.press('Escape')
+  await ready()
   await load('~~~mermaid\n---\nconfig:\n  layout: dagre\n---\nmindmap\n  父\n    甲\n    乙\n    丙\n~~~')
   await tab('node_2')
   await check(['node_1', 'node_2', 'node_4'])
@@ -243,6 +246,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     await tab('node_2')
     await check(['node_1', 'node_2', 'node_4'])
     await page.keyboard.press('Escape')
+    await ready()
     await pick(layout, 'source')
     await ready()
   }
@@ -261,6 +265,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     await tab('B')
     await check(siblings, vertical)
     await page.keyboard.press('Escape')
+    await ready()
   }
   for (const dir of ['TD', 'BT', 'LR', 'RL']) {
     for (const extra of ['Y --> D\nD --> Y', 'Z --> D\nD --> E\nE --> Z', 'S --> X', 'S --> Q\nQ --> X']) {
@@ -283,6 +288,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
       await tab('X')
       await verify()
       await inline.press('Escape')
+      await ready()
     }
   }
   // The editor inserts beside B, which changes the global indices of both
@@ -310,7 +316,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
   await tab('B')
   await check(['D', 'newNode1', 'Z'])
   assert.deepEqual(await strokes(), { ...colors, L_B_newNode1_0: colors.L_P_B_0 })
-  await inline.press('Escape')
+  await save('新节点')
   for (const id of ['newNode1', 'D']) {
     await node(id).click()
     await page.keyboard.press('Control+Backspace')
@@ -347,8 +353,9 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
         const target = order[n % order.length]
         await tab(target)
         await check(order, vertical)
+        assert.equal(await editor.inputValue(), source)
+        await save('确认步骤')
         assert.ok((await editor.inputValue()).includes(target + ' --> newNode1['))
-        await page.keyboard.press('Escape')
       },
     ),
     { numRuns: 20, seed: 78139, endOnFailure: true },

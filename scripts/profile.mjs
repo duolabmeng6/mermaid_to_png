@@ -133,7 +133,8 @@ try {
     const target = '.diagram .is-node-editable[data-id="' + id + '"]'
     await page.locator(target).click()
     await timers('tabBranch', target, '.inline-node-editor', '', () => page.keyboard.press('Tab'), 'keydown')
-    assert.ok((await editor.inputValue()).includes(id + ' --> newNode1'))
+    assert.equal(await editor.inputValue(), source)
+    await page.locator('.diagram .is-node-editable[data-id="newNode1"]').waitFor()
     await page.keyboard.press('Escape')
     await page.locator('.inline-node-editor').waitFor({ state: 'hidden' })
   }
