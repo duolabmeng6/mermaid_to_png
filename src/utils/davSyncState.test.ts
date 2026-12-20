@@ -19,6 +19,8 @@ describe('WebDAV 三方同步决策', () => {
     const result = syncPreview(shared + '更改后\n结束', shared + '初稿\n结束')
     expect(result.mark).toBe('更改后')
     expect(result.before.length).toBeLessThan(500)
+    const full = syncPreview(shared + '更改后\n结束', shared + '初稿\n结束', 'full')
+    expect(full).toMatchObject({ line: 10001, before: shared, mark: '更改后', after: '\n结束', clipped: false })
     expect(syncPreview('A\nB\nC', 'A\nB').mark).toBe('C')
     expect(syncPreview('A\nB', 'A\nB\nC').mark).toBe('')
   })

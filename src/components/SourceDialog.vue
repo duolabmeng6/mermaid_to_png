@@ -5,6 +5,8 @@ import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
 import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
+import { syncPreview } from '../utils/syncPreview'
+import SourcePreview from './SourcePreview.vue'
 import { REVISION_LIMIT } from '../utils/workDocuments'
 
 const props = defineProps<{
@@ -24,6 +26,10 @@ const history = doc.revisions ?? []
 const selected = ref(0)
 const draft = ref(example?.code ?? '')
 const candidate = computed(() => mode === 'clear' ? '' : example ? draft.value : history[selected.value]?.code ?? '')
+const comparison = computed(() => [
+  { label: '当前源码', preview: syncPreview(original, candidate.value, 'full') },
+  { label: '历史源码', preview: syncPreview(candidate.value, original, 'full') },
+])
 const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
@@ -87,7 +93,7 @@ function back() {
 </script>
 
 <template>
-  <dialog class="source-dialog" :class="{ compact: confirming }" ref="dialog" aria-labelledby="source-title"
+  <dialog class="source-dialog" :class="{ compact: confirming, comparing: mode === 'history' && history.length && !confirming }" ref="dialog" aria-labelledby="source-title"
     @cancel.prevent="!busy && back()" @close="emit('close')">
     <header>
       <h2 id="source-title">{{ title }}</h2>
@@ -117,7 +123,19 @@ function back() {
             <strong>{{ item.reason }}</strong><span>{{ time.format(Date.parse(item.at)) }}</span>
           </button>
         </div>
-        <pre tabindex="0" aria-label="历史源码">{{ candidate || '（空白文档）' }}</pre>
+        <div class="comparison">
+          <div class="comparison-note" role="status">
+            <template v-if="comparison[0].preview.line">
+              <strong>首处差异在第 {{ comparison[0].preview.line }} 行</strong>
+              <span>恢复时会用右侧版本替换当前源码</span>
+            </template>
+            <span v-else>与当前源码相同</span>
+          </div>
+          <section v-for="side in comparison" :key="side.label">
+            <h3>{{ side.label }}</h3>
+            <SourcePreview :preview="side.preview" :aria-label="side.label" />
+          </section>
+        </div>
       </div>
       <div v-else class="empty"><History :size="32"/>还没有保存的版本。清空或替换前会自动保留一份。</div>
     </main>
@@ -158,7 +176,19 @@ button:hover:enabled { background: var(--surface-hover); }
 .danger, .danger:hover:enabled { background: #be3148; color: white; }
 button:disabled { opacity: .5; cursor: default; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); height: min(380px, 53vh); margin-top: 14px; gap: 14px; }
-.versions { grid-template-columns: 222px 1fr; }
+.comparing { width: min(1130px, 94vw); }
+.versions { grid-template-columns: 192px minmax(0, 1fr); }
+.comparison {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.comparison-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.comparison-note span { color: var(--text-secondary); font-size: 12px; }
+.comparison section { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
+.comparison h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.comparison pre { tab-size: 2; }
+.comparison section:last-child h3 { color: var(--primary-strong); }
 textarea, .canvas, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
 .canvas { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; }
 .canvas pre { border: none; }

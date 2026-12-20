@@ -6,6 +6,7 @@ import type { DavSync, Resolution, RestoreCheck } from '../composables/useDavSyn
 import { cloudTitle } from '../utils/webDav'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
 import { getThemePreset } from '../data/themePresets'
+import SourcePreview from './SourcePreview.vue'
 import { changedSettings, syncPreview } from '../utils/syncPreview'
 import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { saveBlob } from '../utils/exportDiagram'
@@ -46,14 +47,7 @@ function download(doc: WorkDocument, label: string) {
   const title = doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
   saveBlob(new Blob([serializeWorkDocument(doc)], { type: 'application/json' }), title + '-' + label + DOCUMENT_EXTENSION)
 }
-function revealChange() {
-  dialog.value?.querySelectorAll<HTMLElement>('pre mark').forEach(mark => {
-    const pre = mark.parentElement
-    if (pre) pre.scrollTop = mark.offsetTop - pre.clientHeight / 3
-  })
-}
-onMounted(() => { dialog.value?.showModal(); revealChange() })
-watch(versions, revealChange, { flush: 'post' })
+onMounted(() => dialog.value?.showModal())
 watch(decision, value => {
   if (tabs && value) warning.value = '其他标签页又保存了修改，已更新比较内容，请重新核对。'
 })
@@ -146,7 +140,7 @@ async function submit() {
                 · <span :class="{ highlight: version.doc.settings.pngPadding !== version.other.settings.pngPadding }">留白 {{ version.doc.settings.pngPadding }}px</span>
               </small>
               <small v-if="version.changes" class="changed">{{ version.changes }}</small>
-              <pre tabindex="0" :aria-label="version.text + '源码'">{{ version.preview.before }}<mark v-if="version.preview.line" :class="{ point: !version.preview.mark.trim() }">{{ version.preview.mark }}</mark>{{ version.preview.after || (!version.doc.code ? '空白文档' : '') }}</pre>
+              <SourcePreview :preview="version.preview" :aria-label="version.text + '源码'" />
               <small v-if="version.preview.clipped">仅展示节选，可下载完整文档。</small>
           </section>
         </div>
@@ -229,12 +223,10 @@ button:disabled { opacity: .6; cursor: default; }
 .versions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 14px; }
 section { display: flex; flex-direction: column; padding: 14px; border-radius: 12px; border: 1px solid var(--border); }
 pre {
-  position: relative;
   background: var(--surface-soft); border-radius: 7px; margin: 10px 0 0; padding: 10px; font-size: 12px;
   white-space: pre-wrap; overflow-wrap: anywhere; flex: auto; min-height: 72px; max-height: clamp(120px, 29dvh, 265px); overflow: auto; color: var(--text-secondary);
 }
-mark.point { border-left: 2px solid #ad6605; }
-mark, .highlight, .changed { background: #fff0c7; color: #754506; border-radius: 3px; }
+.highlight, .changed { background: #fff0c7; color: #754506; border-radius: 3px; }
 .changed { display: block; padding: 2px 6px; margin-top: 4px; }
 .compare .primary { margin-left: auto; }
 </style>

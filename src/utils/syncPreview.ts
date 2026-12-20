@@ -10,8 +10,8 @@ function lineEnd(text: string, at: number) {
   return newline < 0 ? text.length : newline
 }
 
-export function syncPreview(text: string, other: string) {
-  const limit = 8192
+export function syncPreview(text: string, other: string, scope: 'excerpt' | 'full' = 'excerpt') {
+  const limit = scope === 'full' ? text.length : 8192
   let start = 0
   let line = 1
   while (start < text.length && text[start] === other[start]) {
