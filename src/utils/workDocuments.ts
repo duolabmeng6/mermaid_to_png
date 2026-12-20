@@ -1,5 +1,6 @@
 import { unzlibSync, zlibSync } from 'fflate'
 import { fromBase64, toBase64 } from './base64'
+import { readRecovery, type DiagramRecovery } from './diagramIssue'
 import { storedLink, type DavLink } from './davSyncState'
 import { isMermaidTheme } from '../data/themePresets'
 import { readDiagramAppearance, type NodeSizing } from './diagramAppearance'
@@ -18,7 +19,7 @@ export interface DocumentContent { code: string; settings: DocumentSettings }
 export const REVISION_LIMIT = 8
 export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
-  id: string; title: string; updatedAt: string; sync?: DavLink; revisions?: SourceRevision[]
+  id: string; title: string; updatedAt: string; sync?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
 }
 
 // Local source history never enters the document, library export, AI prompt or DAV payload.
@@ -96,17 +97,22 @@ export function serializeWorkDocument(document: WorkDocument): string {
   return JSON.stringify({ format: 'mermaid-image-studio-document', version: 1, title: document.title,
     ...parseDocumentContent(document) }, null, 2)
 }
-export function importWorkDocument(source: string): WorkDocument {
+export function importWorkDocument(source: string, includeRecovery = false): WorkDocument {
   const value = JSON.parse(source)
   if (!value || value.format !== 'mermaid-image-studio-document' || value.version !== 1 ||
       typeof value.title !== 'string') return fail()
   // Always create a new identity so imports cannot overwrite an existing document.
-  return createWorkDocument(value, value.title)
+  const document = createWorkDocument(value, value.title)
+  const recovery = includeRecovery && readRecovery(value.recovery)
+  if (recovery) document.recovery = recovery
+  return document
 }
 export function parseLibrary(source: string): DocumentLibrary {
   const value = JSON.parse(source)
   const library = validateLibrary(value)
   function history(doc: WorkDocument, index: number, list: WorkDocument[]) {
+    const recovery = readRecovery(list[index].recovery)
+    if (recovery) doc.recovery = recovery
     const revisions = list[index].revisions
     if (!Array.isArray(revisions)) return
     doc.revisions = revisions.slice(0, REVISION_LIMIT).filter(item =>

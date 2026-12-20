@@ -4,6 +4,7 @@ import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/
 import MermaidEditor from './components/MermaidEditor.vue'
 import type { DiagramExample } from './types/diagram'
 import ShortcutHelp from './components/ShortcutHelp.vue'
+import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useWorkDocuments } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
@@ -110,12 +111,13 @@ const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fo
   ? expandAllMindmapBranches(viewCode.value) : viewCode.value)
 watch([activeDiagramCode, previewTarget], () => { localView.value = undefined }, { flush: 'sync' })
 watch(previewTarget, () => { exportScope.value = 'full' })
-const { preview, errorMessage, isRendering } = useMermaidRenderer(
+const { preview, errorMessage, isRendering, lastGood, retry } = useMermaidRenderer(
   viewCode,
   theme,
   layout,
   nodeSizing,
   previewTarget,
+  activeDiagramCode,
 )
 
 const needFull = computed(() => exportScope.value === 'full' && fullCode.value !== viewCode.value)
@@ -133,6 +135,8 @@ const displayedErrorMessage = computed(() => {
   return errorMessage.value
 })
 
+const issue = computed(() => diagnoseDiagram(displayedErrorMessage.value,
+  activeDiagram.value, activeDiagramIndex.value, diagrams.value.length))
 const backgroundColor = computed(() => resolveBackgroundColor(background.value, theme.value))
 const batchProgressLabel = computed(() => {
   if (exportingType.value !== 'zip' || batchProgress.value.total === 0) return ''
@@ -167,10 +171,12 @@ async function locateSource(line = activeDiagram.value?.startLine ?? 1) {
   mermaidEditor.value?.locateLine(line)
 }
 
-function selectDiagram(index: number) {
-  if (index === activeDiagramIndex.value || !diagrams.value[index]) return
+function selectDiagram(index: number, failure?: string) {
+  if (!diagrams.value[index]) return
   if (mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
   activeDiagramIndex.value = index
+  const error = failure || (!isRendering.value && previewTarget.value === lastErrorTarget.value ? displayedErrorMessage.value : '')
+  if (error) void locateSource(diagnoseDiagram(error, activeDiagram.value, index, diagrams.value.length)?.line)
 }
 
 const documentContent = computed<DocumentContent>(() => ({
@@ -181,6 +187,36 @@ const documentContent = computed<DocumentContent>(() => ({
 
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const sync = useDavSync(documents, showToast)
+const lastErrorTarget = ref('')
+const RecoveryDialog = defineAsyncComponent(() => import('./components/RecoveryDialog.vue'))
+const viewingRecovery = ref(false)
+const storedRecovery = computed(() => matchingRecovery(documents.active.value?.recovery,
+  activeDiagram.value, activeDiagramIndex.value, diagrams.value.length))
+const recoveryCode = computed(() => {
+  const source = lastGood.value || storedRecovery.value?.code
+  return issue.value && !localView.value && source && source !== activeDiagramCode.value ? source : ''
+})
+watch([issue, isRendering, previewTarget, activeDiagramCode], (_, __, cleanup) => {
+  if (isRendering.value || localView.value !== undefined || !activeDiagram.value) return
+  lastErrorTarget.value = issue.value ? previewTarget.value : ''
+  const stored = storedRecovery.value?.code ?? ''
+  const backup = issue.value ? lastGood.value || stored : ''
+  if (stored === backup || backup === activeDiagramCode.value) return
+  const item = { code: backup, title: activeDiagram.value.title, count: diagrams.value.length, index: activeDiagramIndex.value }
+  const id = documentId.value
+  const expected = code.value
+  const timer = window.setTimeout(() => { void documents.rememberRecovery(id, expected, item) }, 350)
+  cleanup(() => window.clearTimeout(timer))
+}, { flush: 'post' })
+watch([previewTarget, activeDiagramCode], () => { viewingRecovery.value = false })
+function restoreDiagram() {
+  const source = recoveryCode.value
+  const next = source && activeDiagram.value && replaceMermaidBlockCode(code.value, activeDiagram.value, source)
+  if (!next) { showToast('图表已经变化，请重新打开。', 'error'); return }
+  viewingRecovery.value = false
+  updateSource(next)
+  showToast('已恢复这张图，可撤销。', 'success')
+}
 
 function closeSettings(destination?: SettingsDestination) {
   const returnToChat = settingsEntry.value === 'ai'
@@ -663,7 +699,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
+      <WorkDocumentBar ref="documentBar" :diagram-invalid="!!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
         @upload-error="showToast($event, 'error')" @imported="showToast($event, 'success')"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
       <div class="header-actions">
@@ -727,6 +763,8 @@ onBeforeUnmount(() => {
 
     <SourceDialog v-if="sourceAction" :action="sourceAction" :documents="documents" :source="code"
       :count="diagrams.length" @close="sourceAction = undefined" @done="showToast($event, 'success')" />
+    <RecoveryDialog v-if="viewingRecovery && recoveryCode" :source="recoveryCode" :settings="documentContent.settings"
+      @close="viewingRecovery = false" @restore="restoreDiagram" />
     <main class="workspace">
       <div
         class="workspace-grid"
@@ -742,6 +780,11 @@ onBeforeUnmount(() => {
           @update:model-value="updateSource"
           v-model:collapsed="editorCollapsed"
           :examples="diagramExamples"
+          :issue="issue"
+          :can-recover="!!recoveryCode"
+          @locate="locateSource(issue?.line)"
+          @retry="retry"
+          @recover="viewingRecovery = true"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"
           :diagram-count="diagrams.length"
@@ -780,7 +823,8 @@ onBeforeUnmount(() => {
           :export-error="exportError"
           v-model:export-scope="exportScope"
           :diagram-title="activeDiagram?.title || documents.active.value?.title || '当前图'"
-          @locate-source="locateSource()"
+          :issue-hint="issue?.hint"
+          @locate-source="locateSource(issue?.line)"
           :active-diagram-index="activeDiagramIndex"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"

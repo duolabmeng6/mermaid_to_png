@@ -341,6 +341,31 @@ try {
   assert.equal(puts(), start + 2)
   assert.deepEqual(errors, [])
   console.log('WebDAV · racing conditional writes, immediate review and confirmed remote version OK')
+
+  // Only the server's previous good block can accompany an incomplete edit.
+  // A completely new profile must be able to inspect it without local history.
+  const invalid = remote + '\n  E --> F{尚未完成'
+  await a.edit(invalid)
+  await a.editor.press('Control+s')
+  await a.state('源码已同步')
+  assert.equal(serverDoc().code, invalid)
+  assert.equal(serverDoc().recovery[0].code, remote)
+  assert.equal(serverDoc().revisions, undefined)
+  const c = await device()
+  await c.connect()
+  await c.click('打开编辑', c.panel)
+  await c.state('源码已同步')
+  assert.equal(await c.editor.inputValue(), invalid)
+  assert.match(await c.badge.innerText(), /暂时无法出图/)
+  await c.click('查看上次可用版')
+  await c.page.locator('dialog[open] img').waitFor()
+  await shot(c.page, 'recover-remote')
+  await c.click('恢复这张图')
+  await c.save()
+  assert.equal(serverDoc().code, remote)
+  assert.equal(serverDoc().recovery, undefined)
+  assert.deepEqual(errors, [])
+  console.log('WebDAV · invalid draft, previous remote block recovered in a clean profile and cleared after repair OK')
 } catch (e) {
   if (process.env.SHOTS) {
     for (const [i, context] of browser.contexts().entries()) await shot(context.pages()[0], 'sync-failed-' + i)

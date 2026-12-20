@@ -17,11 +17,12 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'update:activeDiagramIndex': [value: number]
+  'update:activeDiagramIndex': [value: number, failure?: string]
 }>()
 
 // One isolated image per distinct diagram. Mermaid may emit unprefixed
 // participant IDs, which would collide across inline SVGs in the same document.
+const failures = new Map<string, string>()
 const thumbnails = reactive(new Map<string, string>())
 const keys = computed<string[]>((previous) => {
   const { diagrams, theme, layout, nodeSizing } = props
@@ -55,6 +56,7 @@ function releaseUnused(keep: Set<string>) {
     if (url && keep.has(key)) continue
     if (url) URL.revokeObjectURL(url)
     thumbnails.delete(key)
+    failures.delete(key)
   }
 }
 onBeforeUnmount(() => releaseUnused(new Set()))
@@ -76,8 +78,11 @@ watch([keys, nearby], ([next, visible], [previous], cleanup) => {
         })
         if (signal.aborted) return
         thumbnails.set(key, URL.createObjectURL(createSvgBlob(result.svg, 'transparent')))
-      } catch {
-        if (!signal.aborted) thumbnails.set(key, '')
+      } catch (error) {
+        if (!signal.aborted) {
+          thumbnails.set(key, '')
+          failures.set(key, String(error).slice(0, 1200))
+        }
       }
     }
   }
@@ -111,7 +116,7 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
           :disabled="isExporting"
           :aria-label="diagramLabel(diagram, index)"
           :aria-current="index === activeDiagramIndex ? 'true' : undefined"
-          @click="emit('update:activeDiagramIndex', index)"
+          @click="emit('update:activeDiagramIndex', index, failures.get(keys[index]))"
         >
           <span
             class="thumbnail-preview"
@@ -127,7 +132,7 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
               draggable="false"
             />
             <span v-else-if="thumbnails.has(keys[index])" class="thumbnail-status">
-              渲染失败
+              渲染失败 · 定位
             </span>
             <span v-else class="thumbnail-status">
               正在渲染…

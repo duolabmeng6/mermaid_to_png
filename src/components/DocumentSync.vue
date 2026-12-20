@@ -10,7 +10,7 @@ import { useFloatingPanel } from '../composables/useFloatingPanel'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
 
-const props = defineProps<{ sync: DavSync; status: string; disabled: boolean }>()
+const props = defineProps<{ sync: DavSync; status: string; disabled: boolean; invalid: boolean }>()
 const emit = defineEmits<{ cloud: []; manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
 const { link, active, connected, connection, busy, saving, stateOf, error, conflict, online, save, setAutomatic, directory } = props.sync
 const { id, trigger, panel, open, close, native } = useFloatingPanel()
@@ -45,6 +45,7 @@ const detail = computed(() => {
   if (!connected.value || error.value || conflict.value) return '本地文档已保留'
   if (saving.value) return '已保存到本地'
   if (link.value.dirty) return link.value.auto ? '3 秒后自动上传' : '按 ' + platform + ' 同步'
+  if (props.invalid && stateOf(active.value).kind === 'synced') return '暂时无法出图'
   return (link.value.auto ? '自动同步' : '手动同步') + ' · ' + clock.format(new Date(link.value.syncedAt))
 })
 function cloudAction() {
@@ -57,7 +58,8 @@ function cloudAction() {
 }
 const state = computed(() => {
   if (props.status !== '已保存') return { kind: 'working' as const, title: props.status }
-  return stateOf(!link.value && saving.value ? undefined : active.value)
+  const storage = stateOf(!link.value && saving.value ? undefined : active.value)
+  return props.invalid && storage.kind === 'synced' ? { ...storage, title: '源码已同步' } : storage
 })
 watch(() => active.value?.id, () => close())
 async function focusPanel() {

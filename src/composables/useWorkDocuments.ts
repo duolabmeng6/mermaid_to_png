@@ -1,3 +1,4 @@
+import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
@@ -205,6 +206,23 @@ export function useWorkDocuments(
     if (current && !copy && update.kind === 'pull') activate(next)
     return true
   }
+  // A recovery copy is local metadata; it does not set sync.dirty.
+  function rememberRecovery(id: string, expected: string, item: DiagramRecovery) {
+    capture()
+    const doc = active.value
+    if (!doc || doc.id !== id || doc.code !== expected) return false
+    const other = (doc.recovery ?? []).filter(old => old.index !== item.index)
+    const next = { ...toRaw(doc) }
+    const recovery = readRecovery(item.code ? [item, ...other].slice(0, 8) : other)
+    if (item.code && !recovery) return false
+    if (recovery) next.recovery = recovery
+    else delete next.recovery
+    if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true
+    // A full browser store must not sacrifice the draft for a recovery copy.
+    if (!storageConflict) persist()
+    return false
+  }
+
   function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap') {
     const template = documentTemplates.find(item => item.id === templateId)
     if (!template || !title.trim()) return false
@@ -494,7 +512,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    findDocument, saveNow, applySync: edit(applySync),
+    findDocument, saveNow, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),

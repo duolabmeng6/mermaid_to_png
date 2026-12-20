@@ -266,7 +266,7 @@ function decodeFile(entry: DavEntry, { source, etag }: { source: string; etag: s
   try {
     return isLibraryName(entry.name)
       ? { ...file, kind: 'library', file: parseLibraryFile(source) }
-      : { ...file, kind: 'document', document: importWorkDocument(source) }
+      : { ...file, kind: 'document', document: importWorkDocument(source, true) }
   } catch { throw new Error('远端文件内容损坏或格式不匹配，未执行操作。') }
 }
 

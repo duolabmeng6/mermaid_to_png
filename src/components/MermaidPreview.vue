@@ -146,6 +146,7 @@ const props = defineProps<{
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling') => string | null
   errorMessage: string
+  issueHint?: string
   isRendering: boolean
   isExporting: boolean
   exportingType: 'svg' | 'zip' | ''
@@ -1800,8 +1801,8 @@ onBeforeUnmount(() => {
 
       <div v-if="errorMessage && !svgMarkup && !isRendering" class="empty-state preview-error" role="status">
         <span class="empty-icon"><AlertTriangle :size="25" /></span>
-        <h3>{{ diagramCount > 1 ? '第 ' + (activeDiagramIndex + 1) + ' 张 · ' : '' }}{{ diagramTitle }} 暂时无法预览</h3>
-        <p>请检查这张图的 Mermaid 源码。</p>
+        <h3>{{ diagramTitle }} 暂时无法预览</h3>
+        <p>{{ issueHint || '请检查这张图的 Mermaid 源码。' }}</p>
         <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
       <div v-else-if="!svgMarkup && !isRendering" class="empty-state">

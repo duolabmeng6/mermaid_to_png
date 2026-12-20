@@ -73,23 +73,25 @@ export function useMermaidRenderer(
   layout: Ref<DiagramLayout>,
   nodeSizing: Ref<NodeSizing>,
   target: Readonly<Ref<string>>,
+  savedCode: Readonly<Ref<string>> = code,
 ) {
   const preview = shallowRef<RenderedMermaidDiagram | null>(null)
+  const lastGood = ref('')
+  const attempt = ref(0)
   const errorMessage = ref('')
   const isRendering = ref(false)
 
   // The document bar restores the saved document before this hook runs.
   onMounted(() => {
-    watch([code, theme, layout, nodeSizing, target], ([source, selectedTheme, selectedLayout, sizing, owner], previous, cleanup) => {
+    watch([code, theme, layout, nodeSizing, target, attempt], ([source, selectedTheme, selectedLayout, sizing, owner], previous, cleanup) => {
       // A last good render is only a typing aid for the same document and block.
       const switched = owner !== previous[4]
-      if (switched) {
+      if (switched || !source.trim()) {
+        lastGood.value = ''
         preview.value = null
         errorMessage.value = ''
       }
       if (!source.trim()) {
-        preview.value = null
-        errorMessage.value = ''
         isRendering.value = false
         return
       }
@@ -100,6 +102,7 @@ export function useMermaidRenderer(
         try {
           const result = await renderMermaidDiagram(source, selectedTheme, selectedLayout, sizing, { signal })
           if (signal.aborted) return
+          if (source === savedCode.value) lastGood.value = source
           preview.value = result
           errorMessage.value = ''
         } catch (error) {
@@ -120,7 +123,7 @@ export function useMermaidRenderer(
     }, { immediate: true })
   })
 
-  return { preview, errorMessage, isRendering }
+  return { preview, errorMessage, isRendering, lastGood, retry: () => attempt.value++ }
 }
 
 async function renderDiagram(

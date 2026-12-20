@@ -18,6 +18,8 @@ const props = defineProps<{
   modelValue: string
   examples: DiagramExample[]
   errorMessage: string
+  issue?: { hint: string; line: number }
+  canRecover: boolean
   isRendering: boolean
   collapsed: boolean
   diagramCount: number
@@ -29,6 +31,9 @@ const emit = defineEmits<{
   'update:collapsed': [value: boolean]
   example: [value: DiagramExample]
   versions: []
+  retry: []
+  locate: []
+  recover: []
   clear: []
 }>()
 
@@ -289,8 +294,13 @@ watch(
       <div v-if="errorMessage" class="error-card" role="alert">
         <AlertTriangle :size="17" />
         <div>
-          <strong>内容暂时无法渲染</strong>
-          <pre>{{ errorMessage }}</pre>
+          <strong>{{ issue?.hint || '内容暂时无法渲染' }}</strong>
+          <div class="repair-actions">
+            <button type="button" @click="emit('locate')">前往第 {{ issue?.line ?? 1 }} 行</button>
+            <button type="button" :disabled="isRendering" @click="emit('retry')">重试渲染</button>
+            <button v-if="canRecover" type="button" :disabled="isRendering" @click="emit('recover')">查看上次可用版</button>
+          </div>
+          <details><summary>技术详情</summary><pre>{{ errorMessage }}</pre></details>
         </div>
       </div>
 
@@ -557,6 +567,11 @@ watch(
   font-size: 12px;
 }
 
+.error-card > div { min-width: 0; }
+.repair-actions { display: flex; gap: 14px; flex-wrap: wrap; margin-block: 6px; }
+.repair-actions button, .error-card summary { padding: 0; color: inherit; font: inherit; cursor: pointer; background: transparent; border: 0; }
+.repair-actions button { color: var(--primary-strong); font-weight: 600; }
+.repair-actions button:hover, .error-card summary:hover { text-decoration: underline; }
 .error-card pre {
   margin: 0;
   white-space: pre-wrap;

@@ -23,7 +23,7 @@ import {
   type DocumentSort, type WorkDocument,
 } from '../utils/workDocuments'
 
-const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean }>()
+const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean; diagramInvalid: boolean }>()
 const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
 const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
 const DavSyncDialog = defineAsyncComponent(() => import('./DavSyncDialog.vue'))
@@ -327,7 +327,7 @@ async function submitAction() {
     <button type="button" class="create" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>
     <input ref="fileInput" type="file" accept=".json,application/json" hidden
       @change="readFile" @cancel="pickingLibrary = false" />
-    <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy"
+    <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy" :invalid="diagramInvalid"
       @cloud="saveToCloud()" @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
     <span v-else role="status" class="save-status notice">{{ status }}
       <button v-if="documents.tabConflict.value" type="button" @click="syncAction = 'tabs'">对比版本</button>

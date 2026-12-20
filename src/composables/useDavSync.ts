@@ -2,6 +2,8 @@ import { computed, onBeforeUnmount, onMounted, shallowReactive, watch } from 'vu
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
 import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
 import { LIBRARY_KEY, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
+import { draftPayload } from '../utils/diagramIssue'
+import { renderMermaidDiagram } from './useMermaidRenderer'
 import { useDavTitles } from './useDavTitles'
 import { useDavDirectory } from './useDavDirectory'
 import type { WorkDocuments } from './useWorkDocuments'
@@ -301,7 +303,15 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
           // Another computer can win between our last read and conditional
           // PUT. Read its version for review, never retry a rejected PUT here.
           let rejected: DavRevisionConflict | undefined
-          try { await writeSyncFile(session, file, local, signal) }
+          const { theme, layout, nodeSizing } = current.settings
+          const payload = await draftPayload(local, file.document, async source => {
+            try {
+              await renderMermaidDiagram(source, theme, layout, nodeSizing, { signal, priority: 'export' })
+              return true
+            } catch { signal.throwIfAborted(); return false }
+          })
+          ensureCurrent()
+          try { await writeSyncFile(session, file, payload, signal) }
           catch (e) {
             if (!(e instanceof DavRevisionConflict)) throw e
             rejected = e
