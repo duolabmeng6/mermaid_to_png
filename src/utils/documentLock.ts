@@ -1,8 +1,9 @@
-import { LIBRARY_KEY, LibraryConflict } from './workDocuments'
+import { LIBRARY_KEY, LibraryConflict, localWriteId } from './workDocuments'
 
 // A localStorage change can reach other processes after a transaction ends.
 // Compare a generation inside IndexedDB too. Never store document data here.
-function transaction<T>(mode: IDBTransactionMode, run: (generation: number, store: IDBObjectStore) => T) {
+type Generation = number | string
+function transaction<T>(mode: IDBTransactionMode, run: (generation: Generation, store: IDBObjectStore) => T) {
   return new Promise<T>((resolve, reject) => {
     const open = window.indexedDB.open(LIBRARY_KEY, 1)
     open.onupgradeneeded = () => open.result.createObjectStore('writes')
@@ -36,20 +37,24 @@ export function createDocumentLock(snapshot: () => string | null) {
   try { if (!window.indexedDB) return } catch { return }
   // Start sampling when the library is loaded, not on the first edit.
   const baseline = transaction('readonly', generation => generation).catch(() => null)
-  let expected: number | undefined
+  let expected: Generation | undefined
   return async <T>(action: () => T) => {
     const initial = await baseline
     if (initial === null) throw new Error('无法读取文档版本')
     return transaction('readwrite', (generation, store) => {
       const before = snapshot()
-      // A peer may have finished while we waited. Only rebase one generation
-      // when its value is already visible to the synchronous compare-and-save.
-      const delta = generation - (expected ?? initial)
-      if (delta !== 0 && (delta !== 1 || localStorage.getItem(LIBRARY_KEY) === before)) throw new LibraryConflict()
+      // The storage event may already have rebased our document while this
+      // transaction waited. Accept that snapshot only when the peer's exact
+      // write is visible; a stale process must never overwrite a newer write.
+      if (generation !== (expected ?? initial) &&
+        generation !== localWriteId(localStorage.getItem(LIBRARY_KEY))) throw new LibraryConflict()
       const result = action()
-      if (snapshot() !== before) {
-        expected = generation + 1
-        store.put(expected, 0)
+      const after = snapshot()
+      expected = generation
+      const id = localWriteId(after)
+      if (id && after !== before && id !== generation) {
+        expected = id
+        store.put(id, 0)
       }
       return result
     })

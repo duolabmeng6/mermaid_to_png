@@ -168,6 +168,13 @@ export function parseBackup(source: string): DocumentLibrary {
 
 export class LibraryConflict extends Error {}
 
+// The IndexedDB lock stores only this opaque id. Keep it at the beginning
+// so checking a multi-megabyte snapshot never needs a second JSON parse.
+const writePrefix = /^\{"localWriteId":"([a-f0-9-]{36})",/
+export function localWriteId(snapshot: string | null) {
+  return snapshot && writePrefix.exec(snapshot)?.[1]
+}
+
 export function saveLibrary(
   storage: Pick<Storage, 'getItem' | 'setItem'>,
   library: DocumentLibrary,
@@ -175,8 +182,10 @@ export function saveLibrary(
 ): string {
   const previous = storage.getItem(LIBRARY_KEY)
   if (snapshot && previous !== snapshot.source) throw new LibraryConflict()
-  const serialized = JSON.stringify(library)
-  if (previous === serialized) return serialized
+  const content = JSON.stringify(library)
+  if (previous?.replace(writePrefix, '{') === content) return previous
+  const serialized = typeof window !== 'undefined' && !window.navigator?.locks
+    ? '{"localWriteId":"' + crypto.randomUUID() + '",' + content.slice(1) : content
   validateLibrary(library)
   let backup: string | undefined
   if (previous) {

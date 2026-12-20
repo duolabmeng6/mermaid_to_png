@@ -86,7 +86,34 @@ try {
     assert.equal(await editor(a).inputValue(), '')
     assert.equal(await a.getByText(/其他标签页已修改/).count(), 0)
     await Promise.all([editor(a).fill(codes[0]), editor(b).fill(codes[1])])
+    if (fallback) {
+      // Force the first tab's storage event to arrive in the second tab
+      // while its save is still queued behind the IndexedDB transaction.
+      await Promise.all([a, b].map(tab => tab.evaluate(() => {
+        const put = IDBObjectStore.prototype.put
+        IDBObjectStore.prototype.put = function (...args) {
+          IDBObjectStore.prototype.put = put
+          const request = put.apply(this, args)
+          const deadline = performance.now() + 5000
+          const hold = () => {
+            if (!window.release && performance.now() < deadline) this.get(0).onsuccess = hold
+          }
+          hold()
+          return request
+        }
+        window.receivedWrite = false
+        window.addEventListener('storage', e => {
+          if (e.key === 'mermaid-image-studio:documents:v1') window.receivedWrite = true
+        })
+      })))
+    }
     await Promise.all([editor(a).press('Control+s'), editor(b).press('Control+s')])
+    if (fallback) {
+      await Promise.any([a, b].map(tab => tab.waitForFunction(() => window.receivedWrite)))
+      await Promise.all([a, b].map(tab => tab.evaluate(() => { window.release = true })))
+      await Promise.all([a, b].map(tab => tab.locator('.save-status').filter({ hasText: /已保存|其他标签页/ }).waitFor()))
+      for (const tab of [a, b]) assert.doesNotMatch(await tab.locator('.save-status').innerText(), /其他标签页/)
+    }
     await Promise.all([saved(a), saved(b)])
     const list = (await read(b)).documents
     assert.equal(list.find(d => d.title === '参考图').code, codes[0])
