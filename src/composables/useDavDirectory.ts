@@ -1,8 +1,9 @@
 import { shallowRef } from 'vue'
-import { davSession, listDav, type DavConnection, type DavEntry, type DavSession } from '../utils/webDav'
+import { DavAuthenticationError, davSession, listDav, type DavConnection, type DavEntry, type DavSession } from '../utils/webDav'
 
 export function useDavDirectory() {
   const connection = shallowRef<DavSession>()
+  const expired = shallowRef(false)
   const entries = shallowRef<DavEntry[]>([])
   let readAt = -Infinity
 
@@ -12,14 +13,23 @@ export function useDavDirectory() {
     signal.throwIfAborted()
     entries.value = items
     readAt = performance.now()
+    expired.value = false
     connection.value = session
     return session
   }
 
   function disconnect() {
+    expired.value = false
     connection.value = undefined
     entries.value = []
     readAt = -Infinity
+  }
+
+  function expire(session: DavSession | undefined, error: unknown) {
+    if (!session || session !== connection.value || !(error instanceof DavAuthenticationError)) return false
+    disconnect()
+    expired.value = true
+    return true
   }
 
   async function refresh(signal: AbortSignal) {
@@ -33,6 +43,6 @@ export function useDavDirectory() {
 
   function invalidate() { readAt = -Infinity }
 
-  return { connection, entries, connect, disconnect, refresh, invalidate,
+  return { connection, entries, connect, disconnect, expired, expire, refresh, invalidate,
     isFresh: () => performance.now() - readAt < 10_000 }
 }

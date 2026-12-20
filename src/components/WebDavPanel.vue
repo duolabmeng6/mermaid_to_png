@@ -22,7 +22,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ archive: [file: LibraryFile, name: string]; opened: []; settings: []; bind: [] }>()
 const { directory, connection, byName, link, busy, online } = props.sync
-const { entries } = directory
+const { entries, expired } = directory
 const query = ref('')
 const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
@@ -67,20 +67,23 @@ function suggestName() {
 }
 async function run<T>(task: (signal: AbortSignal) => Promise<T>, file = '') {
   if (blocked.value) return
+  const session = connection.value
   pending.value = true
   loadingName.value = file
   error.value = notice.value = ''
   current = new AbortController()
   const { signal } = current
   try { return await task(signal) }
-  catch (e) { if (!signal.aborted) error.value = e instanceof Error ? e.message : '操作失败，请重试。' }
-  finally {
+  catch (e) {
+    if (!signal.aborted && !directory.expire(session, e)) error.value = e instanceof Error ? e.message : '操作失败，请重试。'
+  } finally {
     current = undefined
     loadingName.value = ''
     pending.value = false
   }
 }
 async function refresh(afterWrite = false) {
+  const session = connection.value
   listing?.abort()
   listing = new AbortController()
   const { signal } = listing
@@ -89,7 +92,7 @@ async function refresh(afterWrite = false) {
   refreshing.value = true
   try { await directory.refresh(signal) }
   catch (e) {
-    if (!signal.aborted) error.value = afterWrite ? '操作已完成，但列表刷新失败，请重新刷新。' :
+    if (!signal.aborted && !directory.expire(session, e)) error.value = afterWrite ? '操作已完成，但列表刷新失败，请重新刷新。' :
       e instanceof Error ? e.message : '无法刷新，请重试。'
   } finally { if (!signal.aborted) refreshing.value = false }
 }
@@ -180,6 +183,7 @@ function cancel() {
 }
 watch(connection, () => {
   cancel()
+  dialog.value?.close()
   query.value = notice.value = error.value = ''
 })
 onMounted(() => {
@@ -198,7 +202,7 @@ onBeforeUnmount(() => {
   <section class="dav-panel" aria-label="WebDAV 文件" :aria-busy="pending || refreshing">
     <div v-if="!connection" class="connect">
       <span class="symbol"><Cloud :size="30" /></span>
-      <h4>在另一台电脑上继续编辑</h4>
+      <h4>{{ expired ? '登录已失效，请重新连接' : '在另一台电脑上继续编辑' }}</h4>
       <p>首次使用，先将本地文档关联到 WebDAV。<br />已有远端文件，连接后选择「打开编辑」。</p>
       <button type="button" class="primary" @click="emit('settings')"><Cloud :size="16" />连接 WebDAV</button>
     </div>

@@ -13,6 +13,7 @@ const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
   '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
 const changed = '远端文件已变化，请刷新列表并重新查看后再操作。'
 export class DavRevisionConflict extends Error {}
+export class DavAuthenticationError extends Error {}
 
 export class DavDeleteConfirmation extends Error {
   constructor(private readonly base: string, private readonly username: string, readonly name: string, private readonly tag: string) {
@@ -166,12 +167,13 @@ async function request(connection: DavConnection, signal: AbortSignal,
         }
       } else await response.body?.cancel().catch(() => {})
       const text = 'HTTP ' + response.status + ' · ' + message(response.status)
+      if (response.status === 401) throw new DavAuthenticationError(text)
       if (response.status === 412) throw new DavRevisionConflict(text)
       throw new Error(text)
     }
     const limit = method === 'PROPFIND' ? maxListingBytes : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
     const source = method === 'GET' || method === 'PROPFIND' ? await boundedText(response, limit) : ''
-    if (method === 'PUT' || method === 'DELETE') await response.body?.cancel().catch(() => {})
+    if ((method === 'PUT' || method === 'DELETE') && response.body) void boundedText(response, 4096).catch(() => {})
     combined.throwIfAborted()
     return { source, etag: strongTag(response.headers.get('etag')) }
   } catch (error) {

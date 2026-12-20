@@ -88,7 +88,8 @@ function disconnect() {
         <div class="explain">
           <Monitor :size="17" />
           <div>
-            <strong>{{ hasLinks ? '重新连接原来的账号和目录' : '默认只保存在本地' }}</strong>
+            <strong v-if="directory.expired.value">登录已失效，请重新连接</strong>
+            <strong v-else>{{ hasLinks ? '重新连接原来的账号和目录' : '默认只保存在本地' }}</strong>
             <p>{{ hasLinks ? '连接后会检查已关联的文档。开启了自动上传的文档会继续同步本机修改。' :
               '连接后可以浏览远端文件。只有主动关联或从远端打开编辑的文档会同步。' }}</p>
           </div>

@@ -36,7 +36,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   const scheduled = new Map<string, string>()
   const jobs = shallowReactive(new Map<string, AbortController>())
   const checking = shallowReactive(new Set<string>())
-  const tags = shallowReactive(new Map<string, string>())
+  const tags = shallowReactive(new Map<string, string | null>())
   const queue = new Map<string, Intent>()
   const errors = shallowReactive(new Map<string, string>())
   const conflicts = shallowReactive(new Map<string, Conflict>())
@@ -53,13 +53,15 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     const { id } = doc
     if (jobs.has(id) && !checking.has(id)) return { kind: 'working', title: 'WebDAV 同步中…' }
     if (!online.value) return { kind: 'paused', title: target.dirty ? '离线 · 待同步' : '离线 · 已保存' }
+    if (directory.expired.value) return { kind: 'paused', title: 'WebDAV 需重连' }
     if (!connection.value || target.account !== connection.value.account) {
       return { kind: 'paused', title: target.dirty ? '待连接同步' : connection.value ? '其他 WebDAV 目录' : 'WebDAV 未连接' }
     }
     if (conflicts.has(id)) return { kind: 'conflict', title: '版本冲突' }
     if (errors.has(id)) return { kind: 'error', title: '同步失败' }
     if (target.dirty) return { kind: 'pending', title: 'WebDAV 待同步' }
-    if (checking.has(id) && !tags.has(id)) return { kind: 'working', title: '正在核对…' }
+    if (checking.has(id) && !tags.get(id)) return { kind: 'working', title: '正在核对…' }
+    if (tags.get(id) === null) return { kind: 'linked', title: '远端有变化' }
     if (!tags.has(id)) return { kind: 'linked', title: '已关联 WebDAV' }
     return { kind: 'synced', title: 'WebDAV 已同步' }
   }
@@ -138,6 +140,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       tags.set(id, file.entry.etag)
       notify('已关联 WebDAV，另一台电脑可以打开编辑', 'success')
     } catch (e) {
+      if (!signal.aborted) directory.expire(session, e)
       throw new Error((created ? '文件已上传，但未建立同步关联。' : '') + message(e))
     } finally { finish(id, controller) }
   }
@@ -204,7 +207,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (upload && !await docs.saveNow()) throw new Error(localError)
       // Only idle polls use a cached ETag. Explicit saves and refocusing the
       // editor re-read the document, including on servers that reuse tags.
-      const tag = intent === 'poll' && !previous.dirty && !errors.has(id) ? tags.get(id) : undefined
+      const tag = intent === 'poll' && !previous.dirty && !errors.has(id) ? tags.get(id) ?? undefined : undefined
       const sent = upload ? serializeWorkDocument(ensureCurrent()) : undefined
       const file = await readSyncFile(session, previous.name, signal, tag)
       if (!file) return true
@@ -275,7 +278,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       conflicts.delete(id)
       return true
     } catch (e) {
-      if (!signal.aborted) {
+      if (!signal.aborted && !directory.expire(session, e)) {
         errors.set(id, message(e))
         if (manual) notify('同步未完成，请查看顶部保存状态', 'error')
       }
@@ -351,6 +354,20 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     online.value = navigator.onLine
     if (online.value) reconnect()
   }
+  watch(directory.expired, expired => {
+    if (expired) notify('WebDAV 登录已失效，请重新连接。本地文档已保留。', 'error')
+  })
+  watch(directory.entries, entries => {
+    if (!connection.value || !tags.size) return
+    const revisions = new Map(entries.map(item => [item.name, item.etag]))
+    for (const [name, doc] of linkedDocuments.value) {
+      const verified = tags.get(doc.id)
+      const latest = revisions.get(name)
+      if (!verified || latest === '' || latest === verified) continue
+      tags.set(doc.id, null)
+      if (doc.id === currentId.value) checkAfterDialog = true
+    }
+  })
   watch(connection, () => { reset(); if (connection.value) reconnect() }, { flush: 'sync' })
   watch(currentId, () => {
     if (document.querySelector('dialog[open]')) checkAfterDialog = !!link.value && connected.value

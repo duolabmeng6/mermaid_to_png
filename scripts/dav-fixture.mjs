@@ -58,7 +58,7 @@ const server = createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, PROPFIND, GET, PUT, DELETE')
   if (options.expose) res.setHeader('Access-Control-Expose-Headers', 'ETag')
   if (method === 'OPTIONS') return end(204)
-  if (!headers.authorization || headers.authorization !== auth && headers.authorization !== options.allow) return end(401, 'private auth details')
+  if (options.expired || !headers.authorization || headers.authorization !== auth && headers.authorization !== options.allow) return end(401, 'private auth details')
   let body = ''
   req.setEncoding('utf8')
   for await (const piece of req) body += piece

@@ -41,7 +41,7 @@ function close(action?: SettingsDestination) {
   dialog.value?.close()
 }
 function connected() {
-  if (props.entry === 'connect') close('dav')
+  if (props.entry === 'connect') close()
   if (props.entry === 'bind') close('bind')
 }
 function saved(value: AssistantSettings | null) {

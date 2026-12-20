@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, password, pauseNext, server, store, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
 
 const browser = await launch()
 const errors = []
@@ -167,6 +167,19 @@ try {
   await a.page.waitForFunction(text => document.querySelector('.code-input').value === text, changed)
   console.log('Settings · quick return, cached list during slow refresh, cancel read, filter, conditional save and pull OK')
 
+  await a.remoteShortcut()
+  const reload = a.remote.getByRole('button', { name: '刷新', exact: true })
+  await reload.click({ trial: true })
+  const revised = changed + ' --> D[归档]'
+  store(filename, JSON.stringify({ ...JSON.parse(files.get(filename).source), code: revised }))
+  await reload.click()
+  await hasText(a.badge, '远端有变化')
+  assert.equal(await a.editor.inputValue(), changed)
+  await a.close()
+  await a.page.waitForFunction(text => document.querySelector('.code-input').value === text, revised)
+  await hasText(a.badge, 'WebDAV 已同步')
+  console.log('Settings · directory revision invalidates stale badges and defers updates while managing files OK')
+
   await click(a.page, '系统设置')
   await shot(a.settings, 'settings-connected')
   await click(a.settings, '断开连接')
@@ -177,11 +190,11 @@ try {
   await hasText(a.remote, '连接 WebDAV')
   assert.equal(await a.remote.locator('.remote-row').count(), 0)
   await a.close()
-  assert.equal(await a.editor.inputValue(), changed)
+  assert.equal(await a.editor.inputValue(), revised)
   await a.editor.fill(code)
   await a.editor.press('Control+s')
   await hasText(a.badge, '待连接同步')
-  assert.equal(JSON.parse(files.get(filename).source).code, changed)
+  assert.equal(JSON.parse(files.get(filename).source).code, revised)
   assert.ok(!(await a.storage()).includes(password))
 
   const other = '另一份文件'
@@ -189,13 +202,61 @@ try {
   await b.remoteShortcut()
   await hasText(b.remote, other)
   await shot(b.manager, 'settings-remote')
+  options.expired = true
+  await click(b.remote, '刷新')
+  await hasText(b.remote, '登录已失效，请重新连接')
+  assert.equal(await b.remote.locator('.remote-row').count(), 0)
+  assert.ok(!(await b.remote.innerText()).includes('private auth details'))
+  await click(b.remote, '连接 WebDAV')
+  assert.equal(await b.secret.inputValue(), '')
+  options.expired = false
+  await b.fill()
+  await b.connect()
+  await hasText(b.remote, other)
+  await b.close()
+  await b.page.waitForFunction(text => document.querySelector('.code-input').value === text, revised)
+  await hasText(b.badge, 'WebDAV 已同步')
+  options.expired = true
+  const puts = count('PUT')
+  await b.editor.fill(code)
+  await b.editor.press('Control+s')
+  await hasText(b.badge, 'WebDAV 需重连')
+  assert.equal(count('PUT'), puts)
+  assert.equal(await b.editor.inputValue(), code)
+  await b.badge.click()
+  await click(b.page.locator('.sync-panel'), '连接 WebDAV')
+  options.expired = false
+  await b.fill()
+  await b.connect()
+  await hasText(b.settings, '已连接')
+  await click(b.settings, '关闭设置')
+  await hasText(b.badge, 'WebDAV 待同步')
+  await b.editor.press('Control+s')
+  await hasText(b.badge, 'WebDAV 已同步')
+  assert.equal(JSON.parse(files.get(filename).source).code, code)
+  assert.equal(count('PUT'), puts + 1)
+  await b.remoteShortcut()
   await click(b.manager, '系统设置')
   await click(b.settings, '断开连接')
   await click(b.settings, '关闭设置')
   await hasText(b.remote, '连接 WebDAV')
   assert.ok(!(await b.remote.innerText()).includes(other))
+  await click(b.remote, '连接 WebDAV')
+  await b.fill()
+  await b.page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.manager[open] .remote-row') || document.querySelector('.system-settings[open]')) return
+      observer.disconnect()
+      document.querySelector('.manager [aria-label="关闭文档管理"]').click()
+    })
+    observer.observe(document.body, { attributes: true, childList: true, subtree: true })
+  })
+  await b.connect()
+  await b.page.locator('.system-settings').waitFor({ state: 'detached' })
+  await hasText(b.badge, 'WebDAV 已同步')
+  assert.equal(await b.manager.isVisible(), false)
   assert.deepEqual(errors, [])
-  console.log('Settings · disconnect clears account view, local copy stays usable, no extra uploads OK')
+  console.log('Settings · expired login, reconnect, local changes and account isolation OK')
 } finally {
   await browser.close()
   server.close()

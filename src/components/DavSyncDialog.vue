@@ -42,6 +42,7 @@ function revealChange() {
 }
 onMounted(() => { dialog.value?.showModal(); revealChange() })
 watch(versions, revealChange, { flush: 'post' })
+watch(connection, () => { if (props.action !== 'unlink') dialog.value?.close() })
 watch(() => active.value?.id, () => dialog.value?.close())
 
 async function submit() {
