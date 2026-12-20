@@ -103,6 +103,22 @@ describe('WebDAV 三方同步决策', () => {
     expect(JSON.stringify(imported)).not.toContain(link.account)
   })
 
+  it('待上传只属于本机新建文档，导入和回收站不能触发上传', () => {
+    const doc = { ...createWorkDocument({ code: 'test', settings: readSettings() }), pendingUpload: link.account }
+    const library = { version: 1 as const, activeId: doc.id, documents: [
+      doc, { ...doc, id: 'broken', pendingUpload: 'invalid' }, { ...doc, id: 'linked', sync: link },
+      { ...doc, id: 'restore', restoreHint: link },
+    ], trash: [{ ...doc, id: 'gone' }] }
+    const restored = parseLibrary(JSON.stringify(library))
+    expect(restored.documents.map(item => item.pendingUpload)).toEqual([link.account, undefined, undefined, undefined])
+    expect(restored.trash?.[0].pendingUpload).toBeUndefined()
+    expect(serializeWorkDocument(doc)).not.toContain(link.account)
+    const archive = serializeLibraryFile(library, true)
+    expect(archive).not.toContain(link.account)
+    const hostile = { ...JSON.parse(archive), ...library }
+    expect(JSON.stringify(parseLibraryFile(JSON.stringify(hostile)))).not.toContain(link.account)
+  })
+
   it('无法验证的本机元数据降级为普通本地文档', () => {
     for (const patch of [{ account: 'bad' }, { digest: null }, { name: '../x.mermaid-studio.json' },
       { name: '%2fx.mermaid-studio.json' }, { name: 'x.mermaid-library.json' }, { auto: 'true' },

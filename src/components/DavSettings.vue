@@ -172,7 +172,7 @@ function disconnect() {
         </div>
         <AutoUploadSwitch label="新建文档默认同步" class="creation" :enabled="defaults.createInCloud"
           :disabled="saving" @change="directory.setCreateInCloud">
-          {{ defaults.createInCloud ? '连接正常时，新建文档默认同时保存至云端。可在创建时取消。' :
+          {{ defaults.createInCloud ? '新建和 AI 另存默认同步。离线时先保存到本地，重连原目录后上传。创建时可取消。' :
             '新建文档默认只存本地。可在创建时勾选「同时保存至云端」。' }}
         </AutoUploadSwitch>
         <h4>当前文档</h4>
@@ -190,10 +190,14 @@ function disconnect() {
                 '本机的这份文档已切换为手动同步。按 ' + shortcut + ' 上传修改。' }}
             </AutoUploadSwitch>
           </template>
+          <p v-else-if="doc?.pendingUpload" class="warning">
+            {{ !connected ? '当前目录或账号与创建时不同。请连接原目录，或取消待上传后再选择其他目录。'
+              : sync.error.value || '这份文档已保存在本地，连接恢复后将自动上传最新内容。' }}
+          </p>
           <p v-else>{{ canLink ? '点「保存至云端」或在这里关联当前文档，后续修改会自动同步。' :
             '请先确认本地文档已保存，再关联到 WebDAV。' }}</p>
         </div>
-        <p v-if="!link && !retrying" class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
+        <p v-if="!link && !doc?.pendingUpload && !retrying" class="shortcut">按 <kbd>{{ shortcut }}</kbd> 保存到本地，并同步已关联的文档。</p>
       </template>
       <p v-if="warning && !retrying" class="warning" role="alert"><CircleAlert :size="15" />{{ warning }}</p>
       <p v-else-if="!online && !retrying" class="warning">网络已断开。本地文档仍可编辑。</p>
@@ -221,7 +225,8 @@ function disconnect() {
       <button type="button" :class="{ primary: link && !conflict }" @click="emit('navigate', 'dav')">
         <FolderOpen :size="15" />打开远端文档<ChevronRight :size="14" />
       </button>
-      <button v-if="!link && canLink" type="button" class="primary" :disabled="blocked || !canRequest" @click="emit('navigate', 'bind')">
+      <button v-if="doc?.pendingUpload" type="button" :disabled="blocked" @click="sync.cancelUpload(doc.id)">取消待上传</button>
+      <button v-else-if="!link && canLink" type="button" class="primary" :disabled="blocked || !canRequest" @click="emit('navigate', 'bind')">
         <CloudUpload :size="15" />关联当前文档
       </button>
       <button v-if="conflict" type="button" class="primary" :disabled="blocked || !online" @click="emit('navigate', 'compare')">

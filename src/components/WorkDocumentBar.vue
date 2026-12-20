@@ -5,7 +5,7 @@ import {
   ArrowUp, Box, ChartGantt, Cloud, CloudUpload, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X,
 } from '@lucide/vue'
-import { DavRevisionConflict, suggestCloudCopy } from '../utils/webDav'
+import { davAccount, DavRevisionConflict, suggestCloudCopy } from '../utils/webDav'
 import { useListWindow } from '../composables/useListWindow'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'
@@ -43,13 +43,24 @@ const { library, active, status, temporary, fileInput, importing, writing, selec
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   restoreDocument, emptyTrash } = documents
 const { connection, canRequest } = sync
-const readyForCloud = computed(() => canRequest.value && !sync.directory.retrying.value)
+const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
+const readyForCloud = computed(() => !!connection.value && canRequest.value && !sync.directory.retrying.value)
+const destination = computed(() => {
+  if (temporary.value || !normalStatus.value) return
+  if (connection.value) return connection.value
+  const saved = sync.directory.profile.value
+  if (saved?.credential && !saved.paused && !sync.directory.expired.value) return saved
+})
+const choiceLabel = computed(() => readyForCloud.value ? '同时保存至云端' : '联网后保存至云端')
+const aiSource = shallowRef<string>()
+const preparing = ref(false)
 const cloudPrompt = ref<{ id: string; title: string; suggestion?: string }>()
 const createInCloud = ref(false)
-watch([connection, readyForCloud], () => { createInCloud.value = false })
+// Losing connectivity must not silently change a checked box. A new account
+// or folder, however, always requires a new choice.
+watch([() => destination.value?.base, () => destination.value?.username], () => { createInCloud.value = false })
 const syncAction = ref<'bind' | 'compare' | 'unlink' | 'tabs'>()
-defineExpose({ navigate })
-const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
+defineExpose({ navigate, askAiCopy })
 const picker = ref<InstanceType<typeof DocumentPicker>>()
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
@@ -58,7 +69,7 @@ const nameInput = ref<HTMLInputElement>()
 // A title change is dispatched on pointer down. Disabling the button that
 // triggered the blur would swallow its click before the lock is granted.
 const editingTitle = ref(false)
-const busy = computed(() => props.disabled || importing.value || (writing.value && !editingTitle.value))
+const busy = computed(() => preparing.value || props.disabled || importing.value || (writing.value && !editingTitle.value))
 type Scope = 'local' | 'dav' | 'trash'
 const scope = ref<Scope>('local')
 const showTrash = computed(() => scope.value === 'trash')
@@ -278,14 +289,26 @@ function excerpt(code: string) {
   return (start ? '…' : '') + code.slice(start, start + 100).replace(/\s+/g, ' ').trim()
 }
 
-async function ask(next: keyof typeof actions, document?: WorkDocument) {
+function promptClosed() {
+  if (prompt.value?.open) return
+  target.value = undefined
+  aiSource.value = undefined
+}
+
+function askAiCopy(source: string) {
+  if (!destination.value) return false
+  void ask('create', undefined, source)
+  return true
+}
+
+async function ask(next: keyof typeof actions, document?: WorkDocument, source?: string) {
+  aiSource.value = source
   actionError.value = ''
   action.value = next
   target.value = document
   templateId.value = 'blank'
-  createInCloud.value = next === 'create' && !!connection.value && readyForCloud.value &&
-    !temporary.value && normalStatus.value && sync.directory.defaults.value.createInCloud
-  title.value = document?.title ?? availableTitle(library.value.documents, '未命名文档')
+  createInCloud.value = next === 'create' && !!destination.value && sync.directory.defaults.value.createInCloud
+  title.value = document?.title ?? availableTitle(library.value.documents, source ? 'AI 图表' : '未命名文档')
   invalid.value = false
   await nextTick()
   prompt.value?.showModal()
@@ -299,11 +322,25 @@ async function submitAction() {
     nameInput.value?.focus()
     return
   }
+  const source = aiSource.value
+  let account: string | undefined
+  if (action.value === 'create' && createInCloud.value && destination.value) {
+    const selected = destination.value
+    preparing.value = true
+    try {
+      account = 'account' in selected ? selected.account : await davAccount(selected)
+      if (!prompt.value?.open || !createInCloud.value || !destination.value) return
+    } catch {
+      actionError.value = '无法确认上传目录，请重新连接，或取消勾选后只存本地。'
+      return
+    } finally { preparing.value = false }
+  }
   const id = target.value?.id
   const count = library.value.documents.length
   function applyAction() {
     switch (action.value) {
-      case 'create': return newDocument(title.value, templateId.value)
+      case 'create': return source ? documents.createFromDiagram(source, title.value, account)
+        : newDocument(title.value, templateId.value, account)
       case 'clear': return clearDocuments()
       case 'empty': return emptyTrash()
       case 'remove': return id && removeDocument(id)
@@ -320,8 +357,11 @@ async function submitAction() {
   prompt.value?.close()
   if (action.value === 'clear') emit('cleared', count)
   if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
-  if (action.value === 'create' && templateId.value === 'blank') emit('blankCreated')
-  if (action.value === 'create' && createInCloud.value && connection.value && readyForCloud.value) void saveToCloud()
+  if (action.value !== 'create') return
+  if (!source && templateId.value === 'blank') emit('blankCreated')
+  if (account && account === connection.value?.account && readyForCloud.value) void saveToCloud()
+  else if (account) emit('imported', '已保存到本地，连接原目录后自动上传')
+  else if (source) emit('imported', '已另存到本地，原文档已保留')
 }
 </script>
 
@@ -437,13 +477,15 @@ async function submitAction() {
                         <button v-if="showTrash" type="button" class="purple" :disabled="busy"
                           @click="openDocument(recover(doc.id))"><RotateCcw :size="14" />恢复</button>
                         <button v-else type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
-                        <button v-if="!showTrash && !doc.sync && connection && !temporary && normalStatus" type="button"
+                        <button v-if="!showTrash && !doc.sync && connection && !temporary && normalStatus && (!doc.pendingUpload || connection.account === doc.pendingUpload)" type="button"
                           class="row-upload" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                           :title="sync.problem(doc.id) || '上传这一份文档，后续修改自动同步到 ' + connection.base"
                           @click="saveToCloud(doc)"><CloudUpload :size="14" />{{ sync.isBusy(doc.id) ? '保存中…' : sync.problem(doc.id) ? '重试保存' : doc.restoreHint ? '另存至云端' : '保存至云端' }}</button>
                         <FileActions :name="doc.title">
                           <template v-if="!showTrash">
-                            <button v-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
+                            <button v-if="doc.pendingUpload" type="button" :disabled="busy || sync.isBusy(doc.id)"
+                              @click="sync.cancelUpload(doc.id)"><X :size="14" />取消待上传</button>
+                            <button v-else-if="!doc.sync && !temporary && normalStatus" type="button" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                               @click="linkDocument(doc)"><Cloud :size="14" />{{ doc.id === library.activeId ? '关联到 WebDAV' : '打开并关联' }}</button>
                             <button v-else-if="doc.sync && doc.id === library.activeId" type="button" @click="emit('settings', 'dav')">
                               <Settings :size="14" />同步设置
@@ -492,9 +534,9 @@ async function submitAction() {
       :library="library" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
       @download="downloadAll" @apply="applyImport" />
 
-    <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="!prompt?.open && (target = undefined)">
+    <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">
       <form @submit.prevent="submitAction">
-        <h3 id="document-action-title">{{ actions[action] }}</h3>
+        <h3 id="document-action-title">{{ aiSource ? '将 AI 图表另存为新文档' : actions[action] }}</h3>
         <template v-if="action === 'preview' && target">
           <h4>{{ target.title }}</h4>
           <p class="details">
@@ -511,16 +553,19 @@ async function submitAction() {
           </label>
           <p v-if="action === 'rename' && target?.sync" class="details">同步后远端文档内的标题也会更新，文件名保持不变。</p>
           <p v-if="invalid" id="name-error" class="danger" role="alert">请输入文档名称。</p>
-          <fieldset v-if="action === 'create'">
+          <p v-if="aiSource" class="details">将这张图保存到新文档，原文档保持不变。</p>
+          <fieldset v-else-if="action === 'create'">
             <legend>初始内容</legend>
             <label v-for="item in documentTemplates" :key="item.id">
               <input v-model="templateId" type="radio" name="template" :value="item.id" class="visually-hidden" />
               <component :is="templateIcons[item.id]" :size="18" aria-hidden="true" />{{ item.name }}
             </label>
           </fieldset>
-          <label v-if="action === 'create' && connection && !temporary && normalStatus" class="cloud-choice">
-            <input v-model="createInCloud" type="checkbox" :disabled="!readyForCloud" aria-label="同时保存至云端" />
-            <span>同时保存至云端<small :title="connection.base">{{ readyForCloud ? '保留本地文档，自动同步至 ' + connection.base : '连接恢复前，可先创建本地文档' }}</small></span>
+          <label v-if="action === 'create' && destination" class="cloud-choice">
+            <input v-model="createInCloud" type="checkbox" :disabled="busy" :aria-label="choiceLabel" />
+            <span>{{ choiceLabel }}<small :title="destination.base">{{ createInCloud
+              ? (readyForCloud ? '本地保留副本，自动同步至 ' : '先存本地，仅在重新连接此目录后上传至 ') + destination.base
+              : '仅保存在这台设备，联网后不会自动上传。' }}</small></span>
             <Cloud :size="18" />
           </label>
         </template>
@@ -542,7 +587,7 @@ async function submitAction() {
           <button v-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy">
-            {{ action === 'create' && createInCloud ? '创建并同步' : submitLabels[action] }}
+            {{ action === 'create' && createInCloud ? (readyForCloud ? '创建并同步' : '创建并等待上传') : submitLabels[action] }}
           </button>
         </div>
       </form>

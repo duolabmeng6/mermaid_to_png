@@ -14,19 +14,20 @@ const TAB_DOCUMENT = LIBRARY_KEY + ':selected'
 type TabConflict = { source: string; other?: WorkDocument }
 
 type SyncEdit =
-  | { kind: 'ack'; link: DavLink; sent: string }
+  | { kind: 'ack'; link: DavLink; sent: string; pendingUpload?: string }
+  | { kind: 'cancelUpload'; account: string }
   | { kind: 'pull'; link: DavLink; expected: string; incoming: WorkDocument; keepBoth: boolean }
   | { kind: 'auto'; enabled: boolean }
   | { kind: 'confirmEmpty' }
   | { kind: 'unlink' }
 
 function unlinked(doc: WorkDocument) {
-  const { sync: _, restoreHint: _hint, ...local } = toRaw(doc)
+  const { sync: _, restoreHint: _hint, pendingUpload: _upload, ...local } = toRaw(doc)
   return local
 }
 
 function trashed(doc: WorkDocument) {
-  return doc.sync ? { ...unlinked(doc), restoreHint: toRaw(doc.sync) } : toRaw(doc)
+  return doc.sync ? { ...unlinked(doc), restoreHint: toRaw(doc.sync) } : doc.pendingUpload ? unlinked(doc) : toRaw(doc)
 }
 
 export function useWorkDocuments(
@@ -202,7 +203,9 @@ export function useWorkDocuments(
     const all = library.value.documents
     let next: WorkDocument = unlinked(doc)
     let copy: WorkDocument | undefined
-    if (update.kind === 'confirmEmpty') {
+    if (update.kind === 'cancelUpload') {
+      if (!doc.pendingUpload || doc.pendingUpload !== update.account) return false
+    } else if (update.kind === 'confirmEmpty') {
       if (!doc.sync?.holdEmpty || doc.code.trim() || active.value !== doc) return false
       next.sync = { ...doc.sync }
       delete next.sync.holdEmpty
@@ -210,6 +213,7 @@ export function useWorkDocuments(
       if (!doc.sync) return false
       next.sync = { ...doc.sync, auto: update.enabled }
     } else if (update.kind === 'ack') {
+      if (doc.pendingUpload !== update.pendingUpload || doc.pendingUpload && doc.pendingUpload !== update.link.account) return false
       if (all.some(item => item.id !== id && item.sync?.account === update.link.account &&
         item.sync.name === update.link.name)) return false
       next.sync = { ...update.link, dirty: serializeWorkDocument(doc) !== update.sent }
@@ -251,14 +255,18 @@ export function useWorkDocuments(
     return false
   }
 
-  function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap') {
+  function addNew(doc: WorkDocument, pendingUpload?: string) {
+    if (pendingUpload && !temporary.value) doc.pendingUpload = pendingUpload
+    return addDocument(doc)
+  }
+  function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap', account?: string) {
     const template = documentTemplates.find(item => item.id === templateId)
     if (!template || !title.trim()) return false
-    return addDocument(createWorkDocument({
+    return addNew(createWorkDocument({
       settings: { ...content.value.settings, layout: 'source',
         theme: template.id === 'mindmap' ? 'business-blue' : content.value.settings.theme },
       code: template.code,
-    }, title))
+    }, title), account)
   }
   // Save both versions atomically. A failed write must leave the original in the editor.
   function revise(id: string, expected: string, reason: string, replacement?: string) {
@@ -278,10 +286,10 @@ export function useWorkDocuments(
     if (replacement !== undefined) activate(next)
     return true
   }
-  function createFromDiagram(code: string, name = 'AI 图表') {
+  function createFromDiagram(code: string, name = 'AI 图表', account?: string) {
     if (!code.trim()) return false
-    return addDocument(createWorkDocument({ code, settings: content.value.settings },
-      availableTitle(library.value.documents, name)))
+    return addNew(createWorkDocument({ code, settings: content.value.settings },
+      availableTitle(library.value.documents, name)), account)
   }
   function duplicate(id = library.value.activeId) {
     capture()

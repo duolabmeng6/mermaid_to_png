@@ -297,6 +297,7 @@ const assistantTarget = computed<AssistantTarget>(() => ({
 const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return false
   if (newDocument) {
+    if (documentBar.value?.askAiCopy(source)) return true
     if (!await documents.createFromDiagram(source)) return false
     showToast('已存为新文档，原文档已保留', 'success')
     return true

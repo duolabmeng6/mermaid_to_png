@@ -43,10 +43,15 @@ export class DavDeleteConfirmation extends Error {
 
 const maxListingBytes = 2 * 1024 * 1024
 
+// The same normalized account + directory identifies a destination while offline.
+export function davAccount({ base, username }: Pick<DavConnection, 'base' | 'username'>) {
+  return fingerprint(JSON.stringify([base, username]))
+}
+
 export async function davSession(input: DavConnection): Promise<DavSession> {
   const connection = davConnection(input)
   // Do not persist the URL or username in a link when "remember" is off.
-  const account = await fingerprint(JSON.stringify([connection.base, connection.username]))
+  const account = await davAccount(connection)
   return { ...connection, account }
 }
 

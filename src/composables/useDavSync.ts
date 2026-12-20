@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
-import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
+import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, DavUnavailableError, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
 import { LIBRARY_KEY, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { draftPayload } from '../utils/diagramIssue'
 import { renderMermaidDiagram } from './useMermaidRenderer'
@@ -55,7 +55,8 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   const conflicts = shallowReactive(new Map<string, Conflict>())
   const currentId = computed(() => library.value.activeId)
   const link = computed(() => active.value?.sync)
-  const connected = computed(() => !!connection.value && (!link.value || connection.value.account === link.value.account))
+  const destination = computed(() => link.value?.account ?? active.value?.pendingUpload)
+  const connected = computed(() => !!connection.value && (!destination.value || connection.value.account === destination.value))
   const isBusy = (id: string) => jobs.has(id)
   const problem = (id: string) => errors.get(id)
   const busy = computed(() => isBusy(currentId.value))
@@ -69,6 +70,11 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (doc && checking.has(doc.id)) return { kind: 'working', title: '正在核对原云端文件…' }
       if (doc && isBusy(doc.id)) return { kind: 'working', title: '正在保存至云端…' }
       if (doc && problem(doc.id)) return { kind: 'error', title: unverified.has(doc.id) ? '云端待核对' : '云端保存失败' }
+      if (doc?.pendingUpload) {
+        const own = doc.pendingUpload === connection.value?.account
+        const title = !online.value ? '离线 · 待上传' : own ? '待上传' : '待连接原目录'
+        return { kind: 'pending', title }
+      }
       return { kind: 'local', title: '已保存到本地' }
     }
     const { id } = doc
@@ -153,6 +159,8 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     const session = connection.value
     if (!session || !online.value) throw new Error('请先连接 WebDAV。')
     if (!canRequest.value) throw new Error('请等待 WebDAV 恢复连接。')
+    const pendingUpload = findDocument(id)?.pendingUpload
+    if (pendingUpload && pendingUpload !== session.account) throw new Error('这份文档在等待原来的目录。请切换连接，或先取消待上传。')
     const retry = unverified.get(id)
     const recovering = retrying.value
     if (findDocument(id)?.sync || isBusy(id) || temporary.value) throw new Error(localError)
@@ -164,7 +172,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (!await docs.saveNow()) throw new Error(localError)
       signal.throwIfAborted()
       const doc = findDocument(id)
-      if (!doc || doc.sync) throw new Error(changed)
+      if (!doc || doc.sync || doc.pendingUpload !== pendingUpload) throw new Error(changed)
       const name = title === undefined && retry ? retry.name : remoteName(title ?? cloudTitle(doc.title), false)
       if (byName(name)) throw new DavRevisionConflict('本机已有文档关联这个文件，请使用其他文件名。')
       if (retry?.name !== name) {
@@ -185,7 +193,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         throw new DavRevisionConflict('云端内容有变化，请改用其他文件名保存。')
       }
       const next = linked(session.account, name, digest)
-      if (!await applySync(id, undefined, { kind: 'ack', link: next, sent: verified }, signal)) throw new Error(localError)
+      if (!await applySync(id, undefined, { kind: 'ack', link: next, sent: verified, pendingUpload }, signal)) throw new Error(localError)
       signal.throwIfAborted()
       unverified.delete(id)
       tags.set(id, file.entry.etag)
@@ -199,12 +207,48 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     } catch (e) {
       if (signal.aborted) return false
       if (directory.handleFailure(session, e)) throw e
+      if (pendingUpload && (e instanceof DavUnavailableError || !online.value)) return false
       const reason = (unverified.has(id) ? '文件已上传，但未完成核对。' : '') + message(e)
       if (findDocument(id)) errors.set(id, reason)
       if (e instanceof DavRevisionConflict) throw e
       throw new Error(reason)
     } finally { finish(id, controller) }
   }
+
+  async function cancelUpload(id: string) {
+    const account = findDocument(id)?.pendingUpload
+    if (!account || isBusy(id)) return
+    if (!await applySync(id, undefined, { kind: 'cancelUpload', account })) return notify(localError, 'error')
+    forget(id)
+    notify('已取消待上传，文档保留在本地', 'success')
+  }
+
+  // Only resume requested creations, never ordinary local documents. Existing
+  // remote files are protected by the listing check plus If-None-Match: *.
+  const available = computed(() => canRequest.value && !retrying.value ? connection.value : undefined)
+  watch(available, async session => {
+    if (!session || temporary.value) return
+    const waiting = library.value.documents.filter(doc => doc.pendingUpload === session.account)
+    for (const { id } of waiting) {
+      if (available.value !== session) break
+      const upload = async () => {
+        const doc = findDocument(id)
+        if (available.value !== session || doc?.pendingUpload !== session.account || isBusy(id) || errors.has(id)) return
+        await bind({ id })
+      }
+      try {
+        // Concurrent tabs may wake up together. Recheck the local snapshot
+        // inside bind even when the browser has no Web Locks support.
+        if (navigator.locks?.request) await navigator.locks.request(LIBRARY_KEY + ':create:' + id, upload)
+        else await upload()
+      } catch (e) {
+        if (available.value === session && findDocument(id)?.pendingUpload) {
+          errors.set(id, message(e))
+          notify('「' + findDocument(id)!.title + '」尚未上传，请在保存与同步中检查。', 'error')
+        }
+      }
+    }
+  }, { flush: 'post' })
 
   // Always review first. Confirmation checks the live file once more and
   // commits the local link (or a second document) without writing to WebDAV.
@@ -427,7 +471,9 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       return false
     }
     let text = '已保存到本地'
-    if (link.value) {
+    if (active.value?.pendingUpload) {
+      text += connected.value && !online.value ? '，联网后自动上传' : '，等待连接原目录后上传'
+    } else if (link.value) {
       if (!online.value) text += '，联网后可同步'
       else if (retrying.value || directory.restoring.value) text += link.value.auto ? '，重连后自动同步' : '，重连后请点「立即同步」'
       else text += '，请连接原 WebDAV 账号'
@@ -526,7 +572,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
   return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, canRequest, error, conflict,
-    byName, titles, save, confirmEmpty, bind, openRemote, inspectRestore, unlink, afterDialogClose,
+    byName, titles, save, confirmEmpty, cancelUpload, bind, openRemote, inspectRestore, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }
 

@@ -21,10 +21,13 @@ const { restoring, retrying, retryText, canRequest } = directory
 // An unverified first upload keeps its explicit verification action.
 const showReconnect = computed(() => retrying.value && !conflict.value &&
   (link.value ? !connection.value || connected.value : !error.value))
+const waiting = computed(() => active.value?.pendingUpload)
 const action = computed(() => {
   if (showReconnect.value) return restoring.value ? { label: '重连中…', icon: LoaderCircle } : { label: '立即重连', icon: RefreshCw }
   if (restoring.value) return { label: '连接中…', icon: LoaderCircle }
   if (saving.value && !link.value) return { label: '上传中…', icon: LoaderCircle }
+  if (waiting.value && !online.value) return { label: '等待联网', icon: Cloud }
+  if (waiting.value && !connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
   if (active.value?.restoreHint) return { label: '另存至云端', icon: CloudUpload }
   if (!link.value) return { label: error.value ? '重试保存' : '保存至云端', icon: CloudUpload }
   if (!connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
@@ -33,6 +36,7 @@ const action = computed(() => {
   return { label: error.value ? '重试同步' : '立即同步', icon: RefreshCw }
 })
 const hint = computed(() => {
+  if (waiting.value) return '仅在连接原 WebDAV 目录和账号后上传。点击保存状态可以取消。'
   if (!online.value) return '联网后可继续同步'
   if (showReconnect.value) return 'WebDAV 暂时不可用，' + retryText.value
   if (active.value?.restoreHint) return '保存为云端新文件。要继续同步原文件，请先核对原云端文件。'
@@ -42,7 +46,8 @@ const hint = computed(() => {
 })
 const detail = computed(() => {
   if (link.value?.holdEmpty) return '云端保留原稿'
-  if (!online.value) return !link.value && connection.value ? '离线 · 暂停上传' : ''
+  if (waiting.value) return !online.value ? '已保存在本机' : error.value ? '本地文档已保留' : ''
+  if (!online.value) return !link.value && connection.value ? '离线 · 仅本地' : ''
   if (showReconnect.value) return restoring.value ? '本地文档已保留' : retryText.value
   if (restoring.value) return ''
   if (active.value?.restoreHint) return ''
@@ -56,6 +61,7 @@ const detail = computed(() => {
 function cloudAction() {
   close()
   if (showReconnect.value) directory.retryNow()
+  else if (waiting.value && !connected.value) emit('settings')
   else if (!link.value) emit('cloud')
   else if (!connected.value) emit('settings')
   else if (conflict.value) emit('show', 'compare')
@@ -104,7 +110,18 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         </div>
       </header>
       <DavAddress v-if="connected && connection" :address="connection.base" compact />
-      <template v-if="showReconnect">
+      <template v-if="waiting">
+        <p v-if="error" role="alert" class="warning">{{ error }}</p>
+        <p v-else-if="connection && !connected" class="warning">当前目录或账号与创建时不同，文档不会上传到这里。</p>
+        <p v-else class="note">已保存到本地。连接原来的账号和目录后会上传最新内容，后续自动同步。</p>
+        <button v-if="online && !connected" type="button" class="primary" @click="configure">
+          <Cloud :size="15" />连接原 WebDAV 目录
+        </button>
+        <button v-if="online && connected && error" type="button" class="primary" :disabled="busy || disabled || !canRequest"
+          @click="show('bind')"><CloudUpload :size="15" />选择云端文件名</button>
+        <button type="button" :disabled="busy || disabled" @click="sync.cancelUpload(active!.id)">取消待上传</button>
+      </template>
+      <template v-else-if="showReconnect">
         <p class="warning">本地文档已保留。{{ retryText }}<br />恢复后会继续同步已开启自动上传的文档。</p>
         <button v-if="!connection" type="button" @click="configure"><Settings2 :size="14" />重连设置</button>
       </template>
@@ -125,6 +142,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       <template v-else>
         <p v-if="error" role="alert" class="warning">{{ error }}</p>
         <p v-if="active?.restoreHint">这份恢复稿仅存在本地。可在顶部核对原文件，或在这里另存为新的云端文件。</p>
+        <p v-else-if="!online">这份文档只存本地。联网后如需同步，请点「保存至云端」。</p>
         <p v-else-if="connected">「保存至云端」会自动同步后续修改。需要自定义云端文件名时，点「关联当前文档」。</p>
         <p v-else>连接自己的 WebDAV 目录后，可以在其他电脑上接着编辑。</p>
         <button v-if="connected" class="primary" type="button" :disabled="busy || disabled || !canRequest" @click="show('bind')">

@@ -19,6 +19,8 @@ export interface DocumentContent { code: string; settings: DocumentSettings }
 export const REVISION_LIMIT = 8
 export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
+  /** Local-only fingerprint for a requested first upload. No address or credentials. */
+  pendingUpload?: string
   id: string; title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
 }
 
@@ -130,7 +132,13 @@ export function parseLibrary(source: string): DocumentLibrary {
   const targets = new Set<string>()
   library.documents.forEach((doc, index) => {
     const link = storedLink(value.documents[index].sync)
-    if (!link) return
+    if (!link) {
+      const account = value.documents[index].pendingUpload
+      if (!doc.restoreHint && !value.documents[index].sync && typeof account === 'string' && /^[0-9a-f]{64}$/.test(account)) {
+        doc.pendingUpload = account
+      }
+      return
+    }
     const target = link.account + '/' + link.name
     if (targets.has(target)) return
     targets.add(target)
