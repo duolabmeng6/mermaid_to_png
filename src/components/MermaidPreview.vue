@@ -1797,7 +1797,7 @@ onBeforeUnmount(() => {
         <button v-if="localView" type="button" class="reset-view-button share-folds" :disabled="!previewReady"
           title="将当前折叠状态写入文档，关联 WebDAV 的文档会随源码同步" @click="beforeSearch = undefined; emit('shareView')">保存为共享视图</button>
         <template v-if="foldedBranches.size">
-          PNG / SVG
+          {{ diagramCount > 1 ? '导出范围' : 'PNG / SVG' }}
           <StudioSelect v-if="fullCode" v-model="exportScope" :options="exportOptions" label="脑图导出范围" compact />
           <button v-else type="button" class="reset-view-button" @click="exportScope = 'visible'">仅导出当前视图</button>
         </template>

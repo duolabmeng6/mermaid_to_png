@@ -20,6 +20,7 @@ import { readSettings, type DocumentContent, type WorkDocument } from './utils/w
 import MermaidPreview from './components/MermaidPreview.vue'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
 import BatchNotice from './components/BatchNotice.vue'
+import { batchItem, type BatchItem, type ChartView } from './utils/batchScope'
 import MermaidThumbnailList from './components/MermaidThumbnailList.vue'
 import { defaultDiagramCode, diagramExamples } from './data/examples'
 import {
@@ -114,11 +115,22 @@ const viewCode = computed(() => draftNode.value?.source ?? localView.value ?? ac
 const viewBlock = computed(() => activeDiagram.value && { ...activeDiagram.value, code: viewCode.value })
 const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fold:')
   ? expandAllMindmapBranches(viewCode.value) : viewCode.value)
-watch([activeDiagramCode, previewTarget], () => {
+const chartViews = new Map<number, ChartView>()
+watch([activeDiagramCode, previewTarget, activeDiagramIndex, loadedRevision], (
+  [source, target, index, revision], [previous, oldTarget, oldIndex, oldRevision],
+) => {
+  if (revision !== oldRevision) chartViews.clear()
+  else if (index !== oldIndex && (localView.value !== undefined || previous.includes('mermaid-image-studio:fold:'))) {
+    chartViews.set(oldIndex, { source: previous, view: localView.value ?? previous, scope: exportScope.value })
+  }
+  const cached = chartViews.get(index)
+  const restore = cached?.source === source ? cached : undefined
+  chartViews.delete(index)
   localView.value = undefined
+  if (restore && restore.view !== source) localView.value = restore.view
+  if (target !== oldTarget) exportScope.value = restore?.scope ?? 'full'
   draftNode.value = undefined
 }, { flush: 'sync' })
-watch(previewTarget, () => { exportScope.value = 'full' })
 const { preview, errorMessage, isRendering, lastGood, retry } = useMermaidRenderer(
   viewCode,
   theme,
@@ -378,7 +390,18 @@ async function exportAsSvg(name: string) {
   }
 }
 
-async function exportAllAsZip(retryFailed = false) {
+const BatchScopeDialog = defineAsyncComponent(() => import('./components/BatchScopeDialog.vue'))
+const batchReview = shallowRef<{ items: BatchItem[]; retry: boolean }>()
+watch([code, loadedRevision], () => { batchReview.value = undefined })
+
+function confirmBatch(sources: string[]) {
+  if (!batchReview.value) return
+  const { retry } = batchReview.value
+  batchReview.value = undefined
+  void exportAllAsZip(retry, sources)
+}
+
+async function exportAllAsZip(retryFailed = false, sources?: string[]) {
   if (diagrams.value.length < 2 || isExporting.value) return
   if (diagrams.value.length > MAX_BATCH_DIAGRAMS) {
     showToast(`一次最多打包 ${MAX_BATCH_DIAGRAMS} 张图，请分批导出。`, 'error')
@@ -388,7 +411,15 @@ async function exportAllAsZip(retryFailed = false) {
   const blocks = [...diagrams.value]
   if (retryFailed && !batchCurrent.value) return
   const indices = retryFailed ? batchReport.value!.failures.map(item => item.index) : blocks.map((_, i) => i)
-  const batch = indices.map(i => blocks[i])
+  if (!sources && (localView.value || chartViews.size || code.value.includes('mermaid-image-studio:fold:'))) {
+    const items = indices.map(i => batchItem(blocks[i], i, i === activeDiagramIndex.value
+      ? { source: blocks[i].code, view: viewCode.value, scope: exportScope.value } : chartViews.get(i)))
+    if (items.some(item => item.review)) {
+      batchReview.value = { items, retry: retryFailed }
+      return
+    }
+  }
+  const batch = indices.map((i, position) => sources ? { ...blocks[i], code: sources[position] } : blocks[i])
   const revision = loadedRevision.value
   const archiveName = downloadBase(documents.active.value?.title ?? '图表') + (retryFailed ? '-补导.zip' : '.zip')
   const selectedTheme = theme.value
@@ -947,6 +978,7 @@ onBeforeUnmount(() => {
           @move-node="moveNode"
         >
           <template #batch>
+            <BatchScopeDialog v-if="batchReview" :items="batchReview.items" @cancel="batchReview = undefined" @confirm="confirmBatch" />
             <BatchNotice v-if="batchReport" :report="batchReport" :current="batchCurrent" :busy="isExporting || !!draftNode"
               @locate="locateFailure" @retry="exportAllAsZip(true)" @dismiss="batchReport = undefined" />
           </template>
