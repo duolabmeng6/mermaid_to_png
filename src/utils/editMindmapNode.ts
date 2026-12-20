@@ -350,13 +350,20 @@ const FOLD_PREFIX = '%% mermaid-image-studio:fold:v1 '
 interface FoldedBranch { version: 1; indent: string; source: string; count: number }
 
 const MAX_BRANCH_BYTES = 5 * 1024 * 1024
+export function decodeFoldedBranch(data: string): FoldedBranch | null {
+  try {
+    const value = decodeCommentData(data, MAX_BRANCH_BYTES) as FoldedBranch
+    if (value.version !== 1 || typeof value.source !== 'string' || !value.source ||
+        typeof value.indent !== 'string' || !/^[ \t]*$/.test(value.indent) ||
+        !Number.isSafeInteger(value.count) || value.count < 1) return null
+    return value
+  } catch { return null }
+}
 function findFoldedBranch(source: string, target: MindmapNodeRange, next?: MindmapNodeRange) {
   return readMarker(source, target, next, FOLD_PREFIX, data => {
     try {
-      const value = decodeCommentData(data, MAX_BRANCH_BYTES) as FoldedBranch
-      if (value.version !== 1 || typeof value.source !== 'string' || !value.source ||
-          typeof value.indent !== 'string' || !/^[ \t]*$/.test(value.indent) ||
-          !Number.isSafeInteger(value.count) || value.count < 1) return null
+      const value = decodeFoldedBranch(data)
+      if (!value) return null
       // An imported count can be stale. Only the restored descendants can
       // determine how far the next visible node (and keyboard focus) moves.
       const restored = reindentBlock(value.source, value.indent, target.indentation)

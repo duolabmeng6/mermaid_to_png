@@ -14,6 +14,7 @@ import FileActions from './FileActions.vue'
 import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
+import { sharingOptions } from '../utils/documentSharing'
 import { getThemePreset } from '../data/themePresets'
 import DocumentPicker from './DocumentPicker.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
@@ -24,6 +25,7 @@ import {
 } from '../utils/workDocuments'
 
 const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean; diagramInvalid: boolean }>()
+const DocumentExportDialog = defineAsyncComponent(() => import('./DocumentExportDialog.vue'))
 const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
 const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
 const DavSyncDialog = defineAsyncComponent(() => import('./DavSyncDialog.vue'))
@@ -40,7 +42,7 @@ const emit = defineEmits<{
 }>()
 const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
-  exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
+  exportDocument, exportReview, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   restoreDocument, emptyTrash } = documents
 const { connection, canRequest } = sync
 const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
@@ -166,7 +168,7 @@ function downloadAll(includeTrash: boolean) {
 }
 function requestExport() {
   transferError.value = ''
-  if (trash.value.length) transfer.value = 'export'
+  if (trash.value.length || library.value.documents.some(item => sharingOptions(item.code))) transfer.value = 'export'
   else downloadAll(false)
 }
 async function applyImport(mode: ImportMode) {
@@ -530,6 +532,8 @@ async function submitAction() {
       </template>
     </dialog>
 
+    <DocumentExportDialog v-if="exportReview" :title="exportReview.doc.title" :options="exportReview.options"
+      @cancel="exportReview = undefined" @download="documents.confirmExport" />
     <LibraryTransfer v-if="transfer" :incoming="transfer === 'export' ? undefined : transfer"
       :library="library" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
       @download="downloadAll" @apply="applyImport" />

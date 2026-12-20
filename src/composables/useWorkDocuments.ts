@@ -1,4 +1,5 @@
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
+import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
@@ -311,10 +312,26 @@ export function useWorkDocuments(
       item.id === id ? { ...toRaw(item), title: next, updatedAt: new Date().toISOString(),
         ...(item.sync ? { sync: { ...item.sync, dirty: true } } : {}) } : item) })
   }
+  const exportReview = shallowRef<{ doc: WorkDocument; options: SharingOptions }>()
   function exportDocument(id = library.value.activeId) {
     capture()
     const document = findDocument(id) ?? library.value.trash?.find(item => item.id === id)
     if (!document) return
+    const options = sharingOptions(document.code)
+    if (options) {
+      exportReview.value = { doc: { ...toRaw(document) }, options }
+      return
+    }
+    downloadDocument(document)
+  }
+  function confirmExport(share: boolean) {
+    const review = exportReview.value
+    if (!review || (share && review.options.code === null)) return
+    const { doc, options } = review
+    downloadDocument(share ? { ...doc, title: documentTitle(doc.title, ' 分享副本'), code: options.code! } : doc)
+    exportReview.value = undefined
+  }
+  function downloadDocument(document: WorkDocument) {
     const name = document.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
     if (document.code.length > MAX_SOURCE_LENGTH) {
       saveBlob(new Blob([document.code], {type: 'text/plain;charset=utf-8'}), name + '.txt')
@@ -576,7 +593,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    findDocument, saveNow, protectReplacement, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
+    exportReview, confirmExport, findDocument, saveNow, protectReplacement, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),

@@ -56,8 +56,8 @@ onMounted(() => dialog.value?.showModal())
       <p v-if="plan.trash.length">回收站将另行合并 {{ plan.trash.length }} 份文档。</p>
     </template>
     <template v-else>
-      <p>将「本地文档」中的全部 {{ library.documents.length }} 份文档保存为一个 JSON 文件，包含源码、出图设置和修改时间。</p>
-      <label class="optional"><input v-model="withTrash" type="checkbox" />同时导出回收站中的 {{ library.trash?.length ?? 0 }} 份文档</label>
+      <p>将「本地文档」中的全部 {{ library.documents.length }} 份文档保存为一个 JSON 文件，包含源码、节点备注与链接、出图设置和修改时间。</p>
+      <label v-if="library.trash?.length" class="optional"><input v-model="withTrash" type="checkbox" />同时导出回收站中的 {{ library.trash?.length ?? 0 }} 份文档</label>
       <p>文件不包含 AI 设置、聊天记录或 WebDAV 连接信息。</p>
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
