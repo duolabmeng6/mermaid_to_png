@@ -21,7 +21,7 @@ import { readSettings, type DocumentContent, type WorkDocument } from './utils/w
 import MermaidPreview from './components/MermaidPreview.vue'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
 import BatchNotice from './components/BatchNotice.vue'
-import { batchItem, type BatchItem, type ChartView } from './utils/batchScope'
+import { batchItem, moveChartViews, type BatchItem, type ChartView } from './utils/batchScope'
 import MermaidThumbnailList from './components/MermaidThumbnailList.vue'
 import { defaultDiagramCode, diagramExamples } from './data/examples'
 import {
@@ -118,20 +118,37 @@ const viewCode = computed(() => draftNode.value?.source ?? localView.value ?? ac
 const viewBlock = computed(() => activeDiagram.value && { ...activeDiagram.value, code: viewCode.value })
 const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fold:')
   ? expandAllMindmapBranches(viewCode.value) : viewCode.value)
-const chartViews = new Map<number, ChartView>()
+let chartViews = new Map<number, ChartView>()
+function chartView(source: string): ChartView | undefined {
+  if (localView.value === undefined && !source.includes('mermaid-image-studio:fold:')) return
+  return { source, view: localView.value ?? source, scope: exportScope.value }
+}
+function snapshotViews() {
+  const views = new Map(chartViews)
+  const current = chartView(activeDiagramCode.value)
+  if (current) views.set(activeDiagramIndex.value, current)
+  return views
+}
+
+function restoreViews(views: Map<number, ChartView>, resetScope = true) {
+  chartViews = views
+  const index = activeDiagramIndex.value
+  const saved = views.get(index)
+  views.delete(index)
+  const active = saved?.source === activeDiagramCode.value ? saved : undefined
+  localView.value = active && active.view !== active.source ? active.view : undefined
+  if (resetScope) exportScope.value = active?.scope ?? 'full'
+}
+
 watch([activeDiagramCode, previewTarget, activeDiagramIndex, loadedRevision], (
-  [source, target, index, revision], [previous, oldTarget, oldIndex, oldRevision],
+  [, target, index, revision], [previous, oldTarget, oldIndex, oldRevision],
 ) => {
   if (revision !== oldRevision) chartViews.clear()
-  else if (index !== oldIndex && (localView.value !== undefined || previous.includes('mermaid-image-studio:fold:'))) {
-    chartViews.set(oldIndex, { source: previous, view: localView.value ?? previous, scope: exportScope.value })
+  else if (index !== oldIndex) {
+    const saved = chartView(previous)
+    if (saved) chartViews.set(oldIndex, saved)
   }
-  const cached = chartViews.get(index)
-  const restore = cached?.source === source ? cached : undefined
-  chartViews.delete(index)
-  localView.value = undefined
-  if (restore && restore.view !== source) localView.value = restore.view
-  if (target !== oldTarget) exportScope.value = restore?.scope ?? 'full'
+  restoreViews(chartViews, target !== oldTarget)
   draftNode.value = undefined
 }, { flush: 'sync' })
 const { preview, errorMessage, isRendering, lastGood, retry } = useMermaidRenderer(
@@ -183,17 +200,16 @@ watch(toastElement, raiseToast, { flush: 'post' })
 
 function updateSource(source: string, caret?: number, history = false) {
   mermaidPreview.value?.cancelPendingFocus()
-  const view = history || caret !== undefined ? localView.value : undefined
-  const target = previewTarget.value
+  // Capture before changing either reactive value. Inserting a block can
+  // change the source at the old index before the selection moves with it.
+  const views = chartViews.size || chartView(activeDiagramCode.value) ? snapshotViews() : undefined
   const previous = diagrams.value
   code.value = source
   const edited = editedDiagramIndex(source, diagrams.value, caret)
   activeDiagramIndex.value = edited >= 0 ? edited : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
-  // Reapply the current local view to the restored source, never the reverse.
-  // A different block, document or whole replacement must not inherit folds.
-  if (view && target === previewTarget.value && isMindmapSource(activeDiagramCode.value)) {
-    const restored = persistMindmapEdit(view, activeDiagramCode.value)
-    if (restored && restored !== activeDiagramCode.value) localView.value = restored
+  if (views) {
+    const editing = history || caret !== undefined ? activeDiagramIndex.value : undefined
+    restoreViews(moveChartViews(views, previous, diagrams.value, editing))
   }
 }
 
@@ -335,12 +351,7 @@ function loadDocument(document: WorkDocument, external: boolean) {
     toast.value = null
     const editor = mermaidEditor.value
     if (editor && documents.findDocument(documentId.value)) {
-      const views = new Map(chartViews)
-      const source = activeDiagramCode.value
-      if (localView.value !== undefined || source.includes('mermaid-image-studio:fold:')) {
-        views.set(activeDiagramIndex.value, { source, view: localView.value ?? source, scope: exportScope.value })
-      }
-      sessions.park(documentId.value, { ...editor.saveSession(), index: activeDiagramIndex.value, views })
+      sessions.park(documentId.value, { ...editor.saveSession(), index: activeDiagramIndex.value, views: snapshotViews() })
     }
   } else if (document.code !== code.value) {
     if (external) mermaidEditor.value?.resetHistory(document.code)
@@ -359,12 +370,7 @@ function loadDocument(document: WorkDocument, external: boolean) {
   const index = switching ? session?.index ?? 0 : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
   activeDiagramIndex.value = index
   if (session) {
-    const view = session.views.get(index)
-    if (view && view.source === activeDiagramCode.value) {
-      if (view.view !== view.source) localView.value = view.view
-      exportScope.value = view.scope
-    }
-    for (const [i, item] of session.views) if (i !== index) chartViews.set(i, item)
+    restoreViews(session.views)
     const revision = loadedRevision.value
     nextTick(() => {
       if (revision === loadedRevision.value) mermaidEditor.value?.restoreSession(session)
