@@ -31,6 +31,7 @@ const emit = defineEmits<{
   'update:collapsed': [value: boolean]
   example: [value: DiagramExample]
   versions: []
+  replaceAll: []
   retry: []
   locate: []
   recover: []
@@ -153,6 +154,9 @@ function commitEditorValue(value: string) {
   const before = pendingSnapshot
   pendingSnapshot = null
   if (value === currentEditorValue) return
+  if (before && before.selectionStart === 0 && before.selectionEnd === editorValue.value.length && value.trim()) {
+    emit('replaceAll')
+  }
   pushHistory(history.undo, before ?? createSnapshot())
   history.redo.length = 0
   currentEditorValue = value

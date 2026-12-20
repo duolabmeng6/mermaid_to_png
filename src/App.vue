@@ -195,6 +195,14 @@ const documentContent = computed<DocumentContent>(() => ({
 
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const sync = useDavSync(documents, showToast)
+const previousDraft = computed(() => documents.active.value?.revisions?.find(item => item.code.trim()))
+async function undoClear() {
+  const doc = documents.active.value
+  if (!doc?.sync?.holdEmpty || !previousDraft.value) return
+  if (!await documents.revise(doc.id, code.value, '恢复版本前', previousDraft.value.code)) {
+    showToast('恢复失败，请打开「版本」核对原稿。', 'error')
+  }
+}
 const lastErrorTarget = ref('')
 const RestoredDocument = defineAsyncComponent(() => import('./components/RestoredDocument.vue'))
 const RecoveryDialog = defineAsyncComponent(() => import('./components/RecoveryDialog.vue'))
@@ -837,6 +845,13 @@ onBeforeUnmount(() => {
       :count="diagrams.length" @close="sourceAction = undefined" @done="showToast($event, 'success')" />
     <RecoveryDialog v-if="viewingRecovery && recoveryCode" :source="recoveryCode" :settings="documentContent.settings"
       @close="viewingRecovery = false" @restore="restoreDiagram" />
+    <div v-if="sync.link.value?.holdEmpty" class="draft-guard" role="status">
+      <strong>已暂停上传空稿</strong>
+      <span>继续输入即可恢复原同步方式。确认后，云端文件也会清空。</span>
+      <button v-if="previousDraft" type="button" @click="undoClear">恢复原稿</button>
+      <button type="button" :disabled="!sync.connected.value || !sync.canRequest.value || sync.busy.value"
+        @click="sync.confirmEmpty">确认同步空稿</button>
+    </div>
     <main class="workspace">
       <div
         class="workspace-grid"
@@ -850,6 +865,7 @@ onBeforeUnmount(() => {
           ref="mermaidEditor"
           :model-value="code"
           @update:model-value="updateSource"
+          @replace-all="documents.protectReplacement"
           v-model:collapsed="editorCollapsed"
           :examples="diagramExamples"
           :issue="issue"

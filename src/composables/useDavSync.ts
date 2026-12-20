@@ -72,6 +72,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       return { kind: 'local', title: '已保存到本地' }
     }
     const { id } = doc
+    if (target.holdEmpty) return { kind: 'paused', title: '空稿仅存本地' }
     if (jobs.has(id) && !checking.has(id)) return { kind: 'working', title: 'WebDAV 同步中…' }
     if (!online.value) return { kind: 'paused', title: target.dirty ? '离线 · 待同步' : '离线 · 已保存' }
     if (conflicts.has(id)) return { kind: 'conflict', title: '版本冲突' }
@@ -273,7 +274,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   async function run(id: string, intent: Intent, resolution?: Resolution) {
     const session = connection.value
     const initial = findDocument(id)?.sync
-    if (!initial || !session || session.account !== initial.account || !online.value || temporary.value) return false
+    if (!initial || initial.holdEmpty || !session || session.account !== initial.account || !online.value || temporary.value) return false
     const recovering = retrying.value
     if (recovering && (intent !== 'save' || !canRequest.value)) return false
     const manual = intent === 'save'
@@ -312,6 +313,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     const transfer = async () => {
       signal.throwIfAborted()
       if (upload && !await docs.saveNow()) throw new Error(localError)
+      if (ensureCurrent().sync?.holdEmpty) return false
       // Only idle polls use a cached ETag. Explicit saves and refocusing the
       // editor re-read the document, including on servers that reuse tags.
       const tag = intent === 'poll' && !previous.dirty && !errors.has(id) ? tags.get(id) ?? undefined : undefined
@@ -365,7 +367,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
               return true
             } catch { signal.throwIfAborted(); return false }
           })
-          ensureCurrent()
+          if (ensureCurrent().sync?.holdEmpty) return false
           try { await writeSyncFile(session, file, payload, signal) }
           catch (e) {
             if (!(e instanceof DavRevisionConflict)) throw e
@@ -406,8 +408,19 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     } finally { finish(id, controller) }
   }
 
+  async function confirmEmpty() {
+    const id = currentId.value
+    if (!link.value?.holdEmpty || !connected.value || !canRequest.value || busy.value) return
+    if (!await applySync(id, link.value, { kind: 'confirmEmpty' })) return notify(localError, 'error')
+    await run(id, 'save')
+  }
   async function save() {
     const id = currentId.value
+    if (link.value?.holdEmpty) {
+      if (!await docs.saveNow()) return notify(localError, 'error')
+      notify('空稿仅存本地。要清空云端文件，请点「确认同步空稿」。', 'success')
+      return true
+    }
     if (canRequest.value && link.value && connected.value) return run(id, 'save')
     if (!await docs.saveNow() || temporary.value) {
       notify('本地保存未完成，请先导出文档备份。', 'error')
@@ -443,7 +456,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       if (!ids.has(id)) forget(id)
     }
     for (const [id, target, updated] of rows) {
-      if (!target?.auto || !target.dirty || !online.value || connection.value?.account !== target.account) {
+      if (!target?.auto || !target.dirty || target.holdEmpty || !online.value || connection.value?.account !== target.account) {
         scheduled.delete(id)
         cancelTimer(id)
       } else if (scheduled.get(id) !== updated) {
@@ -513,7 +526,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
   onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
   return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, canRequest, error, conflict,
-    byName, titles, save, bind, openRemote, inspectRestore, unlink, afterDialogClose,
+    byName, titles, save, confirmEmpty, bind, openRemote, inspectRestore, unlink, afterDialogClose,
     setAutomatic, resolve: (choice: Resolution) => run(currentId.value, 'save', choice) }
 }
 

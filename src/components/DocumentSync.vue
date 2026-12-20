@@ -28,6 +28,7 @@ const action = computed(() => {
   if (active.value?.restoreHint) return { label: '另存至云端', icon: CloudUpload }
   if (!link.value) return { label: error.value ? '重试保存' : '保存至云端', icon: CloudUpload }
   if (!connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
+  if (link.value.holdEmpty) return { label: '保存到本地', icon: HardDrive }
   if (conflict.value) return { label: '处理冲突', icon: Split }
   return { label: error.value ? '重试同步' : '立即同步', icon: RefreshCw }
 })
@@ -40,6 +41,7 @@ const hint = computed(() => {
   return link.value.name + ' · 上次同步 ' + time.format(new Date(link.value.syncedAt))
 })
 const detail = computed(() => {
+  if (link.value?.holdEmpty) return '云端保留原稿'
   if (!online.value) return !link.value && connection.value ? '离线 · 暂停上传' : ''
   if (showReconnect.value) return restoring.value ? '本地文档已保留' : retryText.value
   if (restoring.value) return ''
@@ -107,7 +109,8 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         <button v-if="!connection" type="button" @click="configure"><Settings2 :size="14" />重连设置</button>
       </template>
       <template v-else-if="link">
-        <p v-if="!online" class="note">本机改动已保留。联网后可继续同步。</p>
+        <p v-if="link.holdEmpty" class="warning">空稿仅存本地。继续输入后恢复原同步方式。</p>
+        <p v-else-if="!online" class="note">本机改动已保留。联网后可继续同步。</p>
         <p v-else-if="!connected" class="note">{{ connection ? '当前连接与文档不匹配，请切换回原来的目录和账号。' : '请重新连接原来的 WebDAV 目录和账号。' }}</p>
         <p v-else-if="conflict" class="warning">两端都有新改动，已暂停同步。请选择要保留的版本。</p>
         <p v-else-if="error" class="warning">{{ error }} 本机文档已保留。</p>
@@ -115,7 +118,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         <button v-else-if="conflict" class="primary" type="button" :disabled="busy || disabled || !canRequest" @click="show('compare')">
           <Split :size="15" />比较两个版本
         </button>
-        <AutoUploadSwitch v-else-if="connected" :enabled="link.auto" :disabled="busy || disabled" @change="setAutomatic">
+        <AutoUploadSwitch v-else-if="connected && !link.holdEmpty" :enabled="link.auto" :disabled="busy || disabled" @change="setAutomatic">
           {{ link.auto ? '停止编辑 3 秒后自动同步' : '点「立即同步」或按 ' + platform + ' 同步' }}
         </AutoUploadSwitch>
       </template>

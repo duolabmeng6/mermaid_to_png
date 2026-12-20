@@ -6,6 +6,8 @@ export interface DavLink {
   syncedAt: string
   auto: boolean
   dirty: boolean
+  /** A blank editor draft must never replace the remote file without consent. */
+  holdEmpty?: true
 }
 
 export async function fingerprint(text: string) {
@@ -21,7 +23,7 @@ export function storedLink(value?: DavLink): DavLink | undefined {
     /[\\/\u0000-\u001f\u007f]|%(?:2e|2f|5c|25)/i.test(name) ||
     typeof syncedAt !== 'string' || !Number.isFinite(Date.parse(syncedAt)) ||
     typeof auto !== 'boolean' || typeof dirty !== 'boolean') return
-  return { account, name, digest, syncedAt, auto, dirty }
+  return { account, name, digest, syncedAt, auto, dirty, ...(dirty && value.holdEmpty === true && { holdEmpty: true as const }) }
 }
 
 // The baseline is the last common document, including the title and settings.

@@ -201,6 +201,31 @@ describe('WebDAV 与本地写入的交错', () => {
     expect(controls.active.value?.revisions?.[0].code).toBe(initial.code)
   })
 
+  it('键盘删光的草稿只在本地留版，等恢复输入或明确确认后才允许同步', async () => {
+    const { controls, content, data, id, link } = await linked()
+    content.value.code = '  \n'
+    expect(await controls.saveNow()).toBe(true)
+    const local = parseLibrary(data.get(LIBRARY_KEY)!).documents[0]
+    expect(local.sync?.holdEmpty).toBe(true)
+    expect(local.revisions?.[0].code).toBe(initial.code)
+    expect(serializeWorkDocument(local)).not.toContain('holdEmpty')
+    content.value.code = '已经继续输入'
+    expect(await controls.applySync(id, link, { kind: 'confirmEmpty' })).toBe(false)
+    expect(controls.active.value?.sync?.holdEmpty).toBeUndefined()
+    content.value.code = ''
+    await nextTick()
+    expect(await controls.applySync(id, link, { kind: 'confirmEmpty' })).toBe(true)
+    expect(controls.active.value?.sync?.holdEmpty).toBeUndefined()
+  })
+
+  it('正在同步时用户删光内容，旧请求完成后仍需确认空稿', async () => {
+    const { controls, content, id, link, sent } = await linked()
+    content.value.code = ''
+    expect(await controls.applySync(id, link, { kind: 'ack', link, sent })).toBe(true)
+    expect(controls.active.value?.sync?.holdEmpty).toBe(true)
+    expect(controls.active.value?.sync?.dirty).toBe(true)
+  })
+
   it('空间不足时清空操作中止，原稿和关联状态不变', async () => {
     const { controls, content, id } = await linked()
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })

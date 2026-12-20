@@ -17,6 +17,7 @@ type SyncEdit =
   | { kind: 'ack'; link: DavLink; sent: string }
   | { kind: 'pull'; link: DavLink; expected: string; incoming: WorkDocument; keepBoth: boolean }
   | { kind: 'auto'; enabled: boolean }
+  | { kind: 'confirmEmpty' }
   | { kind: 'unlink' }
 
 function unlinked(doc: WorkDocument) {
@@ -57,6 +58,10 @@ export function useWorkDocuments(
     const { code, settings } = content.value
     return doc.code === code && JSON.stringify(doc.settings) === JSON.stringify(settings)
   }
+  function protectReplacement() {
+    const doc = active.value
+    if (doc?.code.trim()) doc.revisions = withRevision(toRaw(doc), '整篇替换前').revisions
+  }
   function capture() {
     const current = active.value
     if (!current || matchesEditor(current)) return false
@@ -64,6 +69,12 @@ export function useWorkDocuments(
     saved.value = false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
+    if (current.code !== code) {
+      if (!code.trim() && current.code.trim()) {
+        current.revisions = withRevision(toRaw(current), '清空前').revisions
+        if (current.sync) current.sync.holdEmpty = true
+      } else if (current.sync && code.trim()) delete current.sync.holdEmpty
+    }
     current.code = code
     current.settings = { ...settings, nodeSizing: { ...settings.nodeSizing } }
     current.updatedAt = new Date().toISOString()
@@ -191,13 +202,21 @@ export function useWorkDocuments(
     const all = library.value.documents
     let next: WorkDocument = unlinked(doc)
     let copy: WorkDocument | undefined
-    if (update.kind === 'auto') {
+    if (update.kind === 'confirmEmpty') {
+      if (!doc.sync?.holdEmpty || doc.code.trim() || active.value !== doc) return false
+      next.sync = { ...doc.sync }
+      delete next.sync.holdEmpty
+    } else if (update.kind === 'auto') {
       if (!doc.sync) return false
       next.sync = { ...doc.sync, auto: update.enabled }
     } else if (update.kind === 'ack') {
       if (all.some(item => item.id !== id && item.sync?.account === update.link.account &&
         item.sync.name === update.link.name)) return false
       next.sync = { ...update.link, dirty: serializeWorkDocument(doc) !== update.sent }
+      // The user may have cleared the editor during the very first upload.
+      if (next.sync.dirty && !doc.code.trim() && (doc.sync?.holdEmpty || !previous && JSON.parse(update.sent).code.trim())) {
+        next.sync.holdEmpty = true
+      }
     } else if (update.kind === 'pull') {
       if (!doc.sync || serializeWorkDocument(doc) !== update.expected) return false
       if (update.keepBoth) {
@@ -247,7 +266,10 @@ export function useWorkDocuments(
     if (replacement !== undefined) {
       next.code = replacement
       next.updatedAt = new Date().toISOString()
-      if (next.sync) next.sync = { ...next.sync, dirty: true }
+      if (next.sync) {
+        next.sync = { ...next.sync, dirty: true }
+        delete next.sync.holdEmpty
+      }
     }
     if (!commit({ documents: library.value.documents.map(doc => doc.id === id ? next : doc) })) return false
     if (replacement !== undefined) activate(next)
@@ -543,7 +565,7 @@ export function useWorkDocuments(
 
   const remove = edit(removeDocument)
   return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
-    findDocument, saveNow, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
+    findDocument, saveNow, protectReplacement, applySync: edit(applySync), rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
