@@ -31,7 +31,7 @@ try {
     login.username = saved.username
     remember.value = true
   }
-} catch { /* Address storage is optional. */ }
+} catch {}
 if (connection.value) {
   login.base = connection.value.base
   login.username = connection.value.username

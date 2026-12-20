@@ -43,7 +43,7 @@ onMounted(() => dialog.value?.showModal())
         </label>
         <label>
           <input v-model="mode" type="radio" value="replace" />
-          <span>替换我的文档<small>按文件恢复文档和上次打开的位置。本地回收站会保留。</small></span>
+          <span>替换本地文档<small>按文件恢复文档和上次打开的位置。本地回收站会保留。</small></span>
         </label>
       </fieldset>
       <p v-if="mode === 'merge'">将新增 {{ plan.documents.length }} 份，跳过 {{ plan.skipped }} 份重复文档。</p>
@@ -56,7 +56,7 @@ onMounted(() => dialog.value?.showModal())
       <p v-if="plan.trash.length">回收站将另行合并 {{ plan.trash.length }} 份文档。</p>
     </template>
     <template v-else>
-      <p>将「我的文档」中的全部 {{ library.documents.length }} 份文档保存为一个 JSON 文件，包含源码、出图设置和修改时间。</p>
+      <p>将「本地文档」中的全部 {{ library.documents.length }} 份文档保存为一个 JSON 文件，包含源码、出图设置和修改时间。</p>
       <label class="optional"><input v-model="withTrash" type="checkbox" />同时导出回收站中的 {{ library.trash?.length ?? 0 }} 份文档</label>
       <p>文件不包含 AI 设置、聊天记录或 WebDAV 连接信息。</p>
     </template>

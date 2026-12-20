@@ -39,7 +39,9 @@ try {
   await click('快捷键')
   await click('管理文档')
   await inspect('documents')
-  const doc = await download(page.locator('tr[aria-current=true]').getByRole('button', { name: '导出', exact: true }))
+  const row = page.locator('tr[aria-current=true]')
+  await row.getByRole('button', { name: '更多操作', exact: true }).click()
+  const doc = await download(row.getByRole('button', { name: '导出', exact: true }))
   await escape()
   await page
     .locator('.document-bar input[type=file]')

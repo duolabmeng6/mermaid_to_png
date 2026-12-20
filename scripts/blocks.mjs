@@ -12,7 +12,9 @@ const frames = () => new Promise((resolve) => requestAnimationFrame(() => reques
 await studio(async ({ page, editor, node, inline, nodes, button, ready, load, shot }) => {
   const currentAction = async (name) => {
     await button('管理文档').click()
-    await page.locator('tr[aria-current=true]').getByRole('button', { name, exact: true }).click()
+    const row = page.locator('tr[aria-current=true]')
+    await row.getByRole('button', { name: '更多操作', exact: true }).click()
+    await row.getByRole('button', { name, exact: true }).click()
     if (name === '导出') await button('关闭文档管理').click()
   }
   const cards = page.locator('.thumbnail-card')
