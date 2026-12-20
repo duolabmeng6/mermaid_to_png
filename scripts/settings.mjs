@@ -47,6 +47,44 @@ async function device() {
   return { page, settings, manager, remote, editor, badge, address, user, secret, storage, fill, connect, close, remoteShortcut }
 }
 
+async function checkAddress({ page, settings, badge }) {
+  const before = calls.length
+  const address = settings.getByRole('textbox', { name: 'WebDAV 文件夹地址' })
+  const selected = () => address.evaluate(el => document.activeElement === el && el.value.slice(el.selectionStart, el.selectionEnd))
+  const menu = page.locator('.sync-panel')
+  assert.equal(await address.inputValue(), base)
+  assert.ok(await address.evaluate(el => el.readOnly))
+  await address.click()
+  assert.equal(await selected(), base)
+
+  // Collect exactly what would be pasted without changing the desktop clipboard.
+  await page.evaluate(() => {
+    window.copiedAddresses = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      async writeText(text) { window.copiedAddresses.push(text) },
+    } })
+  })
+  await settings.getByRole('button', { name: '复制地址' }).press('Enter')
+  await hasText(settings, 'WebDAV 地址已复制')
+  await click(settings, '关闭设置')
+  await badge.click()
+  await click(menu, '复制地址')
+  await hasText(menu, 'WebDAV 地址已复制')
+  assert.deepEqual(await page.evaluate(() => window.copiedAddresses), [base, base])
+
+  await click(menu, '同步设置')
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError') }
+  })
+  await click(settings, '复制地址')
+  await settings.getByText(/地址已选中/).waitFor()
+  assert.equal(await selected(), base)
+  assert.equal(await settings.getByText('已复制', { exact: true }).count(), 0)
+  await hasText(settings, '已连接')
+  assert.equal(calls.length, before)
+  console.log('Settings · address only from settings and save status, keyboard and denied clipboard fallback OK')
+}
+
 async function savedDefaults() {
   const d = await device()
   const { page, settings, badge, editor } = d
@@ -132,6 +170,7 @@ try {
   await hasText(b.settings, '已连接')
   slow.release()
   assert.ok(!(await b.storage()).includes(password))
+  await checkAddress(b)
   await click(b.settings, '打开远端文档')
   await hasText(b.remote, '这里还没有工坊文档')
   assert.equal(count('PROPFIND'), 2)

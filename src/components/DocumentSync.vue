@@ -5,6 +5,7 @@ import {
 } from '@lucide/vue'
 import StorageBadge from './StorageBadge.vue'
 import AutoUploadSwitch from './AutoUploadSwitch.vue'
+import DavAddress from './DavAddress.vue'
 import { useFloatingPanel } from '../composables/useFloatingPanel'
 import type { DavSync } from '../composables/useDavSync'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
@@ -63,7 +64,7 @@ async function focusPanel() {
   trigger.value?.focus()
   open.value = true
   await nextTick()
-  panel.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+  panel.value?.querySelector<HTMLButtonElement>(':scope > button:enabled, footer button:enabled')?.focus()
 }
 function manage() { close(); emit('manage') }
 function configure() { close(true); emit('settings') }
@@ -94,9 +95,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
           <small>{{ link ? '上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
         </div>
       </header>
-      <div v-if="connected && connection" class="destination" :title="connection.base">
-        <Cloud :size="14" aria-hidden="true" /><span>{{ connection.base }}</span>
-      </div>
+      <DavAddress v-if="connected && connection" :address="connection.base" compact />
       <template v-if="showReconnect">
         <p class="warning">本地文档已保留。{{ retryText }}<br />恢复后会继续同步已开启自动上传的文档。</p>
         <button v-if="!connection" type="button" @click="configure"><Settings2 :size="14" />重连设置</button>
@@ -172,9 +171,6 @@ p.warning, .note { border-radius: 8px; padding: 9px 11px; font-size: 12px; }
 .sync-panel .primary { width: 100%; justify-content: center; font-weight: 600; gap: 9px; min-height: 36px; }
 .primary { background: var(--primary-strong); color: white; }
 .primary:hover:enabled { background: #453fc8; color: white; }
-.destination { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); margin: 0 0 12px; }
-.destination svg { flex: none; }
-.destination span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .automatic { padding: 9px; background: var(--surface-soft); }
 footer { justify-content: space-between; margin: 12px -16px -10px; padding: 6px 8px 0; border-top: 1px solid var(--border); font-size: 12px; }
 </style>

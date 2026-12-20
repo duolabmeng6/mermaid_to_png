@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   ChevronRight, CircleAlert, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FolderOpen, Link2Off, LoaderCircle, RefreshCw,
-  Monitor, Server, ShieldCheck, Split,
+  Monitor, Server, ShieldCheck, Split, UserRound,
 } from '@lucide/vue'
 import type { DavSync } from '../composables/useDavSync'
 import type { DavConnection } from '../utils/webDav'
 import { sameAddress } from '../utils/davCredentials'
 import StorageBadge from './StorageBadge.vue'
 import AutoUploadSwitch from './AutoUploadSwitch.vue'
+import DavAddress from './DavAddress.vue'
 import type { SettingsDestination } from './SystemSettings.vue'
 
 const props = defineProps<{ sync: DavSync; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
@@ -24,7 +25,6 @@ const connecting = ref(false)
 const pending = computed(() => connecting.value || restoring.value || saving.value || retrying.value)
 const visible = ref(false)
 const origin = window.location.protocol === 'file:' ? 'null' : window.location.origin
-const address = computed(() => connection.value ? new URL(connection.value.base) : undefined)
 const blocked = computed(() => props.disabled || busy.value)
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
 let controller: AbortController | undefined
@@ -111,7 +111,11 @@ function disconnect() {
               '从云端打开或关联的文档会自动同步。其他本地文档不会上传。' }}</p>
           </div>
         </div>
-        <label>WebDAV 文件夹地址
+        <div v-if="profile && (restoring || retrying)" class="saved-address">
+          <strong>WebDAV 文件夹地址</strong>
+          <DavAddress :address="profile.base" />
+        </div>
+        <label v-else>WebDAV 文件夹地址
           <input v-model="login.base" type="url" autocomplete="off" spellcheck="false" :disabled="pending"
             required placeholder="https://example.com/dav/" @input="editAddress" />
         </label>
@@ -147,24 +151,24 @@ function disconnect() {
           <p>允许 PROPFIND、GET、PUT、DELETE 和 Authorization、Depth、Content-Type、If-Match、If-None-Match 请求头。同步需要强 ETag 和条件写入，请向浏览器公开 ETag 响应头。</p>
         </details>
       </template>
-      <template v-else-if="address">
-        <div class="server" :class="{ interrupted: retrying || !online }">
-          <span class="server-icon"><Server :size="19" /></span>
-          <div>
-            <strong :title="address.host">{{ address.host }}</strong>
-            <p :title="connection.base">{{ connection.username || '匿名访问' }} · {{ address.pathname }}</p>
+      <template v-else>
+        <div class="server">
+          <div class="server-title">
+            <Server :size="16" /><strong>WebDAV 文件夹地址</strong>
+            <UserRound :size="14" /><span :title="connection.username">{{ connection.username || '匿名访问' }}</span>
           </div>
-          <button type="button" :disabled="sync.uploading.value || saving" @click="disconnect">断开连接</button>
-        </div>
-        <div class="memory">
-          <ShieldCheck :size="17" />
-          <div>
-            <strong>{{ remembered ? (connection.password ? '已记住密码' : '已开启自动连接') : '仅本次连接' }}</strong>
-            <small>{{ remembered ? '配置已保存在此浏览器，刷新或重开后自动连接。' :
-              connection.password ? '记住后自动连接，本站脚本可使用密码。仅在个人设备开启。' : '此目录无需密码，可以在下次打开时自动连接。' }}</small>
+          <DavAddress :address="connection.base" />
+          <div class="memory">
+            <ShieldCheck :size="16" />
+            <div>
+              <strong>{{ remembered ? (connection.password ? '已记住密码' : '已开启自动连接') : '仅本次连接' }}</strong>
+              <small>{{ remembered ? '配置已保存在此浏览器，刷新或重开后自动连接。' :
+                connection.password ? '记住后自动连接，本站脚本可使用密码。仅在个人设备开启。' : '此目录无需密码，可以在下次打开时自动连接。' }}</small>
+            </div>
+            <button v-if="remembered" type="button" class="quiet" :disabled="saving" @click="forgetPassword">{{ connection.password ? '忘记密码' : '关闭自动连接' }}</button>
+            <button v-else type="button" class="quiet" :disabled="saving || retrying" @click="directory.remember(connection, 'password')">{{ connection.password ? '记住密码' : '开启自动连接' }}</button>
+            <button type="button" :disabled="sync.uploading.value || saving" @click="disconnect">断开连接</button>
           </div>
-          <button v-if="remembered" type="button" :disabled="saving" @click="forgetPassword">{{ connection.password ? '忘记密码' : '关闭自动连接' }}</button>
-          <button v-else type="button" :disabled="saving || retrying" @click="directory.remember(connection, 'password')">{{ connection.password ? '记住密码' : '开启自动连接' }}</button>
         </div>
         <AutoUploadSwitch label="新建文档默认同步" class="creation" :enabled="defaults.createInCloud"
           :disabled="saving" @change="directory.setCreateInCloud">
@@ -231,7 +235,7 @@ function disconnect() {
 .dav-settings { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .fields { padding: 22px 26px; overflow: auto; overscroll-behavior: contain; }
 p, .privacy, small { font-size: 12px; font-weight: 400; line-height: 1.7; color: var(--text-muted); margin: 5px 0 0; }
-button, footer, .check, .privacy, .server, .identity, .warning, .explain { display: flex; align-items: center; gap: 8px; }
+button, footer, .check, .privacy, .server-title, .identity, .warning, .explain { display: flex; align-items: center; gap: 8px; }
 button {
   font: 550 12.5px var(--font-sans); color: var(--text-secondary); background: var(--surface); border-radius: 8px;
   border: 1px solid var(--border-strong); min-height: 36px; padding: 6px 14px; cursor: pointer; flex: none;
@@ -239,22 +243,19 @@ button {
 button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
 button:disabled { opacity: .55; cursor: default; }
 .quiet { background: none; border-color: transparent; }
-.explain, .server { padding: 15px 16px; background: var(--surface-soft); border-radius: 12px; gap: 11px; margin-bottom: 23px; }
-.explain { align-items: flex-start; }
+.explain, .server { padding: 14px 16px; background: var(--surface-soft); border-radius: 12px; gap: 10px; }
+.explain { align-items: flex-start; margin-bottom: 23px; }
 .explain svg { color: var(--primary-strong); flex: none; margin-top: 2px; }
 .recovery { align-items: center; padding: 9px 16px; background: #fff6e9; color: #92400e; margin-bottom: 12px; }
 .recovery svg, .recovery p { color: inherit; }
 .recovery strong { font-variant-numeric: tabular-nums; }
 .recovery p { margin: 3px 0 0; }
 .recovery button { margin-left: auto; }
-.fields:has(.recovery ~ .server) { padding-block: 9px; }
-.recovery ~ .server { margin-bottom: 17px; padding-block: 9px; }
-.recovery ~ .memory { margin-bottom: 12px; }
-.recovery ~ .creation { padding-bottom: 10px; margin-bottom: 12px; }
-.recovery ~ .document { padding-block: 10px; }
-.recovery ~ .document .automatic { margin-top: 9px; padding-top: 9px; }
-.interrupted .server-icon { color: var(--text-muted); background: var(--border); }
-label, .pass { display: grid; gap: 8px; font-weight: 600; }
+.fields:has(.server) { padding-block: 16px; }
+.fields:has(.server):has(.recovery, .warning) { padding-block: 9px; }
+.fields:has(.recovery, .warning) .server { margin-bottom: 10px; padding-block: 9px; gap: 6px; }
+.fields:has(.recovery, .warning) .creation { padding-bottom: 9px; margin-bottom: 9px; }
+label, .pass, .saved-address { display: grid; gap: 8px; font-weight: 600; }
 input { min-width: 0; width: 100%; height: 39px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; color: var(--text-primary); font: 13px var(--font-sans); }
 input::placeholder { color: #7a8297; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0; }
@@ -267,25 +268,26 @@ input::placeholder { color: #7a8297; }
 .preferences { min-height: 26px; }
 .forget { padding: 2px 6px; min-height: 26px; margin-left: auto; color: var(--primary-strong); }
 .privacy { margin: 8px 0 16px; }
-.memory { margin: -9px 0 22px; flex-wrap: nowrap; gap: 9px; }
+.memory { flex-wrap: nowrap; gap: 8px; }
 .memory svg, .privacy svg { flex: none; color: #087556; }
 .memory small { margin-top: 2px; }
-.memory button { margin-left: auto; min-height: 31px; padding: 4px 10px; font-size: 12px; }
+.memory button { min-height: 31px; padding: 4px 10px; font-size: 12px; }
+.memory .quiet { margin-left: auto; }
 details { font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 14px; }
 summary { cursor: pointer; color: var(--text-secondary); }
-.server div { min-width: 0; flex: 1; }
-.server-icon { color: #087556; background: #def6ec; padding: 10px; display: flex; border-radius: 10px; }
-.server strong, .server p, .identity strong, .filename { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.server strong { font-size: 14px; }
-.server p { margin: 2px 0 0; }
-.server button { min-height: 31px; padding: 4px 10px; font-size: 12px; }
-h4 { font-size: 13px; margin: 0 0 11px; }
-.document { padding: 16px; border-radius: 12px; border: 1px solid var(--border); }
+.server { display: grid; grid-template-columns: minmax(0, 1fr); margin-bottom: 16px; }
+.server-title svg { flex: none; color: var(--primary-strong); }
+.server-title strong { flex: none; }
+.server-title svg:last-of-type { margin-left: auto; color: var(--text-muted); }
+.server-title span { color: var(--text-secondary); font-size: 12px; max-width: 55%; }
+.server-title span, .identity strong, .filename { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h4 { font-size: 13px; margin: 0 0 9px; }
+.document { padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border); }
 .identity { justify-content: space-between; }
 .identity strong { font-size: 14px; }
-.automatic { padding: 16px 0 0; margin: 15px 0 0; border: none; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
+.automatic { padding: 12px 0 0; margin: 12px 0 0; border: none; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .automatic:hover:enabled { background: transparent; }
-.creation { padding: 0 0 16px; margin: 0 0 18px; border-top: 0; border-bottom: 1px solid var(--border); }
+.creation { padding: 0 0 14px; margin: 0 0 14px; border-top: 0; border-bottom: 1px solid var(--border); }
 small { display: block; }
 .shortcut { margin-top: 17px; }
 kbd { font: 550 11px var(--font-sans); padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; }

@@ -29,7 +29,7 @@
 | ![保存至云端](docs/images/cloud-button.png) | ![WebDAV 已同步和时间](docs/images/cloud-synced.png) |
 
 1. **电脑 A** 连接 WebDAV 后，点顶部的[保存至云端](docs/images/cloud-save.png)。工坊保留本地稿，上传这一份文档。等「WebDAV 已同步」亮起，后续修改会在停止编辑约 3 秒后自动上传。
-2. **电脑 B** 在左上角的「远端 WebDAV」连接同一目录，点「打开编辑」。第一次打开就会自动同步，之后点「继续编辑」回到同一份文档。
+2. **电脑 B** 在左上角的「远端 WebDAV」连接同一目录，点「打开编辑」。可在 A 的[同步设置](docs/images/webdav-linked.png)中点「复制地址」，或从顶部保存状态直接复制。B 首次打开就会自动同步，之后点「继续编辑」回到同一份文档。
 3. **立即同步** 可随时点击，也可按 Ctrl + S 或 ⌘ + S。点[顶部保存状态](docs/images/webdav-sync.png)可以核对目标目录、上次同步时间，并单独开关这台电脑上这份文档的自动上传。
 
 连接正常时，[新建文档](docs/images/cloud-create.png)默认勾选「同时保存至云端」。取消勾选可让这份文档只保存在本地。要长期改变默认值，在[系统设置 → WebDAV 同步](docs/images/webdav-linked.png)中切换「新建文档默认同步」。这个偏好保存在当前浏览器。

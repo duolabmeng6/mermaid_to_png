@@ -121,6 +121,8 @@ async function reconnect() {
   await d.reload()
   await d.text('等待重连')
   assert.equal(requests(), initial + 1)
+  assert.equal(await d.address.inputValue(), base)
+  assert.ok(await d.dialog.getByRole('button', { name: '复制地址' }).isEnabled())
   const slow = pauseNext('PROPFIND')
   options.unavailable = 0
   await shot(d.dialog, 'retry-startup')
