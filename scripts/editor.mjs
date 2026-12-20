@@ -149,7 +149,27 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
   await verifyText(text)
   assert.deepEqual(await state(), saved)
   await button('清空').click()
+  // Confirming a clear first commits the revision under the library lock.
+  // Hold it past the next paint to exercise the asynchronous path reliably.
+  const held = await page.evaluate(async () => {
+    if (!navigator.locks) return false
+    await new Promise(resolve => {
+      navigator.locks.request('mermaid-image-studio:documents:v1', () => new Promise(release => {
+        window.releaseClear = release
+        resolve()
+      }))
+    })
+    return true
+  })
   await button('确认清空').click()
+  if (held) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await verifyText(text)
+    assert.ok(await button('确认清空').isDisabled())
+    await page.evaluate(() => window.releaseClear())
+  }
+  await page.locator('.source-dialog[open]').waitFor({ state: 'hidden' })
+  await verifyText('')
   await gutter(1)
   await button('撤销上一步操作').click()
   await verifyText(text)
