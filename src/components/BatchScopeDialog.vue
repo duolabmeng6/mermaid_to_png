@@ -3,8 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { FileArchive, Download, X } from '@lucide/vue'
 import type { BatchItem } from '../utils/batchScope'
 
-const props = defineProps<{ items: BatchItem[] }>()
-const emit = defineEmits<{ confirm: [sources: string[]]; cancel: [] }>()
+const props = defineProps<{ items: BatchItem[]; fenceLine?: number }>()
+const emit = defineEmits<{ confirm: [sources: string[]]; cancel: []; locate: [] }>()
 const modal = ref<HTMLDialogElement>()
 const expanded = ref(props.items.map(item => item.expanded))
 const revealed = computed(() => props.items.reduce((sum, item, i) =>
@@ -22,7 +22,10 @@ onMounted(() => modal.value?.showModal())
       <h2 id="zip-title">确认 ZIP 导出范围</h2>
       <button type="button" aria-label="取消打包" @click="emit('cancel')"><X :size="19" /></button>
     </header>
-    <p>共 {{ items.length }} 张 PNG。可逐张选择是否展开折叠分支，只影响本次打包。</p>
+    <p v-if="fenceLine" class="warning incomplete" role="alert">
+      第 {{ fenceLine }} 行的 Mermaid 代码块未结束，未计入本次打包。<br />继续下载只包含下列 {{ items.length }} 张图。
+    </p>
+    <p v-else>共 {{ items.length }} 张 PNG。可逐张选择是否展开折叠分支，只影响本次打包。</p>
     <ul>
       <li v-for="(item, i) in items" :key="item.index">
         <span>{{ String(item.index + 1).padStart(2, '0') }}</span>
@@ -39,8 +42,11 @@ onMounted(() => modal.value?.showModal())
     </ul>
     <footer>
       <span role="status" :class="{ warning: revealed > 0 }">{{ revealed ? '将额外显示 ' + revealed + ' 个折叠节点' : '按当前可见内容导出' }}</span>
-      <button type="button" @click="emit('cancel')">取消</button>
-      <button type="button" class="primary" @click="download"><Download :size="16" />下载 ZIP</button>
+      <button v-if="fenceLine" type="button" class="primary" @click="emit('locate')">返回检查</button>
+      <button v-else type="button" @click="emit('cancel')">取消</button>
+      <button type="button" :class="{ primary: !fenceLine }" @click="download">
+        <Download :size="16" />{{ fenceLine ? '仅导出这 ' + items.length + ' 张' : '下载 ZIP' }}
+      </button>
     </footer>
   </dialog>
 </template>
@@ -65,6 +71,7 @@ label:has(:checked) { color: var(--primary-strong); background: white; box-shado
 footer { padding: 16px 24px; border-top: 1px solid #dfe4f2; }
 footer span { flex: 1; color: #07735c; font-size: 13px; }
 .warning { color: #a74c0b; }
+.incomplete { margin-block: 16px; border-radius: 10px; padding: 12px 16px; line-height: 1.7; background: #fff7e9; }
 button.primary { background: var(--primary-strong); color: white; border-color: transparent; }
 button.primary:hover { background: #3c37be; }
 </style>

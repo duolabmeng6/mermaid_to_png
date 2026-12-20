@@ -36,7 +36,7 @@ import {
   downloadSvg,
   resolveBackgroundColor,
 } from './utils/exportDiagram'
-import { editedDiagramIndex, extractMermaidBlocks, retainedDiagramIndex, type MermaidBlock } from './utils/extractMermaidBlocks'
+import { closeFence, editedDiagramIndex, scanMermaid, retainedDiagramIndex, type MermaidBlock } from './utils/extractMermaidBlocks'
 import {
   deleteFlowchartEdge,
   updateFlowchartEdgeLabel,
@@ -97,12 +97,14 @@ const aiSettings = shallowRef(readAiSettings())
 const assistant = ref<InstanceType<typeof AiAssistant>>()
 const documentBar = ref<InstanceType<typeof WorkDocumentBar>>()
 
-const diagrams = computed(() => extractMermaidBlocks(code.value))
+const parsed = computed(() => scanMermaid(code.value))
+const diagrams = computed(() => parsed.value.blocks)
+const openFence = computed(() => parsed.value.open)
 const activeDiagram = computed(() => diagrams.value[activeDiagramIndex.value] ?? null)
 const activeDiagramCode = computed(() => activeDiagram.value?.code ?? '')
 const isMarkdownInput = computed(() => {
   const first = diagrams.value[0]
-  return !!first && !!code.value.slice(0, first.startOffset).trim()
+  return !!openFence.value || (!!first && !!code.value.slice(0, first.startOffset).trim())
 })
 
 const loadedRevision = ref(0)
@@ -151,6 +153,7 @@ const exportError = computed(() => needFull.value && (fullCode.value === null ||
 
 const displayedErrorMessage = computed(() => {
   if (code.value.trim() && diagrams.value.length === 0) {
+    if (openFence.value) return '第 ' + openFence.value.line + ' 行的 Mermaid 代码块未结束，请先补齐结束标记。'
     return '没有找到可渲染的 Mermaid 图表，请粘贴 Mermaid 代码或包含 ```mermaid 代码块的 Markdown。'
   }
   return errorMessage.value
@@ -191,6 +194,16 @@ async function locateSource(line = activeDiagram.value?.startLine ?? 1) {
   editorCollapsed.value = false
   await nextTick()
   mermaidEditor.value?.locateLine(line)
+}
+
+function completeFence() {
+  const fence = openFence.value
+  if (!fence || isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
+  const before = diagrams.value.length
+  updateSource(closeFence(code.value, fence))
+  if (diagrams.value.length > before) activeDiagramIndex.value = before
+  void locateSource(fence.line)
+  showToast('已在文末补齐结束标记，可撤销。', 'success')
 }
 
 function selectDiagram(index: number, failure?: string) {
@@ -450,10 +463,10 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
   const blocks = [...diagrams.value]
   if (retryFailed && !batchCurrent.value) return
   const indices = retryFailed ? batchReport.value!.failures.map(item => item.index) : blocks.map((_, i) => i)
-  if (!sources && (localView.value || chartViews.size || code.value.includes('mermaid-image-studio:fold:'))) {
+  if (!sources && (openFence.value || localView.value || chartViews.size || code.value.includes('mermaid-image-studio:fold:'))) {
     const items = indices.map(i => batchItem(blocks[i], i, i === activeDiagramIndex.value
       ? { source: blocks[i].code, view: viewCode.value, scope: exportScope.value } : chartViews.get(i)))
-    if (items.some(item => item.review)) {
+    if (openFence.value || items.some(item => item.review)) {
       batchReview.value = { items, retry: retryFailed }
       return
     }
@@ -941,6 +954,10 @@ onBeforeUnmount(() => {
           :examples="diagramExamples"
           :issue="issue"
           :can-recover="!!recoveryCode"
+          :fence-line="openFence?.line"
+          :exporting="isExporting"
+          @locate-fence="locateSource(openFence?.line)"
+          @complete-fence="completeFence"
           @locate="locateSource(issue?.line)"
           @retry="retry"
           @recover="viewingRecovery = true"
@@ -1017,7 +1034,9 @@ onBeforeUnmount(() => {
           @move-node="moveNode"
         >
           <template #batch>
-            <BatchScopeDialog v-if="batchReview" :items="batchReview.items" @cancel="batchReview = undefined" @confirm="confirmBatch" />
+            <BatchScopeDialog v-if="batchReview" :items="batchReview.items" :fence-line="openFence?.line"
+              @locate="batchReview = undefined; locateSource(openFence?.line)"
+              @cancel="batchReview = undefined" @confirm="confirmBatch" />
             <BatchNotice v-if="batchReport" :report="batchReport" :current="batchCurrent" :busy="isExporting || !!draftNode"
               @locate="locateFailure" @retry="exportAllAsZip(true)" @dismiss="batchReport = undefined" />
           </template>

@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { editedDiagramIndex, extractMermaidBlocks, retainedDiagramIndex } from './extractMermaidBlocks'
+import { closeFence, editedDiagramIndex, extractMermaidBlocks, retainedDiagramIndex, scanMermaid } from './extractMermaidBlocks'
 
 describe('extractMermaidBlocks', () => {
   it('将纯 Mermaid 源码回退为单张图', () => {
@@ -286,5 +286,30 @@ describe('编辑位置跟随实际图块', () => {
         expect(editedDiagramIndex(text, blocks, lf.indexOf(label) + 1)).toBe(i)
       }
     }))
+  })
+})
+
+describe('未结束的 Mermaid 代码块', () => {
+  it('反馈开头行，补齐同长度标记和原有行尾，不改变已有的图块', () => {
+    fc.assert(fc.property(fc.constantFrom('~', String.fromCharCode(96)), fc.integer({ min: 3, max: 8 }),
+      fc.constantFrom('\r\n', '\r', '\n'), fc.boolean(), (char, count, eol, trailing) => {
+        const marker = char.repeat(count)
+        const first = ['# 标题', '~~~mermaid', 'graph TD', '~~~']
+        const source = [...first, '', '# 第二张', '   ' + marker + 'Mermaid ', 'graph TD', 'A --> B'].join(eol) +
+          (trailing ? eol : '')
+        const { blocks, open } = scanMermaid(source)
+        expect(blocks).toHaveLength(1)
+        expect(open).toEqual({ marker, line: 7 })
+        const fixed = closeFence(source, open!)
+        expect(fixed).toBe(source + (trailing ? '' : eol) + marker)
+        expect(scanMermaid(fixed).open).toBeUndefined()
+        expect(extractMermaidBlocks(fixed)).toMatchObject([blocks[0], { title: '第二张', code: 'graph TD\nA --> B' }])
+      }))
+  })
+  it('普通围栏内的示例、常规正文和原生源码中的标记不告警', () => {
+    expect(scanMermaid('~~~md\n~~~mermaid\ngraph TD\n~~~').open).toBeUndefined()
+    expect(scanMermaid('# 示例\n~~~js\nlet n = 1').open).toBeUndefined()
+    expect(scanMermaid('flowchart TD\nA["\n~~~mermaid\n"]').open).toBeUndefined()
+    expect(scanMermaid('~~~~mermaid\ngraph TD\n~~~').open?.marker).toBe('~~~~')
   })
 })

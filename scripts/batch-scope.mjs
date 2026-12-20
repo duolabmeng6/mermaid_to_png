@@ -61,3 +61,53 @@ await studio(async ({ page, editor, nodes, node, ready, button, load, shot }) =>
   await zip(10, full)
   console.log('Batch scope · verified original PNG bytes for local, inactive, shared and reloaded folds')
 })
+
+await studio(async ({ page, editor, button, ready, shot }) => {
+  const source = ['受理', '处理', '回访'].map((title, i) =>
+    '# ' + title + '\n~~~~mermaid\nflowchart LR\nA[步骤 ' + (i + 1) + '] --> B[确认]\n~~~~').join('\n\n')
+  const original = source.slice(0, -4)
+  const download = async target => {
+    const [file] = await Promise.all([page.waitForEvent('download'), target.click()])
+    const zip = unzipSync(await readFile(await file.path()))
+    for (const bytes of Object.values(zip)) {
+      assert.equal(Buffer.from(bytes.slice(1, 4)).toString(), 'PNG')
+      assert.ok(await page.evaluate(async bytes => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: 'image/png' }))
+        return image.width > 0 && image.height > 0
+      }, Array.from(bytes)))
+    }
+    return Object.keys(zip)
+  }
+  await editor.fill(original)
+  const warning = page.locator('.fence-warning')
+  await warning.getByText(/第 14 行/).waitFor()
+  assert.match(await page.locator('.render-status').innerText(), /2 张/)
+  await shot('fence-incomplete')
+  const zip = button('全部 ZIP')
+  await zip.click()
+  const prompt = page.locator('.batch-scope[open]')
+  await prompt.getByText(/第 14 行/).waitFor()
+  await shot('fence-zip')
+  await prompt.getByRole('button', { name: '返回检查' }).click()
+  await page.locator('.code-input:focus').waitFor()
+  assert.equal(await editor.evaluate(el => el.value.substring(el.selectionStart, el.selectionEnd)), '~~~~mermaid')
+  await zip.click()
+  assert.deepEqual(await download(button('仅导出这 2 张')), ['01-受理.png', '02-处理.png'])
+  await button('补齐结束标记').click()
+  await ready()
+  assert.equal(await editor.inputValue(), source)
+  assert.equal(await warning.count(), 0)
+  assert.equal(await page.locator('.render-status').innerText(), '已识别 3 张')
+  await button('撤销上一步操作').click()
+  await warning.waitFor()
+  assert.equal(await editor.inputValue(), original)
+  await button('重做上一步操作').click()
+  await ready()
+  assert.deepEqual(await download(zip), ['01-受理.png', '02-处理.png', '03-回访.png'])
+  await editor.fill('~~~mermaid\nflowchart TD\nA --> B')
+  await warning.getByText(/第 1 行/).waitFor()
+  await button('补齐结束标记').click()
+  await ready()
+  assert.equal(await editor.inputValue(), '~~~mermaid\nflowchart TD\nA --> B\n~~~')
+  console.log('Unclosed Mermaid fences · locate, explicit partial download, repair, undo/redo and PNG decoding OK')
+})

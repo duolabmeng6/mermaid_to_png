@@ -19,6 +19,8 @@ const props = defineProps<{
   modelValue: string
   examples: DiagramExample[]
   errorMessage: string
+  fenceLine?: number
+  exporting: boolean
   issue?: { hint: string; line: number }
   canRecover: boolean
   isRendering: boolean
@@ -35,6 +37,8 @@ const emit = defineEmits<{
   replaceAll: []
   retry: []
   locate: []
+  locateFence: []
+  completeFence: []
   recover: []
   clear: []
 }>()
@@ -107,6 +111,9 @@ onBeforeUnmount(() => resize.disconnect())
 
 const status = computed(() => {
   if (props.isRendering) return { label: '正在渲染', className: 'is-loading', icon: LoaderCircle }
+  if (props.fenceLine && (!props.diagramCount || !props.errorMessage)) {
+    return { label: '已识别 ' + props.diagramCount + ' 张 · 有遗漏', className: 'is-warning', icon: AlertTriangle }
+  }
   if (props.errorMessage) return { label: '语法有误', className: 'is-error', icon: AlertTriangle }
   if (!props.modelValue.trim()) return { label: '等待输入', className: 'is-idle', icon: Code2 }
   if (props.isMarkdownInput) {
@@ -305,7 +312,18 @@ watch(
         />
       </div>
 
-      <div v-if="errorMessage" class="error-card" role="alert">
+      <div v-if="fenceLine" class="error-card fence-warning" role="status">
+        <AlertTriangle :size="17" />
+        <div>
+          <strong>第 {{ fenceLine }} 行的 Mermaid 代码块未结束</strong>
+          <span>这段内容暂未计入图表。可在文末补齐标记。</span>
+          <div class="repair-actions">
+            <button type="button" @click="emit('locateFence')">定位开头</button>
+            <button type="button" :disabled="exporting" @click="emit('completeFence')">补齐结束标记</button>
+          </div>
+        </div>
+      </div>
+      <div v-if="errorMessage && (!fenceLine || diagramCount)" class="error-card" role="alert">
         <AlertTriangle :size="17" />
         <div>
           <strong>{{ issue?.hint || '内容暂时无法渲染' }}</strong>
@@ -569,6 +587,10 @@ watch(
   background: #fff6f7;
   font-size: 12px;
 }
+
+.render-status.is-warning, .fence-warning { color: #91440e; border-color: #f2d8ac; background: #fff8e9; }
+.fence-warning { padding-block: 10px; }
+.fence-warning .repair-actions { margin-bottom: 0; }
 
 .error-card > svg {
   flex: 0 0 auto;

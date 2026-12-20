@@ -22,10 +22,16 @@ export function countBreaks(source: string) {
   return count
 }
 
-export function extractMermaidBlocks(source: string): MermaidBlock[] {
+export interface OpenFence { line: number; marker: string }
+
+export function extractMermaidBlocks(source: string) {
+  return scanMermaid(source).blocks
+}
+
+export function scanMermaid(source: string): { blocks: MermaidBlock[]; open?: OpenFence } {
   const blocks: MermaidBlock[] = []
   let title: string | null = null
-  let fence: { marker: string; start: number; mermaid: boolean } | null = null
+  let fence: { marker: string; opening: number; start: number; mermaid: boolean } | null = null
   const header = diagramHeader(source)
   // Markdown labels inside a raw graph are part of the graph, even if they
   // contain headings, lists or a literal code fence.
@@ -48,7 +54,7 @@ export function extractMermaidBlocks(source: string): MermaidBlock[] {
 
   if (raw) {
     append(0, source.length)
-    return blocks
+    return { blocks }
   }
   for (const match of source.matchAll(boundary)) {
     const [row, marker, info] = match
@@ -61,14 +67,23 @@ export function extractMermaidBlocks(source: string): MermaidBlock[] {
       if (heading) title = heading
     } else {
       hasFence = true
-      fence = { marker, start: match.index + row.length, mermaid: info.trim().toLowerCase() === 'mermaid' }
+      fence = { marker, opening: match.index, start: match.index + row.length, mermaid: info.trim().toLowerCase() === 'mermaid' }
     }
   }
   if (!hasFence) {
     title = null
     append(0, source.length)
   }
-  return blocks
+  if (fence?.mermaid) {
+    const line = 1 + countBreaks(source.slice(0, fence.opening))
+    return { blocks, open: { line, marker: fence.marker } }
+  }
+  return { blocks }
+}
+
+export function closeFence(source: string, fence: OpenFence) {
+  const ending = source.match(/(\r\n?|\n)[^\r\n]*$/)?.[1] ?? '\n'
+  return source + (/[\r\n]$/.test(source) ? '' : ending) + fence.marker
 }
 
 /** The textarea normalizes CRLF to LF, block offsets refer to the original text. */
