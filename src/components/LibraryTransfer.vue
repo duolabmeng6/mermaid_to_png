@@ -17,7 +17,7 @@ const withTrash = ref(false)
 const confirmed = ref(false)
 const plan = computed(() => props.incoming && planLibraryImport(props.library, props.incoming.file.library, mode.value))
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
-const disabled = computed(() => props.busy || !!plan.value?.problem || (mode.value === 'replace' && !confirmed.value))
+const disabled = computed(() => props.busy || (mode.value === 'replace' && !confirmed.value))
 onMounted(() => dialog.value?.showModal())
 </script>
 
@@ -60,7 +60,7 @@ onMounted(() => dialog.value?.showModal())
       <label class="optional"><input v-model="withTrash" type="checkbox" />同时导出回收站中的 {{ library.trash?.length ?? 0 }} 份文档</label>
       <p>文件不包含 AI 设置、聊天记录或 WebDAV 连接信息。</p>
     </template>
-    <p v-if="plan?.problem || error" class="error" role="alert">{{ plan?.problem || error }}</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
     <footer>
       <button type="button" autofocus :disabled="busy" @click="dialog?.close()">取消</button>
       <button v-if="incoming" type="button" :class="mode === 'merge' ? 'primary' : 'danger'" :disabled="disabled" @click="emit('apply', mode)">

@@ -1,7 +1,7 @@
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch, type Ref } from 'vue'
-import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, MAX_DOCUMENTS, createWorkDocument,
+import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
   importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
 import { documentTemplates } from '../data/examples'
@@ -26,7 +26,6 @@ export function useWorkDocuments(
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
   const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
   const active = computed(() => findDocument(library.value.activeId))
-  const trashSpace = computed(() => MAX_DOCUMENTS - (library.value.trash?.length ?? 0))
   const status = ref('正在读取文档…')
   const fileInput = ref<HTMLInputElement | null>(null)
   const importing = ref(false)
@@ -107,7 +106,9 @@ export function useWorkDocuments(
     } catch (error) {
       saved.value = false
       if (error instanceof LibraryConflict) storageConflict ||= conflictMessage
-      status.value = storageConflict || '本地保存失败，当前内容仍在内存中，请导出文档备份。'
+      status.value = storageConflict || (error instanceof DOMException && error.name === 'QuotaExceededError'
+        ? '本地保存失败，浏览器存储空间不足。请先导出备份，再清理空间。'
+        : '本地保存失败，当前内容仍在内存中，请导出文档备份。')
     }
     return saved.value
   }
@@ -130,10 +131,6 @@ export function useWorkDocuments(
   function addDocument(document: WorkDocument, trash = library.value.trash) {
     if (document.sync && library.value.documents.some(doc =>
       doc.sync?.account === document.sync!.account && doc.sync.name === document.sync!.name)) return false
-    if (library.value.documents.length >= MAX_DOCUMENTS) {
-      status.value = `最多保存 ${MAX_DOCUMENTS} 份文档，请先移除不用的文档。`
-      return false
-    }
     return commit({ documents: [...library.value.documents, document], activeId: document.id, trash })
   }
   function saveNow() {
@@ -161,7 +158,6 @@ export function useWorkDocuments(
     } else if (update.kind === 'pull') {
       if (!doc.sync || serializeWorkDocument(doc) !== update.expected) return false
       if (update.keepBoth) {
-        if (all.length >= MAX_DOCUMENTS) return false
         copy = createWorkDocument(doc, availableTitle(all, doc.title, ' 本地副本'))
       }
       next = { ...update.incoming, id, sync: update.link }
@@ -226,10 +222,7 @@ export function useWorkDocuments(
   }
   function importAll(file: LibraryFile, mode: ImportMode) {
     capture()
-    // Recheck capacity and duplicate matches under the same lock as the write.
-    let next: DocumentLibrary
-    try { next = importLibrary(library.value, file.library, mode) }
-    catch (error) { status.value = (error as Error).message; return false }
+    const next = importLibrary(library.value, file.library, mode)
     return next === library.value || commit(next)
   }
   async function importDocument(event: Event, all = false) {
@@ -255,7 +248,6 @@ export function useWorkDocuments(
     const document = findDocument(id)
     if (!document) return
     const { documents, activeId, trash = [] } = library.value
-    if (!trashSpace.value) { status.value = '回收站已满，请先恢复或清空回收站。'; return false }
     const items = documents.filter(item => item.id !== id)
     if (!items.length) items.push(createWorkDocument({ ...content.value, code: '' }))
     const next = items[Math.min(documents.indexOf(document), items.length - 1)]
@@ -264,10 +256,6 @@ export function useWorkDocuments(
   function clearDocuments() {
     capture()
     const { documents, trash = [] } = library.value
-    if (documents.length > trashSpace.value) {
-      status.value = '回收站空间不足，未移除任何文档。'
-      return false
-    }
     // Keep the same editable starting point as deleting the last document.
     // Commit once so a failed write cannot leave a partially emptied library.
     const blank = createWorkDocument({ ...content.value, code: '' })
@@ -378,7 +366,7 @@ export function useWorkDocuments(
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
-    clearDocuments: edit(clearDocuments), trashSpace, restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
+    clearDocuments: edit(clearDocuments), restoreDocument: edit(restoreDocument), emptyTrash: edit(emptyTrash) }
 }
 
 export type WorkDocuments = ReturnType<typeof useWorkDocuments>

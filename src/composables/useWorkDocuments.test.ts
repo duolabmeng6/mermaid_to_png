@@ -1,5 +1,5 @@
 import * as fc from 'fast-check'
-import { MAX_DOCUMENTS, searchDocuments } from '../utils/workDocuments'
+import { searchDocuments } from '../utils/workDocuments'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, defineComponent, h, nextTick, ref } from 'vue'
 import { useWorkDocuments } from './useWorkDocuments'
@@ -177,16 +177,24 @@ describe('WebDAV 与本地写入的交错', () => {
     expect(content.value.code).toBe('删除前的最后一句')
   })
 
-  it('保留两份时若达到容量上限，两个版本均不会被替换', async () => {
+  it('保留两份时超过 50 份也能生成独立副本，空间确实不足时保留原状', async () => {
     const { controls, id, link, sent, data } = await linked()
-    for (let i = 1; i < MAX_DOCUMENTS; i++) expect(await controls.duplicate(id)).toBe(true)
+    for (let i = 1; i < 50; i++) expect(await controls.duplicate(id)).toBe(true)
     await controls.selectDocument(id)
     const before = data.get(LIBRARY_KEY)
     const incoming = createWorkDocument({ ...initial, code: '远端稿' })
-    expect(await controls.applySync(id, link, { kind: 'pull', link, expected: sent, incoming, keepBoth: true })).toBe(false)
+    const both = () => controls.applySync(id, link, { kind: 'pull', link, expected: sent, incoming, keepBoth: true })
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError') })
+    expect(await both()).toBe(false)
+    write.mockRestore()
     expect(data.get(LIBRARY_KEY)).toBe(before)
     expect(controls.active.value?.code).toBe(initial.code)
     expect(incoming.code).toBe('远端稿')
+    expect(await both()).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents).toHaveLength(51)
+    expect(controls.findDocument(id)?.code).toBe('远端稿')
+    expect(controls.active.value?.sync).toBeUndefined()
+    expect(controls.active.value?.code).toBe(initial.code)
   })
 
   it('收到其他标签页的写入后，迟到的拉取不能覆盖内存或磁盘', async () => {
@@ -280,7 +288,7 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
   })
   it('清空全部文档时只写入一次主库，保留回收站和待保存的源码及设置', async () => {
     const documents = [createWorkDocument(initial, '同名'), createWorkDocument(initial, '同名')]
-    const trash = Array.from({ length: MAX_DOCUMENTS - 2 }, () => createWorkDocument(initial))
+    const trash = Array.from({ length: 103 }, () => createWorkDocument(initial))
     const original = JSON.stringify({ version: 1, activeId: documents[1].id, documents, trash })
     const { controls, data, content, loaded } = await setup(original)
     const writes = vi.spyOn(localStorage, 'setItem')
@@ -302,11 +310,12 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
     expect(content.value.code).toBe('刚刚输入')
     expect(content.value.settings.pngPadding).toBe(16)
   })
-  it('回收站空间不足时不分批清空，不覆盖现有记录', async () => {
+  it('浏览器配额不足时不分批清空，不覆盖现有记录', async () => {
     const documents = [createWorkDocument(initial), createWorkDocument(initial)]
-    const trash = Array.from({ length: MAX_DOCUMENTS - 1 }, () => createWorkDocument(initial))
+    const trash = Array.from({ length: 73 }, () => createWorkDocument(initial))
     const original = JSON.stringify({ version: 1, activeId: documents[0].id, documents, trash })
     const { controls, data, loaded } = await setup(original)
+    localStorage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
     expect(controls.clearDocuments()).toBe(false)
     expect(controls.status.value).toContain('空间不足')
     expect(loaded.value).toBe(documents[0].id)
@@ -453,16 +462,18 @@ it('本地写入失败不切走草稿，不假装完成重命名、删除或清�
   expect(data.get(LIBRARY_KEY)).toBe(before)
 })
 
-it('双满时不丢弃最早记录，单独清理后可以恢复', async () => {
-  const docs = () => Array.from({ length: MAX_DOCUMENTS }, () => createWorkDocument(initial))
+it('两边都超过 50 份时可以复制、恢复、删除、新建，不丢弃最早记录', async () => {
+  const docs = () => Array.from({ length: 93 }, () => createWorkDocument(initial))
   const documents = docs(),
     trash = docs()
   const { controls: c } = await setup(
     JSON.stringify({ version: 1, documents, trash, activeId: documents[0].id }),
   )
-  expect(c.duplicate()).toBe(false)
-  expect(c.removeCurrent()).toBe(false)
-  expect(c.restoreDocument(trash[0].id)).toBe(false)
+  expect(c.duplicate()).toBe(true)
+  expect(c.removeCurrent()).toBe(true)
+  expect(c.newDocument()).toBe(true)
+  expect(c.library.value.trash![0]).toEqual(trash[0])
+  expect(c.library.value.documents[0]).toEqual(documents[0])
   expect(c.emptyTrash('')).toBe(false)
   expect(c.emptyTrash(trash[1].id)).toBe(true)
   expect(c.removeCurrent()).toBe(true)

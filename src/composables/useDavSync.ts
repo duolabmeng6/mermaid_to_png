@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink } from '../utils/davSyncState'
 import { writeSyncFile, createDav, DavRevisionConflict, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
-import { MAX_DOCUMENTS, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
+import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { useDavDirectory } from './useDavDirectory'
 import type { WorkDocuments } from './useWorkDocuments'
 
@@ -155,7 +155,6 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       checkAfterDialog = true
       return
     }
-    if (library.value.documents.length >= MAX_DOCUMENTS) throw new Error('本地文档已满，请先腾出一个位置。')
     const file = await readSyncFile(session, name, signal)
     const digest = await fingerprint(serializeWorkDocument(file.document))
     signal.throwIfAborted()
@@ -238,9 +237,6 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         if (!resolution && id === currentId.value && editing()) {
           if (manual) throw new Error('请先完成当前编辑，再同步远端更新。')
           return false
-        }
-        if (resolution === 'both' && library.value.documents.length >= MAX_DOCUMENTS) {
-          throw new Error('本地文档已满，请先腾出一个位置再保留两份。')
         }
         const next = linked(session.account, previous.name, there, previous.auto)
         if (!await applySync(id, previous, { kind: 'pull', link: next, incoming: file.document,

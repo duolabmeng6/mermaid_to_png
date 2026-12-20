@@ -1,5 +1,5 @@
 import {
-  MAX_DOCUMENTS, validateLibrary, type DocumentLibrary, type WorkDocument,
+  validateLibrary, type DocumentLibrary, type WorkDocument,
 } from './workDocuments'
 
 export const LIBRARY_EXTENSION = '.mermaid-library.json'
@@ -32,12 +32,17 @@ export function parseLibraryFile(source: string): LibraryFile {
 // Match each existing document at most once so intentional duplicate documents
 // survive a round trip, but importing the same archive twice is idempotent.
 function missing(local: WorkDocument[], incoming: WorkDocument[]) {
-  const pool = local.slice()
+  const count = new Map<string, number>()
+  const key = (doc: WorkDocument) => JSON.stringify([doc.title, doc.code, doc.settings])
+  for (const doc of local) {
+    const id = key(doc)
+    count.set(id, (count.get(id) ?? 0) + 1)
+  }
   return incoming.filter(doc => {
-    const i = pool.findIndex(item => item.title === doc.title && item.code === doc.code &&
-      JSON.stringify(item.settings) === JSON.stringify(doc.settings))
-    if (i === -1) return true
-    pool.splice(i, 1)
+    const id = key(doc)
+    const remaining = count.get(id)
+    if (!remaining) return true
+    count.set(id, remaining - 1)
     return false
   })
 }
@@ -45,16 +50,11 @@ function missing(local: WorkDocument[], incoming: WorkDocument[]) {
 export function planLibraryImport(local: DocumentLibrary, incoming: DocumentLibrary, mode: ImportMode) {
   const documents = mode === 'merge' ? missing(local.documents, incoming.documents) : incoming.documents
   const trash = missing(local.trash ?? [], incoming.trash ?? [])
-  const total = documents.length + (mode === 'merge' ? local.documents.length : 0)
-  const trashTotal = trash.length + (local.trash?.length ?? 0)
-  const problem = total > MAX_DOCUMENTS ? `合并后有 ${total} 份文档，超过 ${MAX_DOCUMENTS} 份上限。请先腾出空间或选择替换。`
-    : trashTotal > MAX_DOCUMENTS ? `合并后回收站有 ${trashTotal} 份文档，超过 ${MAX_DOCUMENTS} 份上限。请先腾出空间。` : ''
-  return { documents, trash, skipped: incoming.documents.length - documents.length, problem }
+  return { documents, trash, skipped: incoming.documents.length - documents.length }
 }
 
 export function importLibrary(local: DocumentLibrary, incoming: DocumentLibrary, mode: ImportMode): DocumentLibrary {
   const plan = planLibraryImport(local, incoming, mode)
-  if (plan.problem) throw new Error(plan.problem)
   if (!plan.documents.length && !plan.trash.length) return local
   // Importing an old version must not reuse the editor's undo stack or an AI conversation.
   const copy = (document: WorkDocument) => ({ ...document, id: crypto.randomUUID() })

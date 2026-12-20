@@ -10,7 +10,6 @@ import { Cloud, Download, FolderOpen, HardDrive, Settings, Sparkles, X } from '@
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'
 import type { AiSettings as AssistantSettings } from '../utils/aiConnection'
-import { MAX_DOCUMENTS } from '../utils/workDocuments'
 import AiSettings from './AiSettings.vue'
 import DavSettings from './DavSettings.vue'
 
@@ -32,6 +31,10 @@ const tab = ref<Tab>(props.entry === 'connect' || props.entry === 'bind' ? 'dav'
 const { library, status, temporary, writing, importing } = props.documents
 const { connection, online } = props.sync
 const linked = computed(() => library.value.documents.filter(doc => doc.sync).length)
+const librarySize = computed(() => {
+  const bytes = new Blob([JSON.stringify(library.value)]).size
+  return bytes < 1024 ** 2 ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1024 ** 2).toFixed(1) + ' MiB'
+})
 const aiRevision = ref(0)
 const busy = computed(() => props.disabled || writing.value || importing.value)
 let destination: SettingsDestination | undefined
@@ -82,10 +85,14 @@ onMounted(() => {
       <template v-if="tab === 'local'">
         <div class="local-settings">
           <div class="storage-title"><HardDrive :size="18" /><strong>{{ temporary ? '临时文档' : '本地文档' }}</strong>
-            <span>{{ library.documents.length }} / {{ MAX_DOCUMENTS }} 份</span>
+            <span>共 {{ library.documents.length }} 份</span>
           </div>
-          <progress :value="library.documents.length" :max="MAX_DOCUMENTS" aria-label="本地文档数量" />
-          <p>仅本地 {{ library.documents.length - linked }} 份　·　已关联 WebDAV {{ linked }} 份　·　回收站 {{ library.trash?.length ?? 0 }} 份</p>
+          <dl class="counts">
+            <div><dt>仅本地</dt><dd>{{ library.documents.length - linked }}</dd></div>
+            <div><dt>已关联 WebDAV</dt><dd>{{ linked }}</dd></div>
+            <div><dt>回收站</dt><dd>{{ library.trash?.length ?? 0 }}</dd></div>
+          </dl>
+          <p>文档库大小约 {{ librarySize }}，含回收站。文档不限份数，可用空间由浏览器决定。</p>
           <div class="description">
             <strong>本地自动保存</strong>
             <p v-if="status === '已保存'">文档自动保存在此浏览器。断开 WebDAV 后仍可编辑，重连原目录后可继续同步。</p>
@@ -135,10 +142,10 @@ p { font-size: 12px; line-height: 1.7; color: var(--text-muted); margin: 0; }
 .local-settings { padding: 27px; overflow: auto; }
 .storage-title { font-size: 14px; }
 .storage-title span { margin-left: auto; font-size: 13px; color: var(--text-secondary); }
-progress { appearance: none; display: block; border: none; background: var(--surface-hover); overflow: hidden; width: 100%; height: 7px; margin: 16px 0 10px; border-radius: 10px; accent-color: var(--primary-strong); }
-progress::-webkit-progress-bar { background: var(--surface-hover); }
-progress::-webkit-progress-value { background: var(--primary-strong); border-radius: 10px; }
-progress::-moz-progress-bar { background: var(--primary-strong); border-radius: 10px; }
+.counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 15px 0 12px; }
+.counts div { background: var(--surface-soft); padding: 13px 16px; border-radius: 10px; }
+dt { color: var(--text-muted); font-size: 12px; }
+dd { font-size: 21px; font-weight: 650; margin: 5px 0 0; }
 .description { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--border); }
 .description p { margin-top: 7px; text-wrap: pretty; font-size: 13px; }
 .warning { color: #985105; }

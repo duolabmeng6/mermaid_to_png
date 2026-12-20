@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { createWorkDocument, MAX_DOCUMENTS, readSettings, type DocumentLibrary } from './workDocuments'
+import { createWorkDocument, readSettings, type DocumentLibrary } from './workDocuments'
 import { importLibrary, parseLibraryFile, planLibraryImport, serializeLibraryFile } from './libraryFile'
 
 function doc(title: string, code: string) {
@@ -81,16 +81,21 @@ describe('整库文件', () => {
     expect(importLibrary(next, incoming, 'merge')).toBe(next)
   })
 
-  it('文档区或回收站任一超限都拒绝整批写入，容量刚满仍可替换', () => {
+  it('大批量导出、合并和替换时，文档与回收站均可超过 50 份', () => {
     const local = sample()
-    local.documents = Array.from({ length: MAX_DOCUMENTS }, (_, i) => doc(String(i), ''))
-    local.activeId = local.documents[1].id
-    const source = structuredClone(local)
-    expect(() => importLibrary(local, sample(), 'merge')).toThrow(/超过/)
-    expect(importLibrary(sample(), local, 'replace').documents).toHaveLength(MAX_DOCUMENTS)
-    expect(local).toEqual(source)
-    local.trash = local.documents.map(item => doc('删除' + item.title, ''))
-    expect(() => importLibrary(local, sample(), 'replace')).toThrow(/回收站/)
+    const documents = Array.from({ length: 1000 }, (_, i) => doc(String(i), '图 ' + i))
+    const trash = documents.map(item => doc('删除' + item.title, ''))
+    const source = { version: 1 as const, documents, trash, activeId: documents[830].id }
+    const incoming = parseLibraryFile(serializeLibraryFile(source, true)).library
+    expect(incoming).toEqual(source)
+    const merged = importLibrary(local, incoming, 'merge')
+    expect(merged.documents).toHaveLength(1002)
+    expect(merged.trash).toHaveLength(1001)
+    expect(importLibrary(merged, incoming, 'merge')).toBe(merged)
+    const replacement = importLibrary(local, incoming, 'replace')
+    expect(replacement.documents).toHaveLength(1000)
+    expect(replacement.activeId).toBe(replacement.documents[830].id)
+    expect(replacement.trash).toHaveLength(1001)
   })
 
   it('随机草稿、重复内容、同名文档和任意当前选择均可跨浏览器往返', () => {

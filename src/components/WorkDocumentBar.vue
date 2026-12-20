@@ -17,7 +17,7 @@ import DocumentPicker from './DocumentPicker.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
 import { documentTemplates } from '../data/examples'
 import {
-  MAX_DOCUMENTS, MAX_TITLE_LENGTH, searchDocuments, availableTitle,
+  MAX_TITLE_LENGTH, searchDocuments, availableTitle,
   type DocumentSort, type WorkDocument,
 } from '../utils/workDocuments'
 
@@ -33,7 +33,7 @@ const emit = defineEmits<{ cleared: [count: number]; settings: [entry: SettingsE
 const { documents, sync } = props
 const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
-  trashSpace, restoreDocument, emptyTrash } = documents
+  restoreDocument, emptyTrash } = documents
 const { connection } = sync
 const syncAction = ref<'bind' | 'compare' | 'unlink'>()
 defineExpose({ navigate })
@@ -77,7 +77,6 @@ const actions = { preview: '查看文档', create: '新建文档', rename: '重�
   clear: '清空本地文档', purge: '永久删除', empty: '清空回收站' }
 const action = ref<keyof typeof actions>('create')
 const submitLabels = { ...actions, create: '创建并打开', rename: '保存', clear: '全部移到回收站' }
-const insufficientSpace = computed(() => action.value === 'clear' && library.value.documents.length > trashSpace.value)
 const target = ref<WorkDocument>()
 const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
@@ -229,7 +228,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument) {
 }
 
 async function submitAction() {
-  if (busy.value || insufficientSpace.value) return
+  if (busy.value) return
   if (needsName.value && !title.value.trim()) {
     invalid.value = true
     nameInput.value?.focus()
@@ -406,7 +405,7 @@ async function submitAction() {
                 <button type="button" :disabled="busy" @click="requestExport"><Download :size="15" />导出全部文档</button>
                 <button type="button" :disabled="busy" @click="chooseFile(true)"><Upload :size="15" />导入全部文档</button>
               </div>
-              <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}已用 {{ items.length }} / {{ MAX_DOCUMENTS }} 份</span>
+              <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}共 {{ items.length }} 份</span>
               <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
               <span v-else role="status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
               <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
@@ -422,7 +421,7 @@ async function submitAction() {
 
     <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="!prompt?.open && (target = undefined)">
       <form @submit.prevent="submitAction">
-        <h3 id="document-action-title">{{ insufficientSpace ? '回收站空间不足' : actions[action] }}</h3>
+        <h3 id="document-action-title">{{ actions[action] }}</h3>
         <template v-if="action === 'preview' && target">
           <h4>{{ target.title }}</h4>
           <p class="details">
@@ -447,10 +446,6 @@ async function submitAction() {
             </label>
           </fieldset>
         </template>
-        <p v-else-if="insufficientSpace">
-          需要移入 {{ library.documents.length }} 份文档，回收站还能容纳 {{ trashSpace }} 份。
-          请先在回收站腾出 {{ library.documents.length - trashSpace }} 个位置。所有文档都已保留。
-        </p>
         <template v-else-if="action === 'clear'">
           <p>将本地全部 <strong>{{ library.documents.length }} 份文档</strong>移到回收站，并打开一份空白文档。</p>
           <p v-if="query.trim() || filter !== 'all'" class="danger">清空范围也包括当前搜索结果之外的文档，筛选不会缩小清空范围。</p>
@@ -462,17 +457,13 @@ async function submitAction() {
         <p v-if="(action === 'remove' && target?.sync) || (action === 'clear' && library.documents.some(doc => doc.sync))" class="details">
           移到回收站会解除同步关联，WebDAV 上的文件会保留。
         </p>
-        <p v-if="action === 'create' && library.documents.length >= MAX_DOCUMENTS" class="danger" role="alert">
-          文档已达 {{ MAX_DOCUMENTS }} 份，请先将不用的文档移到回收站。
-        </p>
         <p v-if="actionError" class="danger" role="alert">{{ actionError }}</p>
         <div class="confirm-buttons">
           <button type="button" :autofocus="!needsName" @click="prompt?.close()">{{ action === 'preview' ? '返回列表' : '取消' }}</button>
           <button v-if="action === 'preview' && target" type="button" @click="exportDocument(target.id)">导出文档</button>
-          <button v-if="insufficientSpace" type="button" class="primary" @click="prompt?.close(); changeList('trash')">查看回收站</button>
-          <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
+          <button v-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
-            :disabled="busy || (action === 'create' && library.documents.length >= MAX_DOCUMENTS)">
+            :disabled="busy">
             {{ submitLabels[action] }}
           </button>
         </div>

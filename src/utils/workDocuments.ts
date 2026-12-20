@@ -19,7 +19,6 @@ export interface WorkDocument extends DocumentContent { id: string; title: strin
 export interface DocumentLibrary { version: 1; activeId: string; documents: WorkDocument[]; trash?: WorkDocument[] }
 export const LIBRARY_KEY = 'mermaid-image-studio:documents:v1'
 export const BACKUP_KEY = `${LIBRARY_KEY}:backup`
-export const MAX_DOCUMENTS = 50
 export const MAX_SOURCE_LENGTH = 5 * 1024 * 1024
 // JSON escapes may consume six bytes per UTF-16 unit, plus metadata.
 export const MAX_DOCUMENT_FILE_BYTES = 6 * MAX_SOURCE_LENGTH + 1024 * 1024
@@ -108,10 +107,9 @@ export function parseLibrary(source: string): DocumentLibrary {
   return library
 }
 export function validateLibrary(value: DocumentLibrary): DocumentLibrary {
-  if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length ||
-      value.documents.length > MAX_DOCUMENTS) return fail()
+  if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length) return fail()
   const ids = new Set<string>()
-  if (value.trash !== undefined && (!Array.isArray(value.trash) || value.trash.length > MAX_DOCUMENTS)) return fail()
+  if (value.trash !== undefined && !Array.isArray(value.trash)) return fail()
   const parseEntries = (entries: WorkDocument[]) => entries.map((document: WorkDocument) => {
     if (!document || typeof document.id !== 'string' || !document.id || ids.has(document.id) ||
         typeof document.title !== 'string' || !document.title.trim() || document.title.length > MAX_TITLE_LENGTH ||

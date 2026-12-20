@@ -62,12 +62,13 @@ prove('create membership', [exclusive, Or(Not(fresh), And(Not(live), Not(trashed
       Not(And(Or(live, fresh), trashed)))
 
 n, t, i = Ints('n t i')
-capacity = [1 <= n, n <= 50, 0 <= t, t <= 50]
+counts = [n >= 1, t >= 0]
 remaining = If(n == 1, 1, n - 1)
 neighbor = If(i < remaining, i, remaining - 1)
-prove('delete and select', capacity + [t < 50, 0 <= i, i < n],
-      And(1 <= remaining, remaining <= 50, t + 1 <= 50, 0 <= neighbor, neighbor < remaining))
-prove('restore capacity', capacity + [n < 50, t > 0], And(n+1 <= 50, t-1 >= 0))
+prove('delete and select', counts + [0 <= i, i < n],
+      And(remaining >= 1, 0 <= neighbor, neighbor < remaining,
+          remaining + (t + 1) == n + t + If(n == 1, 1, 0)))
+prove('restore and select', counts + [t > 0], And(t-1 >= 0, 0 <= n, n < n+1, (n+1) + (t-1) == n+t))
 
 # Disjoint preorder intervals for two sibling subtrees. Move before target.
 a, length, b = Ints('a length b')
