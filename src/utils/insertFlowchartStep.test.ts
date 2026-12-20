@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import * as fc from 'fast-check'
+import { getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
+
+const edge = { fromNodeId: 'A', toNodeId: 'B' }
+describe('在指定连线上插入步骤', () => {
+  it('条件保留在前段，连线两段继承原样式，其他路径和行尾不变', () => {
+    const original = 'flowchart TD\r\n A{审核} -->|通过| B[原路退款]\r\n A -->|驳回| C --> A\r\n linkStyle 0,2 stroke:red\r\n linkStyle 1 stroke:blue'
+    const result = insertFlowchartStep(original, edge, '主管复核')!
+    expect(result.source).toBe(original.replace('|通过| B', '|通过| newNode1["主管复核"] --> B')
+      .replace('0,2 stroke', '0,1,3 stroke').replace('1 stroke:blue', '2 stroke:blue'))
+  })
+  it('只拆选中的同向平行边，保留内联条件和其余链路', () => {
+    const original = 'flowchart LR\n A-->|首选| B; C --> A -- 备选 --> B --> C\n linkStyle 0 stroke:blue\n linkStyle 2 stroke:red'
+    const result = insertFlowchartStep(original, { ...edge, occurrence: 1, parallelCount: 2 }, '复核')!
+    expect(result.source).toBe(original.replace('备选 --> B', '备选 --> newNode1["复核"] --> B')
+      .replace('2 stroke', '2,3 stroke'))
+  })
+  it('无法拆分时定位到整组边，不改写其他节点', () => {
+    const grouped = 'flowchart LR\n %% A --> B\n  subgraph 分组\n  A & C --> B & D\n end'
+    expect(insertFlowchartStep(grouped, edge, '步骤')).toBeNull()
+    expect(locateFlowchartEdge(grouped, edge)).toBe(4)
+    expect(insertFlowchartStep('graph TD\nA <--> B', edge, '步骤')).toBeNull()
+    expect(insertFlowchartStep('graph TD\nA --> B', { ...edge, parallelCount: 2 }, '步骤')).toBeNull()
+  })
+  it('任意同向边中插入，不重复名称，不改变样式指向', () => {
+    fc.assert(fc.property(fc.integer({ min: 1, max: 18 }), fc.nat(), fc.constantFrom('-->', '-.->', '==>'), (n, pos, arrow) => {
+      const i = pos % n
+      const rows = Array.from({ length: n }, (_, index) => ' A ' + arrow + '|分支' + index + '| B')
+      const lines = ['graph LR', ' newNode1[原步骤]', ...rows, ' linkStyle ' + i + ' stroke:orange']
+      const added = insertFlowchartStep(lines.join('\n'), { ...edge, occurrence: i, parallelCount: n }, '复核 "签名"')!
+      expect(added.nodeId).toBe('newNode2')
+      expect(getFlowchartNodeLabel(added.source, added.nodeId)).toBe('复核 "签名"')
+      expect(added.source.split('\n').at(-1)).toBe(' linkStyle ' + i + ',' + (i + 1) + ' stroke:orange')
+      for (let j = 0; j < n; j++) if (i !== j) expect(added.source.split('\n')[j+2]).toBe(rows[j])
+    }))
+  })
+})

@@ -35,6 +35,7 @@ import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/p
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
+  canInsertFlowchartStep,
   flowchartLabelRanges,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
@@ -94,6 +95,7 @@ type NodeEditorState =
   | { mode: 'view'; nodeId: string; label: string }
   | {
       mode: 'insert'
+      edge?: FlowchartEdge
       afterNodeId: string | null
       shape: FlowchartNodeShape
       label: string
@@ -144,6 +146,7 @@ const props = defineProps<{
   diagramTitle: string
   activeDiagramIndex: number
   editNodeLabel: (nodeId: string, label: string) => boolean
+  insertStep: (edge: FlowchartEdge, label: string) => string | null
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling') => string | null
   errorMessage: string
   issueHint?: string
@@ -170,6 +173,7 @@ const emit = defineEmits<{
   styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
   deleteNodes: [nodeIds: string[]]
+  locateEdge: [edge: FlowchartEdge]
   editEdgeLabel: [edge: FlowchartEdge, label: string]
   deleteEdge: [fromNodeId: string, toNodeId: string, occurrence: number]
   connectNodes: [fromNodeId: string, toNodeId: string]
@@ -312,7 +316,8 @@ function handleSearchKeydown(event: KeyboardEvent) {
 }
 function handleNodeDialogShortcut(event: KeyboardEvent) {
   if (isComposingKey(event)) return
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); saveNodeLabel() }
+  const step = editingNode.value?.mode === 'insert' && editingNode.value.edge
+  if ((event.metaKey || event.ctrlKey || (step && !event.shiftKey)) && event.key === 'Enter') { event.preventDefault(); saveNodeLabel() }
 }
 
 function locateNode(id: string) {
@@ -895,7 +900,10 @@ function switchNodeInspectorToEdit() {
 function saveNodeLabel() {
   const edit = editingNode.value
   if (edit?.mode !== 'insert' || !edit.label.trim() || !isDiagramInteractionCurrent()) return
-  if (!insertAndFocus(edit.shape, edit.label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
+  if (edit.edge) {
+    const id = props.insertStep(edit.edge, edit.label)
+    if (id) setPendingNodeFocus(id)
+  } else if (!insertAndFocus(edit.shape, edit.label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
   closeNodeEditor()
 }
 
@@ -988,13 +996,24 @@ function handlePreviewContextMenu(event: MouseEvent) {
   void openContextMenu(event.clientX, event.clientY, id, edge?.edge ?? null, node ?? edge?.element ?? previewStage.value)
 }
 
+const canSplitEdge = computed(() => {
+  const edge = contextMenu.value?.edge
+  return edge && canInsertFlowchartStep(props.activeDiagramCode, edge)
+})
+function locateContextEdge() {
+  const edge = contextMenu.value?.edge
+  closeContextMenu()
+  if (edge) emit('locateEdge', edge)
+}
+
 function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child') {
   const afterNodeId = contextMenu.value?.nodeId ?? null
   if (isMindmapDiagram.value && (!afterNodeId || (relation === 'sibling' && afterNodeId === 'node_0'))) return
   if (afterNodeId) setPendingNodeFocus(afterNodeId)
+  const edge = contextMenu.value?.edge ?? undefined
   closeContextMenu()
-  const label = relation === 'child' ? '新节点' : '新同级节点'
-  editingNode.value = { mode: 'insert', afterNodeId, shape, label, relation }
+  const label = edge ? '' : relation === 'child' ? '新节点' : '新同级节点'
+  editingNode.value = { mode: 'insert', edge, afterNodeId, shape, label, relation }
   void nextTick(() => {
     nodeEditorDialog.value?.showModal()
     nodeEditorInput.value?.select()
@@ -1490,6 +1509,7 @@ watch(() => props.activeDiagramIndex, () => {
 watch(() => props.errorMessage, error => { if (error) cancelPendingFocus() })
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => {
   dismissPreviewTransientState()
+  if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()
   closeInlineNodeEditor(false)
   clearNodeSelection()
   if (!supportsNodes.value || (connectionMode.value && !isFlowchart.value)) dragMode.value = null
@@ -1844,6 +1864,8 @@ onBeforeUnmount(() => {
              : !contextMenu.edge && !isMindmapDiagram ? '插入独立节点' : menuTitle }}
         </p>
         <template v-if="contextMenu.edge">
+          <DiagramMenuItem v-if="canSplitEdge" :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">在此插入步骤</DiagramMenuItem>
+          <DiagramMenuItem v-else :icon="CodeXml" @click="locateContextEdge">定位连线源码</DiagramMenuItem>
           <DiagramMenuItem :icon="Pencil" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
           <DiagramMenuItem :icon="Trash2" danger @click="deleteContextEdge">删除这条连线</DiagramMenuItem>
           <p class="diagram-context-menu__hint">
@@ -1851,7 +1873,7 @@ onBeforeUnmount(() => {
             <template v-if="(contextMenu.edge.parallelCount ?? 1) > 1">
               · 第 {{ (contextMenu.edge.occurrence ?? 0) + 1 }}/{{ contextMenu.edge.parallelCount }} 条同向连线
             </template>
-            · 删除后可撤销
+            · {{ canSplitEdge ? '插入和删除均可撤销' : '此连线请在源码中拆分' }}
           </p>
         </template>
         <template v-else-if="contextMenu.nodeIds.length > 1">
@@ -1930,10 +1952,14 @@ onBeforeUnmount(() => {
         <div>
           <h3 id="node-edit-title">
             {{
-              editingNode.mode === 'insert' ? '插入新节点' : '查看节点信息'
+              editingNode.mode === 'insert' ? (editingNode.edge ? '在此插入步骤' : '插入新节点') : '查看节点信息'
             }}
           </h3>
-          <p v-if="editingNode.mode === 'insert'">
+          <p v-if="editingNode.mode === 'insert' && editingNode.edge">
+            {{ nodeCaption(editingNode.edge.fromNodeId) }} → 新步骤 → {{ nodeCaption(editingNode.edge.toNodeId) }}
+            <br />原条件保留在前半段，两段沿用原连线样式。
+          </p>
+          <p v-else-if="editingNode.mode === 'insert'">
             {{
               isMindmapDiagram
                 ? editingNode.relation === 'sibling'
@@ -1953,7 +1979,8 @@ onBeforeUnmount(() => {
           ref="nodeEditorInput"
           v-model="editingNode.label"
           :readonly="editingNode.mode === 'view'"
-          aria-label="节点文字"
+          :aria-label="editingNode.mode === 'insert' && editingNode.edge ? '步骤名称' : '节点文字'"
+          :placeholder="editingNode.mode === 'insert' && editingNode.edge ? '输入步骤名称，按 Enter 插入' : ''"
           maxlength="5000"
           rows="5"
           @keydown="handleNodeDialogShortcut"
@@ -1970,7 +1997,7 @@ onBeforeUnmount(() => {
             编辑此节点
           </button>
           <button v-else class="button button--primary" type="submit" :disabled="!canSaveNodeLabel">
-            {{ !isMindmapDiagram ? '插入并重绘' : editingNode.relation === 'sibling' ? '插入同级节点并重绘' : '插入子节点并重绘' }}
+            {{ editingNode.edge ? '插入步骤' : !isMindmapDiagram ? '插入并重绘' : editingNode.relation === 'sibling' ? '插入同级节点并重绘' : '插入子节点并重绘' }}
           </button>
         </div>
       </form>

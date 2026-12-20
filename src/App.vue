@@ -39,6 +39,8 @@ import {
   type FlowchartEdge,
   deleteFlowchartNodes,
   insertFlowchartEdge,
+  insertFlowchartStep,
+  locateFlowchartEdge,
   insertFlowchartNode,
   insertFlowchartSiblingNode,
   reorderFlowchartNode,
@@ -546,6 +548,24 @@ function deleteNodes(nodeIds: string[]) {
   showToast(`已删除选中的节点及相关${related}，可用一次撤销恢复。`, 'success')
 }
 
+function locateEdge(edge: FlowchartEdge) {
+  const block = activeDiagram.value
+  if (block) void locateSource(block.startLine - 1 + locateFlowchartEdge(block.code, edge))
+}
+
+function insertStep(edge: FlowchartEdge, label: string) {
+  const diagram = viewBlock.value
+  if (!diagram) return null
+  const step = insertFlowchartStep(diagram.code, edge, label)
+  if (!step || !commitDiagram(diagram, step.source, '')) {
+    showToast('无法安全拆分这条连线，请在源码中编辑。', 'error')
+    locateEdge(edge)
+    return null
+  }
+  showToast('已插入步骤，原连线条件保留在前半段。可撤销。', 'success')
+  return step.nodeId
+}
+
 function editEdgeLabel(edge: FlowchartEdge, label: string) {
   const diagram = viewBlock.value
   if (!diagram) return
@@ -839,6 +859,8 @@ onBeforeUnmount(() => {
           @style-nodes="styleNodes"
           @annotate-node="annotateNode"
           :insert-node="insertNode"
+          :insert-step="insertStep"
+          @locate-edge="locateEdge"
           @delete-nodes="deleteNodes"
           @delete-edge="deleteEdge"
           @edit-edge-label="editEdgeLabel"

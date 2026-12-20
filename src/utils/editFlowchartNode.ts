@@ -341,11 +341,11 @@ function rewriteLine(line: FlowLine, segments: string[]) {
 // linkStyle refers to a global zero-based position, even for grouped links.
 // Match each surviving pair in source order, skipping only the removed parallel
 // occurrence. Never change a number in a comment, label or default rule.
-function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink) {
+function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink, splitId?: string) {
   if (!/linkStyle[ \t]+\d/.test(next)) return next
   const after = flowchartLines(next)
   const positions = new Map<string, number[]>()
-  const remap = new Map<number, number>()
+  const remap = new Map<number, number[]>()
   for (const lines of [before, after]) {
     let index = 0
     for (const line of lines) {
@@ -355,11 +355,17 @@ function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink
           for (const from of groups[i]) for (const to of groups[i + 1]) {
             const key = from.id + ' ' + to.id
             if (lines === before) {
-              if (!positions.has(key)) positions.set(key, [])
-              if (link !== removed) positions.get(key)!.push(index)
+              const pairs = link !== removed ? [key] : splitId ? [from.id + ' ' + splitId, splitId + ' ' + to.id] : []
+              for (const pair of pairs) {
+                if (!positions.has(pair)) positions.set(pair, [])
+                positions.get(pair)!.push(index)
+              }
             } else {
               const old = positions.get(key)?.shift()
-              if (old !== undefined) remap.set(old, index)
+              if (old !== undefined) {
+                if (!remap.has(old)) remap.set(old, [])
+                remap.get(old)!.push(index)
+              }
             }
             index++
           }
@@ -376,7 +382,7 @@ function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink
       for (let i = 1; i < groups.length; i++) available += groups[i-1].length * groups[i].length
       const rule = text.match(/^(linkStyle[ \t]+)(\d+(?:[ \t]*,[ \t]*\d+)*)([ \t]+.*)$/)
       if (!rule) { parts.push(text); continue }
-      const indices = rule[2].split(',').map(id => remap.get(Number(id))).filter(i => i !== undefined)
+      const indices = rule[2].split(',').flatMap(id => remap.get(Number(id)) ?? [])
       if (indices.some(i => i >= available)) return null
       if (indices.length) parts.push(rule[1] + indices.join(',') + rule[3])
       if (indices.join(',') !== rule[2]) changed = true
@@ -441,9 +447,8 @@ export function deleteFlowchartNodes(source: string, nodeIds: string[]): string 
   return missing.size ? null : preserveLinkStyles(lines, removeFlowchartNodeAnnotation(result, selected))
 }
 
-function findLink(lines: FlowLine[], edge: FlowchartEdge) {
-  let occurrence = edge.occurrence ?? 0
-  if (!Number.isSafeInteger(occurrence) || occurrence < 0) return null
+function matchingLinks(lines: FlowLine[], edge: FlowchartEdge) {
+  const matches = []
   for (const line of lines) {
     for (const statement of line.statements) {
       const { groups, links, text, offset } = statement
@@ -451,15 +456,50 @@ function findLink(lines: FlowLine[], edge: FlowchartEdge) {
         const from = groups[i]
         const to = groups[i + 1]
         if (!from.some(node => node.id === edge.fromNodeId) || !to.some(node => node.id === edge.toNodeId)) continue
-        if (occurrence-- !== 0) continue
-        // A grouped operator represents multiple rendered edges. Changing it
-        // would also change the unselected edges.
-        if (from.length !== 1 || to.length !== 1) return null
-        return { line, statement, link, text, offset, from: from[0], to: to[0] }
+        matches.push({ line, statement, link, text, offset, from: from[0], to: to[0],
+          grouped: from.length !== 1 || to.length !== 1 })
       }
     }
   }
-  return null
+  return matches
+}
+
+function findLink(lines: FlowLine[], edge: FlowchartEdge) {
+  const matches = matchingLinks(lines, edge)
+  const match = matches[edge.occurrence ?? 0]
+  // Changing a grouped operator also changes the unselected edges.
+  if (!match || match.grouped || (edge.parallelCount !== undefined && edge.parallelCount !== matches.length)) return null
+  return match
+}
+
+function forwardLink(lines: FlowLine[], edge: FlowchartEdge) {
+  const match = findLink(lines, edge)
+  return match && /^(?:-{2,}|={2,}|-\.+-)>$/.test(match.link.arrow) ? match : null
+}
+
+export function canInsertFlowchartStep(source: string, edge: FlowchartEdge) {
+  return edge.fromNodeId !== edge.toNodeId && !!forwardLink(flowchartLines(source), edge)
+}
+
+export function locateFlowchartEdge(source: string, edge: FlowchartEdge) {
+  const match = matchingLinks(flowchartLines(source), edge)[edge.occurrence ?? 0]
+  return match ? source.slice(0, match.offset + match.link.start).split(/\r\n?|\n/).length : 1
+}
+
+export function insertFlowchartStep(source: string, edge: FlowchartEdge, label: string) {
+  if (!label.trim() || label.length > 5000 || edge.fromNodeId === edge.toNodeId) return null
+  const lines = flowchartLines(source)
+  const match = forwardLink(lines, edge)
+  if (!match) return null
+  const nodeId = getNextFlowchartNodeId(source)
+  const position = match.offset + match.link.end
+  // Insert into the chain, keeping the original condition byte-for-byte
+  // on the first half, including inline labels and quoted delimiters.
+  const second = ' ' + createNodeDeclaration(nodeId, 'rectangle', label.trim()) + ' ' + match.link.arrow
+  const suffix = source.slice(position)
+  const next = source.slice(0, position) + second + (/^\s/.test(suffix) ? '' : ' ') + suffix
+  const result = preserveLinkStyles(lines, next, match.link, nodeId)
+  return result === null ? null : { source: result, nodeId }
 }
 
 export function getFlowchartEdgeLabel(source: string, edge: FlowchartEdge): string | null {
