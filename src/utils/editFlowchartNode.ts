@@ -247,6 +247,29 @@ function flowchartLines(source: string): FlowLine[] {
   })
 }
 
+/** Reuse the edit parser so a quoted arrow or a comment never becomes a new edge. */
+export function flowchartStructure(source: string) {
+  const labels = new Map<string, string>()
+  const edges: { from: string; to: string; label: string; arrow: string }[] = []
+  let partial = false
+  for (const line of flowchartLines(source)) {
+    for (const { text, groups, links } of line.statements) {
+      if (text && !groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) partial = true
+      for (const group of groups) for (const { id, label } of group) {
+        if (label.kind !== 'bare' || !labels.has(id)) labels.set(id, label.label)
+      }
+      for (const [i, link] of links.entries()) {
+        // Compact A & B --> C & D notation can expand quadratically.
+        if (edges.length + groups[i].length * groups[i + 1].length > 5000) { partial = true; continue }
+        for (const a of groups[i]) for (const b of groups[i + 1]) {
+          edges.push({ from: a.id, to: b.id, label: link.label, arrow: link.arrow })
+        }
+      }
+    }
+  }
+  return { labels, edges, partial }
+}
+
 function labelRanges(lines: FlowLine[], ids: ReadonlySet<string>) {
   const ranges = new Map<string, NodeLabelRange>()
   for (const line of lines) {

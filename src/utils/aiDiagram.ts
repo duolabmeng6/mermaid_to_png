@@ -7,6 +7,7 @@ import { MAX_SOURCE_LENGTH, type DocumentSettings } from './workDocuments'
 
 export interface AssistantTarget {
   documentId: string
+  title?: string | null
   index: number
   count: number
   markdown: boolean

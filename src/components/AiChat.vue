@@ -125,17 +125,55 @@ function reset(clearDraft = true) {
 }
 function cancel() { generation?.abort() }
 watch(pending, value => emit('pending', value))
-watch([() => props.target.documentId, () => props.target.index], () => {
+// Only parked sessions live in this map. The active conversation is in the
+// refs above, so clearing it cannot be undone by switching away and back.
+const parked = new Map<string, {
+  source: string; version: number; turns: Turn[]; prompt: string; allowEditor: boolean
+  previous: typeof previous.value; usePrevious: boolean; contextStart: number
+}>()
+function sessionKey(target: AssistantTarget) {
+  return JSON.stringify([target.documentId, target.index, target.markdown ? target.title : null])
+}
+watch(() => props.target, (next, old) => {
+  const key = sessionKey(next)
+  const prior = sessionKey(old)
+  if (key === prior) {
+    if (next.source !== old.source && allowEditor.value && attached.value && next.source !== previous.value?.source) {
+      usePrevious.value = false
+    }
+    return
+  }
+  const session = parked.get(key)
+  parked.delete(key)
+  if (turns.value.length || prompt.value) {
+    if (pending.value && turns.value.length) turns.value.at(-1)!.error = '切换图表，已停止生成。'
+    parked.set(prior, {
+      source: old.source, version: old.version, turns: turns.value, prompt: prompt.value,
+      previous: previous.value, allowEditor: allowEditor.value, usePrevious: usePrevious.value,
+      contextStart: contextStart.value,
+    })
+    if (parked.size > 7) parked.delete(parked.keys().next().value!)
+  }
   reset()
   allowEditor.value = true
+  // A block with the same index may have been replaced or moved whilst away.
+  if (session && session.source === next.source) {
+    turns.value = session.turns
+    prompt.value = session.prompt
+    previous.value = session.previous
+    allowEditor.value = session.allowEditor
+    usePrevious.value = session.usePrevious
+    contextStart.value = session.contextStart
+    for (const turn of turns.value) if (turn.version === session.version) turn.version = next.version
+    if (previous.value?.version === session.version) previous.value.version = next.version
+  }
+  scrollEnd(true)
 })
 watch(() => props.settings, (value, oldSettings) => {
-  if (!value || value.base !== oldSettings?.base || value.apiKey !== oldSettings?.apiKey) reset(!value)
-})
-// Applying a proposal to an empty editor changes attachment availability, not
-// the conversation. Prefer subsequent manual edits only if the editor is opted in.
-watch(() => props.target.source, source => {
-  if (allowEditor.value && attached.value && source !== previous.value?.source) usePrevious.value = false
+  if (!value || value.base !== oldSettings?.base || value.apiKey !== oldSettings?.apiKey) {
+    parked.clear()
+    reset(!value || !!oldSettings)
+  }
 })
 watch([panel, () => props.visible], ([element, visible]) => {
   if (!element) return
@@ -220,8 +258,8 @@ function handleKey(event: KeyboardEvent) {
       <button type="button" class="model" aria-label="助手设置" :title="ready ? settings?.model + ' · ' + host : '配置模型服务'" @click="emit('settings')">
         <span>{{ ready ? settings?.model : '配置模型' }}</span><Settings2 :size="14" />
       </button>
-      <button type="button" class="icon new-chat" aria-label="新对话" title="新对话" :disabled="!turns.length && !prompt"
-        @click="reset(); composer?.focus()"><MessageSquarePlus :size="17" /></button>
+      <button type="button" class="icon new-chat" aria-label="清空对话" title="清空本图对话并重新开始" :disabled="!turns.length && !prompt"
+        @click="reset(); composer?.focus()"><MessageSquarePlus :size="16" />清空对话</button>
       <button type="button" class="icon" aria-label="收起助手" title="收起助手（Esc）" @click="emit('close')"><X :size="18" /></button>
     </header>
 
@@ -336,6 +374,7 @@ article { padding: 16px 16px 5px; line-height: 1.65; overflow-wrap: anywhere; }
 .waiting, .partial { color: var(--text-muted); font-size: 12.5px; }
 .request-error { color: #ac233c; }
 .error-actions button { color: var(--primary-strong); padding: 5px 7px; margin-top: 6px; }
+header button.new-chat { flex: none; gap: 4px; width: auto; padding: 0 7px; font-size: 12px; }
 .composer-wrap { padding: 12px 14px 10px; }
 .composer { padding: 12px 11px 9px; border: 1px solid var(--border-strong); border-radius: 13px; }
 .composer:focus-within { border-color: #9596f5; box-shadow: 0 0 0 3px #6061ed10; }

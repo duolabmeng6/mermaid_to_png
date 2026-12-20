@@ -15,6 +15,7 @@ function valid(value: NodeAppearance): boolean {
 function readBlock(source: string): { base: string; styles: Map<string, NodeAppearance>; ending: string } {
   const ending = source.match(/\r\n|\n|\r/)?.[0] ?? '\n'
   const styles = new Map<string, NodeAppearance>()
+  if (!source.includes(START)) return { base: source, styles, ending }
   const lines = scanMermaidSourceLines(source)
   const removals: Array<{ start: number; end: number }> = []
   for (let index = 0; index < lines.length; index++) {
@@ -55,6 +56,20 @@ export function updateNodeAppearance(source: string, nodeIds: string[], appearan
     if (appearance) styles.set(id, { ...appearance })
     else styles.delete(id)
   }
+  return writeBlock({ base, styles, ending })
+}
+
+export function restoreNodeAppearances(original: string, generated: string, fromScratch: boolean) {
+  const local = readBlock(original)
+  const target = readBlock(generated)
+  const matches = !fromScratch && local.styles.size
+    ? flowchartLabelRanges(generated, new Set(local.styles.keys())) : new Map()
+  for (const [id, value] of local.styles) if (matches.has(id)) target.styles.set(id, value)
+  return { kept: matches.size, total: local.styles.size,
+    source: matches.size ? writeBlock(target) : generated, oldBase: local.base, newBase: target.base }
+}
+
+function writeBlock({ base, styles, ending }: ReturnType<typeof readBlock>) {
   if (!styles.size) return base
   const lines = [...styles.entries()].map(([id, value]) =>
     `style ${id} fill:${value.fill},stroke:${value.stroke},color:${value.color},stroke-width:${value.strokeWidth}px,font-size:${value.fontSize}px`)

@@ -246,7 +246,7 @@ function updateAssistant(event: StorageEvent) {
 const editVersion = ref(0)
 watch([documentId, code, activeDiagramIndex], () => { editVersion.value++ }, { flush: 'sync' })
 const assistantTarget = computed<AssistantTarget>(() => ({
-  documentId: documentId.value, version: editVersion.value, index: activeDiagramIndex.value,
+  documentId: documentId.value, title: activeDiagram.value?.title, version: editVersion.value, index: activeDiagramIndex.value,
   count: diagrams.value.length, source: activeDiagramCode.value, markdown: isMarkdownInput.value,
   settings: documentContent.value.settings,
 }))

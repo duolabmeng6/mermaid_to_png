@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, Code2, Copy, Expand, Image, LoaderCircle, X } from '@lucide/vue'
-import { restoreAnnotations } from '../utils/aiPrivacy'
+import { withoutPrivateMarkers } from '../utils/aiPrivacy'
+import { prepareProposal } from '../utils/aiComparison'
+import AiComparison from './AiComparison.vue'
 import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import { checkGeneratedSource, type ApplyDiagram, type AssistantTarget } from '../utils/aiDiagram'
@@ -25,9 +27,9 @@ const copied = ref(false)
 const showCode = ref(false)
 const saving = ref(false)
 const large = ref<HTMLDialogElement>()
+const comparing = ref(false)
 const restored = computed(() => {
-  if (props.fromScratch || !props.replace) return { source: props.source, total: 0, kept: 0 }
-  try { return restoreAnnotations(props.target.source, props.source) }
+  try { return prepareProposal(props.replace ? props.target.source : '', props.source, props.fromScratch) }
   catch { return null }
 })
 const applied = computed(() => props.target.source === props.source || restored.value?.source === props.target.source)
@@ -35,7 +37,8 @@ const stale = computed(() => !applied.value && props.target.version !== props.ve
 const preferNew = computed(() => stale.value || (!applied.value && props.replace && props.fromScratch))
 let copiedTimer: number | undefined
 
-watch([() => props.source, () => props.target.settings.theme, () => props.target.settings.layout,
+const previewSource = computed(() => !stale.value && restored.value ? withoutPrivateMarkers(restored.value.source) : props.source)
+watch([previewSource, () => props.target.settings.theme, () => props.target.settings.layout,
   () => props.target.settings.nodeSizing, () => props.target.settings.background], async ([source, theme, layout, sizing, background], _, cleanup) => {
   const controller = new AbortController()
   const { signal } = controller
@@ -73,8 +76,10 @@ async function copy() {
 }
 onBeforeUnmount(() => window.clearTimeout(copiedTimer))
 
-async function apply(newDocument: boolean) {
+async function apply(newDocument: boolean, reviewed = false) {
   if (saving.value || !image.value || props.busy || (!newDocument && stale.value)) return
+  if (!newDocument && restored.value?.loss && !reviewed) { comparing.value = true; return }
+  comparing.value = false
   notice.value = ''
   saving.value = true
   try {
@@ -92,6 +97,7 @@ async function apply(newDocument: boolean) {
     <header>
       <button type="button" :aria-pressed="!showCode" :disabled="!!error" @click="showCode = false"><Image :size="14" />预览</button>
       <button type="button" :aria-pressed="showCode" @click="showCode = true"><Code2 :size="14" />源码</button>
+      <button v-if="image && replace && !applied && restored" type="button" @click="comparing = true">对比当前图</button>
       <button type="button" class="copy" title="复制源码" :aria-label="copied ? '已复制' : '复制源码'" @click="copy">
         <Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? '已复制' : '复制' }}
       </button>
@@ -109,7 +115,10 @@ async function apply(newDocument: boolean) {
     <template v-else-if="image">
       <p v-if="stale && !older" class="warning">原稿已变化。可另存为新文档或重新生成。</p>
       <p v-if="!restored" class="warning">无法安全读取原图资料，请展开折叠分支后再试。</p>
-      <p v-else-if="restored.total && !stale && !applied" class="warning">替换时保留 {{ restored.kept }} / {{ restored.total }} 个节点的本地资料。{{ restored.kept < restored.total ? '有节点未匹配，建议另存为新文档。' : '' }}</p>
+      <p v-else-if="!stale && !applied && restored.loss" class="warning">部分备注、链接或样式无法保留，请先对比或另存为新文档。</p>
+      <p v-else-if="!stale && !applied && (restored.total || restored.styleCount)" class="retained">
+        替换时保留{{ restored.kept ? ' ' + restored.kept + ' 个节点的资料' : '' }}{{ restored.kept && restored.styles ? '、' : '' }}{{ restored.styles ? ' ' + restored.styles + ' 个节点的样式' : '' }}
+      </p>
       <div class="actions">
         <span v-if="stale && older" class="history">历史版本</span>
         <button v-if="!preferNew" type="button" :disabled="busy || saving" @click="apply(true)">另存为新文档</button>
@@ -120,6 +129,8 @@ async function apply(newDocument: boolean) {
         <button v-if="preferNew" type="button" class="primary" :disabled="busy || saving" @click="apply(true)">另存为新文档</button>
       </div>
     </template>
+    <AiComparison v-if="comparing && restored && image" :current="target.source" :proposal="restored"
+      :stale="stale" :busy="busy || saving" @close="comparing = false" @apply="apply($event, true)" />
     <p v-if="notice" class="warning" role="status">{{ notice }}</p>
     <dialog v-if="image" ref="large" aria-label="AI 图表预览">
       <header><strong>图表预览</strong><button type="button" aria-label="关闭大图" @click="large?.close()"><X :size="18" /></button></header>
@@ -149,10 +160,11 @@ pre { margin: 0; padding: 12px; max-height: 186px; overflow: auto; white-space: 
 button.primary { border-color: transparent; background: var(--primary-strong); color: white; }
 button.primary:hover:enabled { background: #403dca; color: white; }
 .loading, .problem, .warning { padding: 10px 12px; font-size: 12px; color: var(--text-muted); }
+.retained { padding: 8px 12px; background: #eefaf5; color: #08745c; font-size: 12px; }
 .warning, .problem { color: #984627; background: #fff7ee; overflow-wrap: anywhere; }
 p { margin: 0; line-height: 1.6; }
 .problem button { padding: 6px 0 0; color: var(--primary-strong); }
-dialog { padding: 0; width: min(1100px, 92vw); height: min(840px, 90dvh); overflow: hidden; }
+dialog:not(.comparison) { padding: 0; width: min(1100px, 92vw); height: min(840px, 90dvh); overflow: hidden; }
 dialog header { height: 48px; justify-content: space-between; padding: 0 15px; font-size: 14px; }
 dialog img { height: calc(100% - 48px); padding: 20px; }
 </style>
