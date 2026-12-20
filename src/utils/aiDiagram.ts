@@ -13,6 +13,7 @@ export interface AssistantTarget {
   markdown: boolean
   source: string
   version: number
+  replacement?: number
   settings: DocumentSettings
 }
 export type ApplyDiagram = (source: string, version: number, newDocument: boolean) => Promise<boolean>

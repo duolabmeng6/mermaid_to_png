@@ -267,8 +267,14 @@ function updateAssistant(event: StorageEvent) {
 
 // Tie each proposal to the exact editor revision, even for two identical Markdown blocks.
 const editVersion = ref(0)
+const sourceReplacement = ref(0)
+function beforeSourceReplacement() {
+  documents.protectReplacement()
+  sourceReplacement.value++
+}
 watch([documentId, code, activeDiagramIndex], () => { editVersion.value++ }, { flush: 'sync' })
 const assistantTarget = computed<AssistantTarget>(() => ({
+  replacement: sourceReplacement.value,
   documentId: documentId.value, title: activeDiagram.value?.title, version: editVersion.value, index: activeDiagramIndex.value,
   count: diagrams.value.length, source: activeDiagramCode.value, markdown: isMarkdownInput.value,
   settings: documentContent.value.settings,
@@ -297,6 +303,7 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
 
 function loadDocument(document: WorkDocument, external: boolean) {
   if (document.id !== documentId.value) toast.value = null
+  else if (!external && document.code !== code.value) sourceReplacement.value++
   if (external && document.code !== code.value) mermaidEditor.value?.resetHistory(document.code)
   loadedRevision.value++
   documentId.value = document.id
@@ -897,7 +904,7 @@ onBeforeUnmount(() => {
           ref="mermaidEditor"
           :model-value="code"
           @update:model-value="updateSource"
-          @replace-all="documents.protectReplacement"
+          @replace-all="beforeSourceReplacement"
           v-model:collapsed="editorCollapsed"
           :examples="diagramExamples"
           :issue="issue"

@@ -40,6 +40,9 @@ const native = Object.hasOwn(HTMLElement.prototype, 'popover')
 const prompt = ref('')
 const allowEditor = ref(true)
 const usePrevious = ref(false)
+// Applying an AI proposal does not grant permission to send later manual edits.
+const review = ref<'edited' | 'replaced'>()
+const referenceChoice = ref<HTMLButtonElement>()
 // Remember one renderable diagram independently of the 16 turns shown in the log.
 const previous = shallowRef<{ id: number; source: string; version: number }>()
 const pending = ref(false)
@@ -91,6 +94,8 @@ function chooseExample(index: number) {
   if (index !== 0) chooseReference('none')
 }
 function chooseReference(kind: 'editor' | 'previous' | 'none') {
+  if (review.value === 'replaced' && kind !== 'previous') reset(false)
+  review.value = undefined
   if (kind === 'none') {
     // An explicit opt-out also excludes earlier replies that may quote the editor.
     contextStart.value = sequence
@@ -113,6 +118,7 @@ function rendered(turn: Turn, valid: boolean) {
 }
 function reset(clearDraft = true) {
   generation?.abort()
+  review.value = undefined
   previewing.value = false
   generation = undefined
   partial.value = ''
@@ -129,6 +135,7 @@ watch(pending, value => emit('pending', value))
 // refs above, so clearing it cannot be undone by switching away and back.
 const parked = new Map<string, {
   source: string; version: number; turns: Turn[]; prompt: string; allowEditor: boolean
+  review: typeof review.value
   previous: typeof previous.value; usePrevious: boolean; contextStart: number
 }>()
 function sessionKey(target: AssistantTarget) {
@@ -138,8 +145,19 @@ watch(() => props.target, (next, old) => {
   const key = sessionKey(next)
   const prior = sessionKey(old)
   if (key === prior) {
-    if (next.source !== old.source && allowEditor.value && attached.value && next.source !== previous.value?.source) {
+    if (next.source === old.source || !turns.value.length) return
+    previewing.value = false
+    if (!next.source || (next.replacement !== old.replacement && !next.source.startsWith(old.source))) {
+      review.value = 'replaced'
+    } else if (review.value === 'replaced') {
+      // An empty document may be followed immediately by a new paste.
+      return
+    } else if (next.source === previous.value?.source) {
+      review.value = undefined
+    } else if (allowEditor.value && attached.value) {
       usePrevious.value = false
+    } else if (previous.value && attached.value) {
+      review.value = 'edited'
     }
     return
   }
@@ -150,7 +168,7 @@ watch(() => props.target, (next, old) => {
     parked.set(prior, {
       source: old.source, version: old.version, turns: turns.value, prompt: prompt.value,
       previous: previous.value, allowEditor: allowEditor.value, usePrevious: usePrevious.value,
-      contextStart: contextStart.value,
+      contextStart: contextStart.value, review: review.value,
     })
     if (parked.size > 7) parked.delete(parked.keys().next().value!)
   }
@@ -164,6 +182,7 @@ watch(() => props.target, (next, old) => {
     allowEditor.value = session.allowEditor
     usePrevious.value = session.usePrevious
     contextStart.value = session.contextStart
+    review.value = session.review
     for (const turn of turns.value) if (turn.version === session.version) turn.version = next.version
     if (previous.value?.version === session.version) previous.value.version = next.version
   }
@@ -193,6 +212,11 @@ const repairPrompt = '上一版图表未通过 Mermaid 语法或安全检查。�
 async function send(text = prompt.value, options: { retry?: boolean; repair?: string; notes?: boolean } = {}) {
   const question = text.trim()
   if (!question || pending.value || checking.value) return
+  if (review.value) {
+    if (!prompt.value) prompt.value = question
+    referenceChoice.value?.focus()
+    return
+  }
   const settings = props.settings
   if (!settings || !ready.value) {
     if (text !== prompt.value) fill(question)
@@ -299,21 +323,29 @@ function handleKey(event: KeyboardEvent) {
     </div>
 
     <div class="composer-wrap">
+      <div v-if="review" class="reference-check" role="group" aria-label="选择本轮底稿">
+        <p role="status">{{ review === 'replaced' ? '文档内容已替换，是否另开对话？' : '当前图有手动修改，这次基于哪一版？' }}</p>
+        <button type="button" ref="referenceChoice" :disabled="pending || checking" @click="chooseReference(attached ? 'editor' : 'none')">
+          {{ review === 'replaced' ? (attached ? '用当前图开新对话' : '开启新对话') : '用当前图' }}
+        </button>
+        <button v-if="previous" type="button" :disabled="pending || checking" @click="chooseReference('previous')">继续 AI 上一版</button>
+      </div>
       <div class="composer">
         <textarea ref="composer" v-model="prompt" aria-label="向 AI 助手提问" rows="2" :maxlength="MAX_PROMPT"
           :placeholder="reference?.kind === 'previous' ? '想在上一版中改些什么？' : '描述要生成的图，或说说想怎么修改…'" @focus="scrollEnd()" />
         <div class="controls">
-          <AiReferencePicker v-if="attached || previous" :selected="reference?.kind ?? 'none'"
+          <span v-if="review" class="blank-hint">请先选择底稿</span>
+          <AiReferencePicker v-else-if="attached || previous" :selected="reference?.kind ?? 'none'"
             :editor="attached" :index="target.count > 1 ? target.index + 1 : 0" :previous="!!previous"
             :disabled="pending || checking" @select="chooseReference" />
           <span v-else class="blank-hint">从描述生成</span>
           <span class="key-hint">{{ prompt.length > MAX_PROMPT - 300 ? prompt.length + ' / ' + MAX_PROMPT : 'Shift + Enter 换行' }}</span>
           <button v-if="pending" type="button" class="send" aria-label="停止生成" title="停止生成" @click="cancel"><Square :size="13" fill="currentColor" /></button>
-          <button v-else type="button" class="send" aria-label="发送消息" :title="checking ? '正在检查图表…' : '发送（Enter）'" :disabled="checking || !prompt.trim()" @click="send()"><ArrowUp :size="18" :stroke-width="2.5" /></button>
+          <button v-else type="button" class="send" aria-label="发送消息" :title="checking ? '正在检查图表…' : '发送（Enter）'" :disabled="!!review || checking || !prompt.trim()" @click="send()"><ArrowUp :size="18" :stroke-width="2.5" /></button>
         </div>
       </div>
       <button v-if="ready" type="button" class="privacy" :title="settings?.base" aria-label="预览发送内容"
-        :disabled="pending || checking" @click="previewing = true">
+        :disabled="!!review || pending || checking" @click="previewing = true">
         <Globe :size="12" /><span>{{ host }}</span> · {{ hasNotes ? '默认排除节点资料 · ' : '' }}预览发送内容<ChevronRight :size="12" />
       </button>
       <button v-else class="setup" type="button" @click="emit('settings')">首次使用，请在系统设置中配置接口<ChevronRight :size="13" /></button>
@@ -376,6 +408,10 @@ article { padding: 16px 16px 5px; line-height: 1.65; overflow-wrap: anywhere; }
 .error-actions button { color: var(--primary-strong); padding: 5px 7px; margin-top: 6px; }
 header button.new-chat { flex: none; gap: 4px; width: auto; padding: 0 7px; font-size: 12px; }
 .composer-wrap { padding: 12px 14px 10px; }
+.reference-check { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; margin-bottom: 10px; background: #f1f3ff; border-radius: 12px; }
+.reference-check p { width: 100%; font-weight: 600; }
+.reference-check button { padding: 6px 10px; background: white; border: 1px solid #d6dcf4; border-radius: 8px; color: #424e70; }
+.reference-check button:first-of-type { color: white; background: var(--primary-strong); border-color: transparent; }
 .composer { padding: 12px 11px 9px; border: 1px solid var(--border-strong); border-radius: 13px; }
 .composer:focus-within { border-color: #9596f5; box-shadow: 0 0 0 3px #6061ed10; }
 textarea {
