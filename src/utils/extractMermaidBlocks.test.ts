@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { extractMermaidBlocks, retainedDiagramIndex } from './extractMermaidBlocks'
+import { editedDiagramIndex, extractMermaidBlocks, retainedDiagramIndex } from './extractMermaidBlocks'
 
 describe('extractMermaidBlocks', () => {
   it('将纯 Mermaid 源码回退为单张图', () => {
@@ -270,4 +270,21 @@ it('长围栏内的短围栏与大段文字不能截断图块或改变源码偏�
       expect(blocks[0].startLine).toBe(4)
     },
   ), { seed: 4102, numRuns: 40 })
+})
+
+describe('编辑位置跟随实际图块', () => {
+  it('含表情和混合换行时仍能定位，正文和整篇替换不改变预览', () => {
+    fc.assert(fc.property(fc.array(fc.constantFrom('\r\n', '\r', '\n'), { minLength: 15, maxLength: 15 }), rows => {
+      const text = ['一', '~~~mermaid', 'graph LR', 'A --> B', '~~~', '二 🎨', '~~~mermaid', 'graph LR',
+        'C --> D', '~~~', '三', '~~~mermaid', 'graph LR', 'E --> F', '~~~']
+        .map((line, i) => line + rows[i]).join('')
+      const blocks = extractMermaidBlocks(text)
+      const lf = text.replace(/\r\n?/g, '\n')
+      expect(editedDiagramIndex(text, blocks)).toBe(-1)
+      expect(editedDiagramIndex(text, blocks, lf.indexOf('🎨'))).toBe(-1)
+      for (const [i, label] of ['B', 'D', 'F'].entries()) {
+        expect(editedDiagramIndex(text, blocks, lf.indexOf(label) + 1)).toBe(i)
+      }
+    }))
+  })
 })

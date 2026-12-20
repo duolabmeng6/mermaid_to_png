@@ -13,6 +13,7 @@ import type { SettingsEntry, SettingsDestination } from './components/SystemSett
 import { AI_SETTINGS_KEY, readAiSettings, type AiSettings } from './utils/aiConnection'
 import AiAssistant from './components/AiAssistant.vue'
 import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/aiDiagram'
+import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeAppearance } from './utils/nodeAppearance'
@@ -35,7 +36,7 @@ import {
   downloadSvg,
   resolveBackgroundColor,
 } from './utils/exportDiagram'
-import { extractMermaidBlocks, retainedDiagramIndex, type MermaidBlock } from './utils/extractMermaidBlocks'
+import { editedDiagramIndex, extractMermaidBlocks, retainedDiagramIndex, type MermaidBlock } from './utils/extractMermaidBlocks'
 import {
   deleteFlowchartEdge,
   updateFlowchartEdgeLabel,
@@ -177,11 +178,12 @@ function raiseToast() {
 }
 watch(toastElement, raiseToast, { flush: 'post' })
 
-function updateSource(source: string) {
+function updateSource(source: string, caret?: number) {
   mermaidPreview.value?.cancelPendingFocus()
   const previous = diagrams.value
   code.value = source
-  activeDiagramIndex.value = retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
+  const edited = editedDiagramIndex(source, diagrams.value, caret)
+  activeDiagramIndex.value = edited >= 0 ? edited : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
 }
 
 async function locateSource(line = activeDiagram.value?.startLine ?? 1) {
@@ -301,10 +303,27 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
+const sessions = editorSessions()
+watch(() => documents.library.value.documents.map(doc => doc.id), sessions.prune)
 function loadDocument(document: WorkDocument, external: boolean) {
-  if (document.id !== documentId.value) toast.value = null
-  else if (!external && document.code !== code.value) sourceReplacement.value++
-  if (external && document.code !== code.value) mermaidEditor.value?.resetHistory(document.code)
+  const switching = document.id !== documentId.value
+  const session = switching ? sessions.take(document.id, document.code) : undefined
+  const previous = diagrams.value
+  if (switching) {
+    toast.value = null
+    const editor = mermaidEditor.value
+    if (editor && documents.findDocument(documentId.value)) {
+      const views = new Map(chartViews)
+      const source = activeDiagramCode.value
+      if (localView.value !== undefined || source.includes('mermaid-image-studio:fold:')) {
+        views.set(activeDiagramIndex.value, { source, view: localView.value ?? source, scope: exportScope.value })
+      }
+      sessions.park(documentId.value, { ...editor.saveSession(), index: activeDiagramIndex.value, views })
+    }
+  } else if (document.code !== code.value) {
+    if (external) mermaidEditor.value?.resetHistory(document.code)
+    else sourceReplacement.value++
+  }
   loadedRevision.value++
   documentId.value = document.id
   code.value = document.code
@@ -315,7 +334,20 @@ function loadDocument(document: WorkDocument, external: boolean) {
   background.value = document.settings.background
   pngScale.value = document.settings.pngScale
   pngPadding.value = document.settings.pngPadding
-  activeDiagramIndex.value = 0
+  const index = switching ? session?.index ?? 0 : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
+  activeDiagramIndex.value = index
+  if (session) {
+    const view = session.views.get(index)
+    if (view && view.source === activeDiagramCode.value) {
+      if (view.view !== view.source) localView.value = view.view
+      exportScope.value = view.scope
+    }
+    for (const [i, item] of session.views) if (i !== index) chartViews.set(i, item)
+    const revision = loadedRevision.value
+    nextTick(() => {
+      if (revision === loadedRevision.value) mermaidEditor.value?.restoreSession(session)
+    })
+  }
 }
 
 const SourceDialog = defineAsyncComponent(() => import('./components/SourceDialog.vue'))

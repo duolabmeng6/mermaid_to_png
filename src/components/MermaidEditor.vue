@@ -12,6 +12,7 @@ import {
 } from '@lucide/vue'
 import { countBreaks } from '../utils/extractMermaidBlocks'
 import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings } from '../utils/editorInteraction'
+import type { EditorHistory, EditorSnapshot } from '../utils/editorSessions'
 import type { DiagramExample } from '../types/diagram'
 
 const props = defineProps<{
@@ -27,7 +28,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string]
+  'update:modelValue': [value: string, caret?: number]
   'update:collapsed': [value: boolean]
   example: [value: DiagramExample]
   versions: []
@@ -37,15 +38,6 @@ const emit = defineEmits<{
   recover: []
   clear: []
 }>()
-
-interface EditorSnapshot {
-  value: string
-  selectionStart: number
-  selectionEnd: number
-  direction: HTMLTextAreaElement['selectionDirection']
-  scrollTop: number
-  scrollLeft: number
-}
 
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const history = { undo: shallowReactive<EditorSnapshot[]>([]), redo: shallowReactive<EditorSnapshot[]>([]) }
@@ -84,7 +76,16 @@ function resetHistory(value: string) {
   pendingSnapshot = null
   currentEditorValue = value
 }
-defineExpose({ canUndo, canRedo, navigateHistory, locateLine, resetHistory })
+function saveSession(): EditorHistory {
+  return { current: createSnapshot(), undo: [...history.undo], redo: [...history.redo] }
+}
+function restoreSession(session: EditorHistory) {
+  if (session.current.value !== currentEditorValue) return
+  history.undo.push(...session.undo)
+  history.redo.push(...session.redo)
+  restoreSelection(session.current, false)
+}
+defineExpose({ canUndo, canRedo, navigateHistory, locateLine, resetHistory, saveSession, restoreSession })
 
 const lineCount = computed(() => countBreaks(editorValue.value) + 1)
 
@@ -162,13 +163,12 @@ function commitEditorValue(value: string) {
   const before = pendingSnapshot
   pendingSnapshot = null
   if (value === currentEditorValue) return
-  if (before && before.selectionStart === 0 && before.selectionEnd === editorValue.value.length && value.trim()) {
-    emit('replaceAll')
-  }
+  const whole = before?.selectionStart === 0 && before.selectionEnd === editorValue.value.length
+  if (whole && value.trim()) emit('replaceAll')
   pushHistory(history.undo, before ?? createSnapshot())
   history.redo.length = 0
   currentEditorValue = value
-  emit('update:modelValue', value)
+  emit('update:modelValue', value, before && !whole ? textarea.value?.selectionStart : undefined)
 }
 
 function navigateHistory(action: 'undo' | 'redo', restoreFocus = true) {
@@ -178,14 +178,16 @@ function navigateHistory(action: 'undo' | 'redo', restoreFocus = true) {
   currentEditorValue = snapshot.value
   pendingSnapshot = null
   emit('update:modelValue', snapshot.value)
-  nextTick(() => {
-    const target = textarea.value
-    if (!target) return
-    if (restoreFocus) target.focus()
-    target.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd, snapshot.direction)
-    target.scrollTop = snapshot.scrollTop
-    target.scrollLeft = snapshot.scrollLeft
-  })
+  nextTick(() => restoreSelection(snapshot, restoreFocus))
+}
+
+function restoreSelection(snapshot: EditorSnapshot, focus: boolean) {
+  const target = textarea.value
+  if (!target) return
+  if (focus) target.focus()
+  target.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd, snapshot.direction)
+  target.scrollTop = snapshot.scrollTop
+  target.scrollLeft = snapshot.scrollLeft
 }
 
 function handleEditorShortcut(event: KeyboardEvent) {

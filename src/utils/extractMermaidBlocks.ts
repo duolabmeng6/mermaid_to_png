@@ -71,6 +71,14 @@ export function extractMermaidBlocks(source: string): MermaidBlock[] {
   return blocks
 }
 
+/** The textarea normalizes CRLF to LF, block offsets refer to the original text. */
+export function editedDiagramIndex(source: string, blocks: MermaidBlock[], caret?: number) {
+  if (caret === undefined || blocks.length < 2) return -1
+  let offset = caret
+  for (let i = source.indexOf('\r\n'); i >= 0 && i < offset; i = source.indexOf('\r\n', i + 2)) offset++
+  return blocks.findIndex(block => block.startOffset <= offset && offset <= block.endOffset)
+}
+
 /** A document has no persistent block IDs. Follow a unique unchanged block when
  * it moves, but never switch to a duplicate just because the user edited one. */
 export function retainedDiagramIndex(before: MermaidBlock[], after: MermaidBlock[], index: number) {

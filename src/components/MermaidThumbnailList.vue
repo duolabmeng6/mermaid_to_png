@@ -33,6 +33,18 @@ const keys = computed<string[]>((previous) => {
 // loading="lazy" only defers decoding an existing image. For long documents
 // defer creating the SVG itself until its card is near the scroll window.
 const list = shallowRef<HTMLOListElement>()
+// A source edit or a document switch can select a thumbnail outside the
+// scrolled list. Reveal it without taking the caret away from the editor.
+watch([list, () => props.activeDiagramIndex], ([element, index]) => {
+  const panel = element?.parentElement
+  const item = element?.children[index]
+  if (!panel || !item) return
+  const bounds = panel.getBoundingClientRect()
+  const card = item.getBoundingClientRect()
+  const top = bounds.top + (element.previousElementSibling?.clientHeight ?? 0) + 6
+  if (card.top < top) panel.scrollTop += card.top - top
+  else if (card.bottom > bounds.bottom - 6) panel.scrollTop += card.bottom - bounds.bottom + 6
+}, { flush: 'post' })
 const nearby = shallowRef<number[]>([])
 const eagerLimit = 8
 watch([list, () => props.diagrams.length], ([element, count], _, cleanup) => {
@@ -149,7 +161,7 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
 
 <style scoped>
 .thumbnail-list { overflow-y: auto; }
-header { display: flex; justify-content: space-between; align-items: center; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+header { position: sticky; top: 0; z-index: 1; background: white; display: flex; justify-content: space-between; align-items: center; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
 header span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 
 ol {
