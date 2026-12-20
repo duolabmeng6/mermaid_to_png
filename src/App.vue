@@ -675,7 +675,6 @@ function insertNode(
     // Only the canvas sees the placeholder. One confirmed edit reaches
     // source, undo, auto-save and sync, regardless of the time spent typing.
     draftNode.value = { id, parent: afterNodeId, source: inserted.source }
-    showToast('输入名称后按 Enter 确认，Esc 取消', 'success')
     return id
   }
   if (!commitDiagram(diagram, inserted.source, '源码已经变化，请重新选择节点。')) return null

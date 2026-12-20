@@ -127,13 +127,12 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     await page.keyboard.press('Tab')
     await inline.waitFor()
     await focus(inline)
-    const visible = await page.locator('.toast').evaluate(async (toast) => {
-      await Promise.all(toast.getAnimations().map((effect) => effect.finished))
-      const box = toast.getBoundingClientRect()
+    const visible = await page.locator('#inline-keys').evaluate((hint) => {
+      const box = hint.getBoundingClientRect()
       const field = document.querySelector('.inline-node-editor').getBoundingClientRect()
       return (
-        (!('popover' in toast) || toast.matches(':popover-open')) &&
-        box.width > 0 &&
+        box.width > 0 && box.height > 0 &&
+        box.x >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
         (box.right <= field.left ||
           box.left >= field.right ||
           box.bottom <= field.top ||
@@ -213,6 +212,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   const insert = menu.getByRole('menuitem').filter({ hasText: '在此插入步骤' })
   await insert.click()
   const input = page.getByLabel('步骤名称')
+  assert.match(await page.locator('#insert-keys').innerText(), /Enter\s*插入\s*Shift \+ Enter\s*换行/)
   await input.fill('主管复核')
   await shot('insert-step')
   await input.press('Enter')

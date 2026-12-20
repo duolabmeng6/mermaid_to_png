@@ -350,7 +350,8 @@ button, select, textarea { font-family: inherit; }
 
 /* Keep the editor and its caret unobstructed, including fullscreen. */
 .is-editing-right .toast, .edge-inline-editor.is-editing-right ~ #preview-toast-host .toast {
-  inset-inline: 22px auto;
+  /* Leave the AI launcher reachable while the message sits on the left. */
+  inset-inline: 66px auto;
 }
 
 .toast-dot {

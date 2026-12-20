@@ -55,12 +55,12 @@ function keydown(event: KeyboardEvent) {
     <div v-if="kind" class="naming" @keydown.stop="keydown">
       <h3>{{ kind === 'flow' ? '第一个流程节点' : '脑图中心主题' }}</h3>
       <div class="line">
-        <input ref="input" v-model="label" :aria-label="kind === 'flow' ? '节点名称' : '中心主题'"
+        <input ref="input" v-model="label" aria-describedby="first-node-keys" :aria-label="kind === 'flow' ? '节点名称' : '中心主题'"
           :placeholder="kind === 'flow' ? '例如，收到退款申请' : '例如，年度规划'" maxlength="5000" />
         <button type="button" class="create" :disabled="!label.trim()" @click="create">创建 <ArrowRight :size="15" /></button>
         <button type="button" aria-label="取消创建节点" title="取消（Esc）" @click="cancel"><X :size="16" /></button>
       </div>
-      <p>Enter 创建，Esc 取消。创建后按 Tab 添加下级。</p>
+      <p id="first-node-keys">Enter 创建，Esc 取消。创建后按 Tab 添加下级。</p>
     </div>
   </div>
 </template>

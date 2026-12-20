@@ -119,6 +119,7 @@ interface DiagramContextMenu {
 
 interface InlineNodeEditorState {
   onRight: boolean
+  hintAbove: boolean
   nodeId: string
   label: string
   left: number
@@ -203,6 +204,7 @@ const fullscreenButton = ref<HTMLButtonElement | null>(null)
 const nodeAnnotationDialog = ref<InstanceType<typeof NodeAnnotationDialog> | null>(null)
 const nodeAppearanceDialog = ref<InstanceType<typeof NodeAppearanceDialog> | null>(null)
 const nodeEditorDialog = ref<HTMLDialogElement | null>(null)
+const insertShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl + Enter'
 const nodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const deleteConfirmationDialog = ref<HTMLDialogElement | null>(null)
 const moveNodeDialog = ref<HTMLDialogElement | null>(null)
@@ -498,13 +500,15 @@ function getInlineNodeEditorPosition(nodeId: string) {
   const rect = node.getBoundingClientRect()
   const bounds = paper.getBoundingClientRect()
   const width = Math.min(stage.clientWidth - 8, Math.max(80, rect.width))
-  const height = Math.min(stage.clientHeight - 8, Math.max(32, rect.height))
+  // Keep enough room for a persistent shortcut hint on the opposite side.
+  const height = Math.max(32, Math.min(stage.clientHeight - 96, rect.height))
   const x = rect.left + rect.width / 2
   const y = rect.top + rect.height / 2
   // The minimum editing size can exceed a tiny fitted node. Keep the field
   // inside the drawing, without pinning it to the screen while panning.
   return {
     onRight: x >= innerWidth / 2,
+    hintAbove: y > stage.getBoundingClientRect().top + stage.clientHeight / 2,
     left: Math.max(4, Math.min(x - bounds.left - width / 2, bounds.width - width - 4)),
     top: Math.max(4, Math.min(y - bounds.top - height / 2, bounds.height - height - 4)),
     width,
@@ -979,10 +983,12 @@ function switchNodeInspectorToEdit() {
 function saveNodeLabel() {
   const edit = editingNode.value
   if (edit?.mode !== 'insert' || !edit.label.trim() || !isDiagramInteractionCurrent()) return
+  // Keep intentional internal line breaks, dropping accidental empty edge lines.
+  const label = edit.label.trim()
   if (edit.edge) {
-    const id = props.insertStep(edit.edge, edit.label)
+    const id = props.insertStep(edit.edge, label)
     if (id) setPendingNodeFocus(id)
-  } else if (!insertAndFocus(edit.shape, edit.label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
+  } else if (!insertAndFocus(edit.shape, label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
   closeNodeEditor()
 }
 
@@ -1838,6 +1844,11 @@ onBeforeUnmount(() => {
     </span>
 
     <div class="preview-body">
+      <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
+        <span><kbd>Enter</kbd> 确认</span>
+        <span><kbd>Shift + Enter</kbd> 换行</span>
+        <span><kbd>Esc</kbd> 取消</span>
+      </div>
       <MindmapOutline v-if="outlineOpen && isMindmapDiagram" id="mindmap-outline" :nodes="mindmapNodeOptions" :folded="foldedBranches" :selected-id="selectedNodeIds.size === 1 ? [...selectedNodeIds][0] : null"
         :disabled="isRendering || Boolean(errorMessage)" @locate="locateNode" @toggle="toggleOutlineBranch" @close="outlineOpen = false" />
     <div
@@ -1884,6 +1895,7 @@ onBeforeUnmount(() => {
         class="inline-node-editor"
         :style="inlineNodeEditorStyle"
         aria-label="节点文字（内联编辑）"
+        aria-describedby="inline-keys"
         maxlength="5000"
         rows="1"
         @keydown="handleInlineNodeEditorKeydown"
@@ -2076,12 +2088,18 @@ onBeforeUnmount(() => {
           ref="nodeEditorInput"
           v-model="editingNode.label"
           :readonly="editingNode.mode === 'view'"
+          :aria-describedby="editingNode.mode === 'insert' ? 'insert-keys' : undefined"
           :aria-label="editingNode.mode === 'insert' && editingNode.edge ? '步骤名称' : '节点文字'"
           :placeholder="editingNode.mode === 'insert' && editingNode.edge ? '输入步骤名称，按 Enter 插入' : ''"
           maxlength="5000"
           rows="5"
           @keydown="handleNodeDialogShortcut"
         />
+        <div v-if="editingNode.mode === 'insert'" id="insert-keys" class="node-keys insert-keys">
+          <span><kbd>{{ editingNode.edge ? 'Enter' : insertShortcut }}</kbd> 插入</span>
+          <span><kbd>{{ editingNode.edge ? 'Shift + Enter' : 'Enter' }}</kbd> 换行</span>
+          <span><kbd>Esc</kbd> 取消</span>
+        </div>
         <div v-if="editingNode.mode === 'insert' && isMindmapDiagram" class="node-edit-field">
           <span>节点形状</span>
           <StudioSelect v-model="editingNode.shape" label="脑图节点形状" :options="mindmapShapeOptions" />
@@ -2174,7 +2192,42 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.preview-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.node-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 15px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.node-keys span { display: inline-flex; align-items: center; gap: 5px; }
+.node-keys kbd {
+  padding: 0 5px;
+  font: 600 11px/17px var(--font-sans);
+  background: var(--surface-soft);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.insert-keys { margin-top: -6px; }
+.inline-keys {
+  position: absolute;
+  z-index: 5;
+  inset: auto 0 8px;
+  margin-inline: auto;
+  max-width: calc(100% - 24px);
+  width: max-content;
+  padding: 6px 11px;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 3px 14px #303e7219;
+}
+.inline-keys.at-top { inset-block: 8px auto; }
+.preview-body { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .preview-body > .preview-stage { min-width: 0; }
 
 .preview-panel:is(:fullscreen, .is-fallback-fullscreen) {
