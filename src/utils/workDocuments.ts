@@ -190,7 +190,7 @@ export function saveLibrary(
   if (snapshot && previous !== snapshot.source) throw new LibraryConflict()
   const content = JSON.stringify(library)
   if (previous?.replace(writePrefix, '{') === content) return previous
-  const serialized = typeof window !== 'undefined' && !window.navigator?.locks
+  const serialized = typeof window !== 'undefined'
     ? '{"localWriteId":"' + crypto.randomUUID() + '",' + content.slice(1) : content
   validateLibrary(library)
   let backup: string | undefined

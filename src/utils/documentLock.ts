@@ -28,35 +28,45 @@ function transaction<T>(mode: IDBTransactionMode, run: (generation: Generation, 
 }
 
 export function createDocumentLock(snapshot: () => string | null) {
-  if (window.navigator?.locks) {
-    return <T>(action: () => T) => window.navigator.locks.request(LIBRARY_KEY, { mode: 'exclusive' }, lock => {
-      if (!lock) throw new LibraryConflict()
-      return action()
-    })
-  }
-  try { if (!window.indexedDB) return } catch { return }
-  // Start sampling when the library is loaded, not on the first edit.
-  const baseline = transaction('readonly', generation => generation).catch(() => null)
+  const locks = window.navigator?.locks
+  let indexed = false
+  try { indexed = !!window.indexedDB } catch { /* Web Locks can still be available. */ }
+  if (!indexed && !locks) return
+  const baseline = indexed ? transaction('readonly', generation => generation).catch(() => null) : null
   let expected: Generation | undefined
-  return async <T>(action: () => T) => {
+
+  async function publish<T>(action: () => T): Promise<T> {
     const initial = await baseline
-    if (initial === null) throw new Error('无法读取文档版本')
-    return transaction('readwrite', (generation, store) => {
-      const before = snapshot()
-      // The storage event may already have rebased our document while this
-      // transaction waited. Accept that snapshot only when the peer's exact
-      // write is visible; a stale process must never overwrite a newer write.
-      if (generation !== (expected ?? initial) &&
-        generation !== localWriteId(localStorage.getItem(LIBRARY_KEY))) throw new LibraryConflict()
-      const result = action()
-      const after = snapshot()
-      expected = generation
-      const id = localWriteId(after)
-      if (id && after !== before && id !== generation) {
-        expected = id
-        store.put(id, 0)
-      }
-      return result
-    })
+    if (initial === null) {
+      if (locks) return action()
+      throw new Error('无法读取文档版本')
+    }
+    // Even with an exclusive Web Lock, storage events may still be in transit
+    // from the previous renderer. Never run an edit against an older snapshot.
+    for (const delay of [0, 12, 40, 100, 250]) {
+      if (delay) await new Promise(resolve => window.setTimeout(resolve, delay))
+      const attempt = await transaction('readwrite', (generation, store) => {
+        const before = snapshot()
+        if (generation !== (expected ?? initial) &&
+          generation !== localWriteId(localStorage.getItem(LIBRARY_KEY))) return
+        const result = action()
+        const after = snapshot()
+        expected = generation
+        const id = localWriteId(after)
+        if (id && after !== before && id !== generation) {
+          expected = id
+          store.put(id, 0)
+        }
+        return { result }
+      })
+      if (attempt) return attempt.result
+    }
+    throw new LibraryConflict()
   }
+  return async <T>(action: () => T): Promise<T> => locks
+    ? await locks.request(LIBRARY_KEY, { mode: 'exclusive' }, lock => {
+      if (!lock) throw new LibraryConflict()
+      return publish(action)
+    })
+    : publish(action)
 }

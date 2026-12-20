@@ -85,6 +85,26 @@ try {
     await b.waitForFunction(() => document.querySelector('.code-input')?.value.includes('收到需求'))
     assert.equal(await editor(a).inputValue(), '')
     assert.equal(await a.getByText(/其他标签页已修改/).count(), 0)
+    if (!fallback) {
+      // A renderer can still see its old localStorage snapshot when a Web Lock
+      // arrives. Hold just that stale read for a short time, not the writes.
+      await Promise.all([a, b].map(tab => tab.evaluate(key => {
+        const before = localStorage.getItem(key)
+        const get = Storage.prototype.getItem
+        const set = Storage.prototype.setItem
+        let until
+        Storage.prototype.getItem = function (name) {
+          const value = get.call(this, name)
+          if (name !== key || value === before) return value
+          until ??= performance.now() + 90
+          return performance.now() < until ? before : value
+        }
+        Storage.prototype.setItem = function (name, value) {
+          if (name === key) until = 0
+          return set.call(this, name, value)
+        }
+      }, key)))
+    }
     await Promise.all([editor(a).fill(codes[0]), editor(b).fill(codes[1])])
     if (fallback) {
       // Force the first tab's storage event to arrive in the second tab
@@ -115,6 +135,11 @@ try {
       for (const tab of [a, b]) assert.doesNotMatch(await tab.locator('.save-status').innerText(), /其他标签页/)
     }
     await Promise.all([saved(a), saved(b)])
+    // Both renderers must converge, and both edits must survive reloading.
+    await Promise.all([a, b].map(tab => tab.waitForFunction(([key, codes]) => {
+      const docs = JSON.parse(localStorage.getItem(key)).documents
+      return codes.every(code => docs.some(d => d.code === code))
+    }, [key, codes], { timeout: 6000 })))
     const list = (await read(b)).documents
     assert.equal(list.find(d => d.title === '参考图').code, codes[0])
     assert.equal(list.find(d => d.title === '我的图表').code, codes[1])
