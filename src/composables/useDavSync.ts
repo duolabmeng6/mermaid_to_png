@@ -406,6 +406,11 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     }
   })
   watch(connection, () => { reset(); if (connection.value) reconnect() }, { flush: 'sync' })
+  watch(docs.confirmedInOtherTab, ids => {
+    for (const id of ids) forget(id)
+    directory.invalidate()
+    if (ids.includes(currentId.value)) checkActive()
+  }, { flush: 'sync' })
   watch(currentId, () => {
     if (choosingDocument()) checkAfterDialog = !!link.value && connected.value
     else checkActive()

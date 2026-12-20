@@ -1,6 +1,6 @@
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink } from '../utils/davSyncState'
-import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
   importWorkDocument, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
@@ -32,6 +32,7 @@ export function useWorkDocuments(
   const pending = ref(0)
   const writing = computed(() => pending.value > 0)
   const temporary = ref(false)
+  const confirmedInOtherTab = shallowRef<string[]>([])
   const temporaryNotice = '浏览器禁止本地存储，文档只在本页保留。离开前请导出全部文档。'
   let timer: number | undefined
   let ready = false
@@ -272,9 +273,42 @@ export function useWorkDocuments(
     return commit({ trash: id === undefined ? [] : trash.filter(item => item.id !== id) }, true)
   }
 
+  // Restored tabs can finish the same pending upload. Only accept an
+  // acknowledgement for an existing link, never a new destination or policy.
+  function acceptConfirmations(source: string) {
+    if (!saved.value || !validSnapshot || storageConflict || temporary.value || writing.value) return false
+    const before = library.value
+    if (!before.documents.some(doc => doc.sync?.dirty)) return false
+    const next = parseLibrary(source)
+    if (before.activeId !== next.activeId || before.documents.length !== next.documents.length ||
+      JSON.stringify(before.trash ?? []) !== JSON.stringify(next.trash)) return false
+    const confirmed: { local: WorkDocument; link: DavLink }[] = []
+    for (const [index, doc] of next.documents.entries()) {
+      const local = before.documents[index]
+      if (local.id !== doc.id || local.title !== doc.title || local.updatedAt !== doc.updatedAt ||
+        local.code !== doc.code || JSON.stringify(local.settings) !== JSON.stringify(doc.settings)) return false
+      const pending = local.sync
+      const link = doc.sync
+      if (sameLink(pending, link) && pending?.dirty === link?.dirty && pending?.syncedAt === link?.syncedAt) continue
+      if (!pending?.dirty || !link || link.dirty || pending.account !== link.account ||
+        pending.name !== link.name || pending.auto !== link.auto) return false
+      confirmed.push({ local, link })
+    }
+    expectedStored = source
+    if (!window.navigator?.locks) lock = createDocumentLock(() => expectedStored)
+    for (const { local, link } of confirmed) local.sync = link
+    if (confirmed.length) confirmedInOtherTab.value = confirmed.map(({ local }) => local.id)
+    return true
+  }
   function handleStorage(event: StorageEvent) {
     if (event.key !== LIBRARY_KEY && event.key !== null) return
     if (event.newValue === expectedStored) return
+    if (event.key === LIBRARY_KEY && event.newValue) {
+      try {
+        const current = localStorage.getItem(LIBRARY_KEY)
+        if (current && current !== expectedStored && acceptConfirmations(current)) return
+      } catch { /* Keep the local draft on unreadable or invalid changes. */ }
+    }
     markConflict()
   }
   function markConflict() {
@@ -360,7 +394,7 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, saved, temporary, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     findDocument, saveNow: edit(saveNow), applySync: edit(applySync),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),

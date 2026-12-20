@@ -128,6 +128,59 @@ describe('WebDAV 与本地写入的交错', () => {
     return { ...test, id: doc.id, link, sent }
   }
 
+  async function pendingUpload() {
+    const test = await linked()
+    test.content.value.code = '已存本地，等待上传'
+    await nextTick()
+    await test.controls.saveNow()
+    const incoming = parseLibrary(test.data.get(LIBRARY_KEY)!)
+    const doc = incoming.documents[0]
+    doc.sync = { ...test.link, digest: 'b'.repeat(64), dirty: false }
+    function receive() {
+      const source = JSON.stringify(incoming)
+      test.data.set(LIBRARY_KEY, source)
+      test.events.storage({ key: LIBRARY_KEY, newValue: source })
+    }
+    return { ...test, doc, incoming, receive }
+  }
+
+  it('另一标签仅确认上传成功时保留当前编辑器，并用新的版本继续保存', async () => {
+    const { controls, content, doc, id, data, receive } = await pendingUpload()
+    const editor = content.value
+    receive()
+    expect(content.value).toBe(editor)
+    expect(controls.confirmedInOtherTab.value).toEqual([id])
+    expect(controls.active.value?.sync).toEqual(doc.sync)
+    content.value.code = '后续输入'
+    await nextTick()
+    expect(await controls.saveNow()).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents[0]).toMatchObject({
+      code: '后续输入', sync: { digest: doc.sync!.digest, dirty: true },
+    })
+  })
+
+  it.each(['源码', '标题', '出图设置', '账号', '文件名', '自动上传', '回收站', '本页未保存'])(
+    '其他标签确认上传时还有%s变化，仍然保护本页草稿', async field => {
+      const { controls, content, data, doc, incoming, receive } = await pendingUpload()
+      switch (field) {
+        case '源码': doc.code += '改动'; break
+        case '标题': doc.title += '改动'; break
+        case '出图设置': doc.settings.theme = 'dark'; break
+        case '账号': doc.sync!.account = 'c'.repeat(64); break
+        case '文件名': doc.sync!.name = 'other.mermaid-studio.json'; break
+        case '自动上传': doc.sync!.auto = false; break
+        case '回收站': incoming.trash = [createWorkDocument(initial)]; break
+        case '本页未保存': content.value.code = '我的草稿'; await nextTick(); break
+      }
+      const draft = content.value.code
+      receive()
+      expect(controls.confirmedInOtherTab.value).toEqual([])
+      expect(controls.status.value).toContain('其他标签页')
+      expect(content.value.code).toBe(draft)
+      expect(await controls.saveNow()).toBe(false)
+      expect(data.get(LIBRARY_KEY)).toBe(JSON.stringify(incoming))
+    })
+
   it('旧请求成功不能消除上传期间继续输入的待同步标记，也不能覆盖后来输入', async () => {
     const { controls, id, content, link, sent, data } = await linked()
     content.value.code = '继续打字'
