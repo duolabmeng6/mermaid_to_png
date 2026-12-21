@@ -5,6 +5,7 @@ import {
   Network, RefreshCw, Settings2, Sparkles, Square, WandSparkles, Workflow, X,
 } from '@lucide/vue'
 import AiProposal from './AiProposal.vue'
+import AiMarkdown from './AiMarkdown.vue'
 import AiPayload from './AiPayload.vue'
 import { withoutPrivateMarkers } from '../utils/aiPrivacy'
 import AiReferencePicker from './AiReferencePicker.vue'
@@ -237,14 +238,22 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
   if (text === prompt.value) prompt.value = ''
   const controller = new AbortController()
   generation = controller
+  let frame = 0
+  let streamed = ''
   pending.value = true
   scrollEnd(true)
   try {
     const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base, prior, options.notes)
     const answer = await chatCompletion(settings, messages, controller.signal, value => {
-      if (generation !== controller || controller.signal.aborted) return
-      partial.value = value
-      scrollEnd()
+      // Coalesce incoming chunks before formatting the accumulated Markdown.
+      streamed = value
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (generation !== controller || controller.signal.aborted) return
+        partial.value = streamed
+        scrollEnd()
+      })
     })
     if (generation !== controller) return
     turn.result = parseDiagramReply(answer)
@@ -253,6 +262,7 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
     if (generation !== controller) return
     turn.error = controller.signal.aborted ? '已停止生成。' : (e as Error).message
   } finally {
+    cancelAnimationFrame(frame)
     if (generation === controller) {
       partial.value = ''
       pending.value = false
@@ -310,14 +320,14 @@ function handleKey(event: KeyboardEvent) {
           </div>
         </template>
         <template v-else-if="turn.result">
-          <p v-if="turn.result.text" class="answer">{{ turn.result.text }}</p>
+          <AiMarkdown v-if="turn.result.text" class="answer" :text="turn.result.text" />
           <AiProposal v-if="turn.result.source" :source="turn.result.source" :version="turn.version" :target="target"
             :replace="attached" :from-scratch="turn.fromScratch" :apply="apply" :busy="busy || pending || checking"
             :latest="i === turns.length - 1 && turn.id > contextStart && !turn.private"
             :older="turn.id <= contextStart || turn.id < (previous?.id ?? 0)"
             @rendered="rendered(turn, $event)" @repair="send(repairPrompt, { repair: turn.result.source })" />
         </template>
-        <pre v-else-if="partial" class="partial" aria-live="off">{{ partial }}</pre>
+        <AiMarkdown v-else-if="partial" class="partial" aria-live="off" :text="partial" />
         <p v-else class="waiting"><LoaderCircle :size="14" class="spinning" />正在生成…</p>
       </article>
     </div>
@@ -399,11 +409,9 @@ h3 { margin-top: 12px; font-size: 18px; letter-spacing: -.3px; }
 .example strong { font-weight: 600; font-size: 13px; }
 .example small { display: block; font-size: 11.5px; color: var(--text-faint); margin-top: 3px; }
 article { padding: 16px 16px 5px; line-height: 1.65; overflow-wrap: anywhere; }
-.question, .answer, .partial { white-space: pre-wrap; }
-.question { width: fit-content; max-width: 88%; margin-left: auto; border-radius: 13px 13px 3px 13px; padding: 9px 13px; background: #eeefff; color: #292d65; }
+.question { white-space: pre-wrap; width: fit-content; max-width: 88%; margin-left: auto; border-radius: 13px 13px 3px 13px; padding: 9px 13px; background: #eeefff; color: #292d65; }
 .reply-label { font-size: 12px; font-weight: 600; color: var(--primary-strong); margin: 14px 0 5px; }
-.answer { color: var(--text-primary); }
-.waiting, .partial { color: var(--text-muted); font-size: 12.5px; }
+.waiting { color: var(--text-muted); font-size: 12.5px; }
 .request-error { color: #ac233c; }
 .error-actions button { color: var(--primary-strong); padding: 5px 7px; margin-top: 6px; }
 header button.new-chat { flex: none; gap: 4px; width: auto; padding: 0 7px; font-size: 12px; }

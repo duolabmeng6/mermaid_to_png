@@ -11,6 +11,23 @@ const refundQuestion = '画一张订单退款流程图，包含审核和驳回�
 const followUp = '客服审核流程后面加入 主管审核'
 const refund = 'flowchart TD\nA[申请退款] --> B{客服审核}\nB -->|通过| C[原路退款]\nB -->|驳回| D[补充材料] --> A'
 const reviewed = refund.replace('B -->|通过| C', 'B -->|通过| E{主管审核} -->|通过| C') + '\nE -->|驳回| D'
+const paymentQuestion = '生成一个支付流程'
+const payment = 'flowchart TD\nA[用户下单] --> B[支付网关] --> C{支付成功？}\nC -->|是| D[更新订单]\nC -->|否| B'
+const paymentIntro = [
+  '这是一个标准的支付流程图，包含以下关键环节：',
+  '- **下单与支付方式选择**：支持支付宝、微信、银行卡三种主流支付方式',
+  '- **支付网关调用**：分别对接不同的支付接口',
+  '- **支付结果验证**：成功则更新订单状态并通知用户，失败则提示重试',
+  '- **异常处理**：提供重试机制，用户放弃则取消订单',
+].join('\n')
+const details = [
+  '### 校验结果', '1. 核实 \x60order_id\x60', '2. 查询 *支付状态*',
+  '', '> 以服务端结果为准。', '', '| 状态 | 处理 |', '| --- | --- |', '| 成功 | 通知用户 |',
+  '', '~~~js', 'const token = "' + 'a'.repeat(120) + '"', '~~~', '',
+  '[接口文档](https://example.invalid/docs?a=1&amp;b=2) ![说明图](https://example.invalid/pixel.png)',
+  '[无效链接](javascript:alert(1)) [相对地址](/local) [带账号](https://user@example.invalid/)',
+  '<img src="https://example.invalid/hidden.png"> <script>window.untrusted = true</script>',
+].join('\n')
 const invalid = 'flowchart TD\nA --> ['
 const fenced = source => '生成结果\n~~~mermaid\n' + source + '\n~~~'
 const eventStream = content => [
@@ -47,6 +64,8 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
     if (prompt.endsWith('鉴权错误')) return route.fulfill({ status: 401, body: 'server echoed ' + testKey })
     if (prompt.endsWith('等待')) await new Promise(resolve => { release = resolve })
     const content = prompt.includes('Reply only') ? 'OK'
+      : prompt.endsWith(paymentQuestion) ? paymentIntro + '\n~~~mermaid\n' + payment + '\n~~~'
+      : prompt.endsWith('**如何校验**') ? details
       : prompt.endsWith(refundQuestion) ? fenced(refund)
       : prompt.endsWith(followUp) ? fenced(reviewed)
       : prompt.endsWith('语法错误') ? fenced(invalid)
@@ -331,6 +350,37 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   console.log('AI · optional comparison, retained styles, guarded losses, single undo and isolated blocks OK')
   await editor.fill(mindmap + '\n    水果')
   await ready()
+
+  // The explanation is Markdown, the diagram has its own controls, and follow-ups
+  // use the original text and diagram rather than the formatted DOM.
+  await newChat()
+  await ask(paymentQuestion)
+  await preview()
+  const message = chat.locator('article:last-child')
+  const answerText = message.locator('.answer')
+  assert.deepEqual(await answerText.locator('ul > li strong').allTextContents(),
+    ['下单与支付方式选择', '支付网关调用', '支付结果验证', '异常处理'])
+  assert.doesNotMatch(await answerText.innerText(), /\*\*|flowchart|~~~/)
+  await proposal.getByText('源码', { exact: true }).click()
+  assert.equal(await proposal.locator('pre').innerText(), payment)
+  await ask('**如何校验**')
+  await answerText.locator('h3').waitFor()
+  checkBase(payment)
+  assert.equal(lastMessages()[2].content, paymentIntro)
+  assert.equal(await message.locator('.question').innerText(), '**如何校验**')
+  assert.equal(await answerText.locator('ol code').innerText(), 'order_id')
+  assert.equal(await answerText.locator('ol em').innerText(), '支付状态')
+  assert.equal(await answerText.locator('blockquote').innerText(), '以服务端结果为准。')
+  assert.equal(await answerText.locator('tbody td').last().innerText(), '通知用户')
+  assert.ok(await answerText.locator('pre').evaluate(el => el.scrollWidth > el.clientWidth))
+  assert.ok(await chat.locator('.chat-log').evaluate(el => el.scrollWidth <= el.clientWidth))
+  const link = answerText.getByRole('link')
+  assert.equal(await link.getAttribute('href'), 'https://example.invalid/docs?a=1&b=2')
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
+  assert.equal(await answerText.locator('img, script, iframe, svg, style').count(), 0)
+  assert.ok(!calls.some(call => call.url.hostname === 'example.invalid'))
+  assert.equal(await editor.inputValue(), mindmap + '\n    水果')
+  console.log('AI · formatted payment steps, safe links, local code scrolling and raw context OK')
 
   // Reproduce the refund conversation without applying the first draft. Neither
   // the editor nor earlier versions should be replayed as competing source code.
