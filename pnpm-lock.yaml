@@ -5,8 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@mermaid-js/parser@1.2.1': e607cb014ad98bfe594f749a6165258a0b6ab0daa1d549264201d8f198f5d0fd
   dagre-d3-es@7.0.14: 649ac975dd7085da52f1cc92bd491674b0dc415c1810ba1725899d4171af7f20
-  mermaid@11.17.2: a0dbd9cab3a6bd1e96bee7d892799d15a2c4a91783d4a2fca2ce59474daa7d3b
+  mermaid@11.17.2: cb375a3f6a325f0eb33d700e2dc002b615f9a36d4237eb0220f0d4934eec8373
 
 importers:
 
@@ -26,7 +27,7 @@ importers:
         version: 16.3.0
       mermaid:
         specifier: 11.17.2
-        version: 11.17.2(patch_hash=a0dbd9cab3a6bd1e96bee7d892799d15a2c4a91783d4a2fca2ce59474daa7d3b)
+        version: 11.17.2(patch_hash=cb375a3f6a325f0eb33d700e2dc002b615f9a36d4237eb0220f0d4934eec8373)
       vue:
         specifier: ^3.5.42
         version: 3.5.42(typescript@5.9.3)
@@ -1011,7 +1012,7 @@ snapshots:
     dependencies:
       vue: 3.5.42(typescript@5.9.3)
 
-  '@mermaid-js/parser@1.2.1':
+  '@mermaid-js/parser@1.2.1(patch_hash=e607cb014ad98bfe594f749a6165258a0b6ab0daa1d549264201d8f198f5d0fd)':
     dependencies:
       '@chevrotain/types': 11.1.2
 
@@ -1653,11 +1654,11 @@ snapshots:
 
   marked@16.3.0: {}
 
-  mermaid@11.17.2(patch_hash=a0dbd9cab3a6bd1e96bee7d892799d15a2c4a91783d4a2fca2ce59474daa7d3b):
+  mermaid@11.17.2(patch_hash=cb375a3f6a325f0eb33d700e2dc002b615f9a36d4237eb0220f0d4934eec8373):
     dependencies:
       '@braintree/sanitize-url': 7.1.2
       '@iconify/utils': 3.1.4
-      '@mermaid-js/parser': 1.2.1
+      '@mermaid-js/parser': 1.2.1(patch_hash=e607cb014ad98bfe594f749a6165258a0b6ab0daa1d549264201d8f198f5d0fd)
       '@types/d3': 7.4.3
       '@upsetjs/venn.js': 2.0.0
       cytoscape: 3.34.2

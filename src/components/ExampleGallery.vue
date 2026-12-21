@@ -8,15 +8,15 @@ const emit = defineEmits<{ close: []; choose: [sample: DiagramExample] }>()
 const dialog = ref<HTMLDialogElement>()
 const group = ref('全部')
 const query = ref('')
-const groups = ['全部', ...new Set(gallery.map(item => item.group))]
+const groups = ['全部', '中文案例', ...new Set(gallery.map(item => item.group))]
 const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
 const filtered = computed(() => gallery.filter(item =>
-  (group.value === '全部' || item.group === group.value) &&
+  (group.value === '全部' || item.group === group.value || (group.value === '中文案例' && item.id.startsWith('cn-'))) &&
   [item.name, item.id, item.code].some(text => normalize(text).includes(normalize(query.value)))))
 // Generated from the real diagrams by scripts/generate-examples.mjs.
-// Keep the thumbnails in this lazy chunk, including for offline builds.
+// Online builds load large thumbnails on scroll. The offline build embeds all images.
 const images = import.meta.glob<string>('../assets/examples/*.webp', {
-  eager: true, import: 'default', query: '?inline',
+  eager: true, import: 'default', query: '?url',
 })
 onMounted(() => dialog.value?.showModal())
 
@@ -39,7 +39,7 @@ function choose(item: DiagramExample) {
     </nav>
     <div :key="group + query" class="samples">
       <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name" @click="choose(item)">
-        <img :src="images['../assets/examples/' + item.id + '.webp']" alt="">
+        <img :loading="item.id.startsWith('cn-') ? 'lazy' : 'eager'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
         <strong>{{ item.name }}<small>{{ item.group }}</small></strong>
       </button>
       <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="group = '全部'; query = ''">查看全部</button></p>
@@ -64,7 +64,8 @@ nav { padding: 0 24px 14px; gap: 4px; flex-wrap: wrap; }
 .samples > button { display: block; min-width: 0; background: white; border-radius: 12px; padding: 0; border: 1px solid var(--border); }
 .samples > button:hover { border-color: var(--primary); box-shadow: 0 4px 16px #4444ab16; }
 img { display: block; width: 100%; height: 144px; object-fit: contain; padding: 14px; }
-strong { padding: 11px 14px; justify-content: space-between; border-top: 1px solid var(--border); }
+strong { padding: 11px 12px; text-align: left; min-height: 56px; justify-content: space-between; border-top: 1px solid var(--border); }
+small { flex: none; }
 small, footer { color: var(--text-muted); font: 400 12px var(--font-sans); }
 footer { padding: 12px 24px; }
 p { grid-column: 1/-1; margin: 60px auto; text-align: center; }

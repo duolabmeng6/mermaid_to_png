@@ -14,10 +14,10 @@ try {
     const { createSvgBlob } = await import('/src/utils/exportDiagram.ts')
     const results = []
     for (const { id, code } of gallery) {
-      if (selected && id !== selected) continue
+      if (selected && (selected.endsWith('-') ? !id.startsWith(selected) : id !== selected)) continue
       const blocks = extractMermaidBlocks(code)
       if (!blocks.length) throw Error(id)
-      const { svg } = await renderMermaidDiagram(blocks[0].code, 'default')
+      const { svg } = await renderMermaidDiagram(blocks[0].code, 'default').catch(error => { throw Error(id + ' ' + error) })
       const img = new Image()
       img.src = URL.createObjectURL(createSvgBlob(svg, '#ffffff'))
       await img.decode()

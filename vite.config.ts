@@ -26,5 +26,9 @@ function diagramAssets(): Plugin {
 export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
   plugins: [vue(), mode !== 'offline' && diagramAssets()],
-  build: { chunkSizeWarningLimit: 670 },
+  build: {
+    chunkSizeWarningLimit: 670,
+    // Keep the original quick picks in one chunk and defer the large case collection.
+    assetsInlineLimit: file => file.includes('/assets/examples/') ? !file.includes('/cn-') : undefined,
+  },
 }))

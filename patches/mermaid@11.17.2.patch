@@ -123,3 +123,13 @@ diff --git a/dist/chunks/mermaid.core/cose-bilkent-JH36ORCC.mjs b/dist/chunks/me
    log2.debug("Positioning nodes based on layout results");
    layoutResult.nodes.forEach((positionedNode) => {
      const node = nodeDb[positionedNode.id];
+diff --git a/dist/chunks/mermaid.core/sankeyDiagram-P5KCCOFB.mjs b/dist/chunks/mermaid.core/sankeyDiagram-P5KCCOFB.mjs
+--- a/dist/chunks/mermaid.core/sankeyDiagram-P5KCCOFB.mjs
++++ b/dist/chunks/mermaid.core/sankeyDiagram-P5KCCOFB.mjs
+@@ -519,5 +519,5 @@
+         }
+       }, "anonymous"),
+-      rules: [/^(?:sankey-beta\b)/i, /^(?:sankey\b)/i, /^(?:$)/i, /^(?:((\u000D\u000A)|(\u000A)))/i, /^(?:(\u002C))/i, /^(?:(\u0022))/i, /^(?:([\u0020-\u0021\u0023-\u002B\u002D-\u007E])*)/i, /^(?:(\u0022)(?!(\u0022)))/i, /^(?:(([\u0020-\u0021\u0023-\u002B\u002D-\u007E])|(\u002C)|(\u000D)|(\u000A)|(\u0022)(\u0022))*)/i],
++      rules: [/^(?:sankey-beta\b)/i, /^(?:sankey\b)/i, /^(?:$)/i, /^(?:((\u000D\u000A)|(\u000A)))/i, /^(?:(\u002C))/i, /^(?:(\u0022))/i, /^(?:([\u0020-\u0021\u0023-\u002B\u002D-\u007E\u0080-\uFFFF])*)/i, /^(?:(\u0022)(?!(\u0022)))/i, /^(?:(([\u0020-\u0021\u0023-\u002B\u002D-\u007E\u0080-\uFFFF])|(\u002C)|(\u000D)|(\u000A)|(\u0022)(\u0022))*)/i],
+       conditions: { "csv": { "rules": [2, 3, 4, 5, 6, 7, 8], "inclusive": false }, "escaped_text": { "rules": [7, 8], "inclusive": false }, "INITIAL": { "rules": [0, 1, 2, 3, 4, 5, 6, 7, 8], "inclusive": true } }
+     };

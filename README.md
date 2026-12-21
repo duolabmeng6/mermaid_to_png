@@ -12,7 +12,9 @@
 
 ## 快速示例
 
-点击编辑器上方的 **快速示例**，可按分类浏览 40 个示例，也可以输入「ER图」「Markdown」或 `sequenceDiagram` 搜索。选中卡片后，在左侧试改源码，右侧实时预览。Markdown 多图示例会依次显示每个 Mermaid 代码块。
+点击编辑器上方的 **快速示例**，可按分类浏览 123 个示例，也可以输入「ER图」「Markdown」或 `sequenceDiagram` 搜索。选中卡片后，在左侧试改源码，右侧实时预览。Markdown 多图示例会依次显示每个 Mermaid 代码块。
+
+「中文案例」收录了参考 [Mermaid 官方图库](https://mermaid.js.org/syntax/all-examples.html) 35 类题材改写的 83 个示例。用例图采用流程图表达角色与系统边界，两个 YAML 配置案例改用 JSON 结构图。桑基图和事件模型中的中文名称依赖本项目的 pnpm 补丁。
 
 ![快速示例库](docs/images/quick-examples.png)
 

@@ -1,3 +1,4 @@
+import { chineseExamples } from './chineseExamples'
 import { diagramExamples } from './examples'
 
 const samples = [
@@ -43,6 +44,7 @@ export const gallery = [
   ...samples.slice(0, 2).map(example),
   ...diagramExamples.map(item => ({ ...item, group: '常用' })),
   ...samples.slice(2).map(example),
+  ...chineseExamples,
 ]
 
 function example([group, id, name, code]: string[]) {
