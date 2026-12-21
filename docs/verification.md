@@ -14,7 +14,8 @@
 ### 复测中追加的检查
 
 - [WebDAV Markdown](../scripts/markdown-sync.mjs)用独立浏览器配置连接同一临时目录。检查两份文件的名称、内容类型和版本条件，以及第二次写入失败后的重试、外部编辑、跨设备拉取、仅改正文、仅改主题、两次写入之间发生冲突。测试会与[正文](examples/退款流程.md)和[配置](examples/退款流程.mermaid-studio.json)逐项对照。
-- [格式测试](../src/utils/davMarkdown.test.ts)用 Markdown 解析器检查代码块语言和源码，随机生成行尾与反引号，检查纯图往返和混合 Markdown 保真。未把 Obsidian 或 VS Code 客户端纳入自动化测试。
+- [格式测试](../src/utils/davMarkdown.test.ts)用 Markdown 解析器检查代码块语言和源码，随机生成行尾与反引号，检查纯图往返和混合 Markdown 保真。示例文件只在和解析器输出对比时统一换行。真实同步测试写入 Windows 格式的 CRLF，编辑一个中文节点后逐字比较上传内容，确保换行原样保留。
+- 另用 Pandoc 的 GFM、CommonMark 和 Markdown 模式解析单图样例，以及带标题和两张图的文档。将提取的代码交给未打补丁的 Mermaid 11.17.2，检查 SVG 数量、中文标签和两种节点填色。未把 Obsidian 或 VS Code 客户端纳入自动化测试。
 - [WebDAV 系统配置](../scripts/config-sync.mjs)用两份浏览器配置与内存服务器核对密钥选择、下载确认、重连、双端修改、过期确认、跨域 ETag 和损坏文件。[单元测试](../src/utils/davSettings.test.ts)检查临时密钥隔离、文件格式、地址变化、同名文档隔离及写入失败时的回滚。
 - [系统提示词](../scripts/assistant.mjs)检查未配置模型时编辑、定位配色、键盘保存、取消、撤销恢复、刷新和清除配置。逐字比较发送预览和模型请求，用[文档库验收](../scripts/library.mjs)确认备份不含提示词。另用两个标签页验证更新提示、草稿冲突和存储失败。断网打开独立 HTML 也能保存和预览规则。
 - 使用 MiMo 生成退款图，再在浏览器里重放实际回复。只改默认提示词中的两处填充色为 `#bbdd99`、`#ccddee`，首份回复就采用了两色且能渲染。整段替换为简短要求时，模型曾用保留字 `end` 作为类名，预览拦截了无效图。「让助手修正」后的源码保留两种颜色并通过渲染检查。

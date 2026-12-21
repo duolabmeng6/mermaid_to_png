@@ -10,7 +10,8 @@ const title = '退款流程'
 const name = title + '.md'
 const meta = metaName(name)
 const example = file => readFile(new URL('../docs/examples/' + file, import.meta.url), 'utf8')
-const markdown = await example(name)
+// Git may check this fixture out with CRLF. Marked and the textarea expose LF.
+const markdown = (await example(name)).replaceAll('\r\n', '\n')
 const code = marked.lexer(markdown).find(token => token.type === 'code' && token.lang === 'mermaid').text
 const fence = '\x60\x60\x60'
 const block = text => fence + 'mermaid\n' + text + '\n' + fence + '\n'
@@ -103,11 +104,24 @@ try {
 
   // A third-party Markdown editor changes just the .md file.
   const amended = text.replace('补充材料', '补充凭证')
-  store(name, block(amended))
+  const windows = block(amended).replaceAll('\n', '\r\n')
+  store(name, windows)
   await b.focus()
   await b.code(amended)
   assert.equal((await b.selected()).settings.theme, 'forest')
-  const article = '# 退款操作手册\n\n' + get(name) + '\n## 退款通知\n\n' + block('sequenceDiagram\n客服->>用户: 已退款')
+  assert.equal((await b.selected()).code, amended.replaceAll('\n', '\r\n'))
+  await b.editor.evaluate(input => {
+    const position = input.value.indexOf('凭证')
+    input.focus()
+    input.setSelectionRange(position, position + 2)
+  })
+  await b.page.keyboard.insertText('票据')
+  await b.state('待同步')
+  await b.save()
+  assert.equal(get(name), windows.replace('凭证', '票据'))
+  console.log('Markdown · external Windows line endings survive the browser editor and WebDAV upload OK')
+  const article = '# 退款操作手册\n\n' + get(name).replaceAll('\r\n', '\n') +
+    '\n## 退款通知\n\n' + block('sequenceDiagram\n客服->>用户: 已退款')
   store(name, article)
   await a.focus()
   await a.code(article)
@@ -125,7 +139,7 @@ try {
 
   // The editor has written Markdown when a different device wins the
   // configuration race. It must not acknowledge this mixed pair as synced.
-  const local = revised.replace('补充凭证', '上传收据')
+  const local = revised.replace('补充票据', '上传收据')
   await b.edit(local)
   await pick(b.page.getByRole('combobox', { name: '图表主题' }), 'default')
   await b.state('待同步')
