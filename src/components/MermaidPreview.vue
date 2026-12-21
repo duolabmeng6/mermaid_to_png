@@ -62,13 +62,15 @@ import ExportNameField from './ExportNameField.vue'
 import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
+import NodeColorBar from './NodeColorBar.vue'
 import MindmapOutline from './MindmapOutline.vue'
 import NodeAnnotationDialog from './NodeAnnotationDialog.vue'
 import EdgeLabelDialog from './EdgeLabelDialog.vue'
 import DiagramMenuItem from './DiagramMenuItem.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 import { isComposingKey, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
-import type { NodeAppearance } from '../utils/nodeAppearance'
+import type { NodeStyleChange } from '../utils/nodeAppearance'
+import { sharedNodeAppearance } from '../utils/nodeColors'
 import { calculateCanvasSize } from '../utils/exportDiagram'
 
 interface PreviewDragState {
@@ -149,6 +151,7 @@ const props = defineProps<{
   diagramTitle: string
   downloadTitle: string
   activeDiagramIndex: number
+  styleNodes: (nodeIds: string[], change: NodeStyleChange) => string | undefined
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean) => string | null
@@ -177,7 +180,6 @@ const emit = defineEmits<{
   assistant: []
   exportSvg: [name: string]
   exportZip: []
-  styleNodes: [nodeIds: string[], appearance: NodeAppearance | null]
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
   deleteNodes: [nodeIds: string[]]
   cancelInsert: []
@@ -283,11 +285,19 @@ const zoomOptions = computed<StudioOption<number | 'fit'>[]>(() => [
 ])
 
 const appearancePanelOpen = ref(false)
+const colorBarOpen = ref(false)
+const colorButton = ref<HTMLButtonElement>()
+let styledSource: string | undefined
 const outlineOpen = ref(false)
 const nodeSearch = ref('')
 interface EditableNode { id: string; label: string; element: SVGGElement }
 const editableNodes = shallowRef(new Map<string, EditableNode>())
 const searchableNodes = computed(() => Array.from(editableNodes.value.values()))
+const selectedIds = computed(() => [...selectedNodeIds])
+const selectedAppearance = computed(() => sharedNodeAppearance(selectedIds.value.flatMap(id => {
+  const node = editableNodes.value.get(id)
+  return node ? [node.element] : []
+})))
 const searchIndex = ref(-1)
 const searchMatches = computed(() => {
   const query = nodeSearch.value.trim().toLocaleLowerCase()
@@ -651,6 +661,7 @@ function handlePreviewClick(event: MouseEvent) {
 function toggleMode(mode: DragMode) {
   if (!previewReady.value || (mode === 'edge' ? !isFlowchart.value : !supportsNodes.value)) return
   cancelNodeDrag()
+  colorBarOpen.value = false
   dragMode.value = dragMode.value === mode ? null : mode
 }
 
@@ -906,12 +917,26 @@ function openNodeAnnotation() {
   nodeAnnotationDialog.value?.open(id, label ?? id, value)
 }
 
+function toggleColors() {
+  if (!colorBarOpen.value) {
+    cancelNodeDrag()
+    dragMode.value = null
+  }
+  colorBarOpen.value = !colorBarOpen.value
+  colorButton.value?.focus({ preventScroll: true })
+}
+
 function openNodeAppearance() {
-  const ids = contextMenu.value?.nodeIds ?? []
-  if (!ids.length || isMindmapDiagram.value || !isDiagramInteractionCurrent()) return
+  const ids = selectedIds.value
+  if (!ids.length || !isFlowchart.value || !isDiagramInteractionCurrent()) return
   setPendingNodeFocus(ids[0])
   closeContextMenu()
-  nodeAppearanceDialog.value?.open(ids)
+  nodeAppearanceDialog.value?.open(ids, selectedAppearance.value, nodeCaption(ids[0]))
+}
+
+function styleSelectedNodes(change: NodeStyleChange) {
+  if (!isDiagramInteractionCurrent() || !isFlowchart.value || props.draftNode || !selectedIds.value.length) return
+  styledSource = props.styleNodes(selectedIds.value, change)
 }
 
 function openNodeInspector() {
@@ -1384,7 +1409,7 @@ function startFullscreenHeaderTimer() {
   if (!isFullscreen.value) return
   fullscreenHeaderTimer = window.setTimeout(() => {
     // A focused form field must stay visible even while the pointer is idle.
-    if (!document.activeElement?.closest('.preview-header, .settings-bar')) fullscreenHeaderHidden.value = true
+    if (!colorBarOpen.value && !document.activeElement?.closest('.preview-header, .settings-bar')) fullscreenHeaderHidden.value = true
   }, 5_000)
 }
 
@@ -1448,6 +1473,12 @@ function handlePreviewKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && nodeDrag.value) {
     event.preventDefault()
     cancelNodeDrag()
+    return
+  }
+
+  if (event.key === 'Escape' && colorBarOpen.value && !contextMenu.value && !inlineEditingNode.value && !isFullscreen.value) {
+    event.preventDefault()
+    toggleColors()
     return
   }
 
@@ -1608,11 +1639,14 @@ watch(() => props.activeDiagramIndex, () => {
   edgeLabelDialog.value?.close()
 })
 watch(() => props.errorMessage, error => { if (error) cancelPendingFocus() })
-watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => {
+watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source, index], [, previousIndex]) => {
   dismissPreviewTransientState()
   if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()
   closeInlineNodeEditor(false)
-  clearNodeSelection()
+  // Keep the whole batch selected across this edit only, never across diagrams.
+  if (source !== styledSource || index !== previousIndex) clearNodeSelection()
+  styledSource = undefined
+  if (!isFlowchart.value || index !== previousIndex) colorBarOpen.value = false
   if (!supportsNodes.value || (connectionMode.value && !isFlowchart.value)) dragMode.value = null
 })
 
@@ -1777,6 +1811,13 @@ onBeforeUnmount(() => {
         <ChevronDown v-else :size="14" aria-hidden="true" />
       </button>
 
+      <button v-if="isFlowchart" ref="colorButton" type="button" class="reset-view-button color-toggle"
+        :disabled="!previewReady || !!draftNode || !editableNodes.size" :aria-expanded="colorBarOpen"
+        aria-controls="node-colors" title="修改流程图节点颜色，按住 Shift 点击可多选"
+        @click="toggleColors" @keydown.esc.prevent="colorBarOpen && toggleColors()">
+        <Palette :size="15" aria-hidden="true" />颜色<ChevronDown :size="13" aria-hidden="true" />
+      </button>
+
       <button v-if="isMindmapDiagram" type="button" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
 
       <div class="select-control">
@@ -1835,6 +1876,9 @@ onBeforeUnmount(() => {
 
     </div>
 
+    <NodeColorBar v-if="colorBarOpen" id="node-colors" :ids="selectedIds" :source="activeDiagramCode"
+      :caption="nodeCaption(selectedIds[0])" :current="selectedAppearance" :busy="!previewReady || !!draftNode"
+      @apply="styleSelectedNodes" @custom="openNodeAppearance" @close="toggleColors" />
     <slot name="batch" />
     <DiagramAppearancePanel v-show="appearancePanelOpen && supportsNodes"
       id="diagram-appearance-panel" v-model="nodeSizing" :mindmap="isMindmapDiagram" />
@@ -2049,7 +2093,7 @@ onBeforeUnmount(() => {
       @apply="(id, value) => emit('annotateNode', id, value)" @closed="schedulePendingNodeFocusRestore" />
 
     <NodeAppearanceDialog ref="nodeAppearanceDialog" :source="activeDiagramCode"
-      @apply="(ids, appearance) => emit('styleNodes', ids, appearance)" @closed="schedulePendingNodeFocusRestore" />
+      @apply="styleSelectedNodes" @closed="schedulePendingNodeFocusRestore" />
 
     <dialog
       ref="nodeEditorDialog"
@@ -2282,7 +2326,11 @@ onBeforeUnmount(() => {
 /* Reserve the same space before, during and after Tab, so the controls
    cannot wrap to a different row as selection is cleared and restored. */
 .node-actions { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-inline-size: 100px; }
-.node-actions:disabled { opacity: .55; cursor: default; }
+.color-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; }
+.color-toggle svg:first-child { color: var(--primary-strong); }
+.color-toggle:is(:hover:enabled, [aria-expanded=true]) { color: var(--primary-strong); border-color: #c4c5fd; background: #eeeefe; }
+.color-toggle[aria-expanded=true] svg:last-child { rotate: 180deg; }
+.node-actions:disabled, .color-toggle:disabled { opacity: .55; cursor: default; }
 .node-count { min-inline-size: 18px; padding-inline: 2px; border-radius: 5px; font-size: 10px; line-height: 18px; background: #ebeaff; color: var(--primary-strong); }
 .node-search > svg { position: absolute; left: 9px; color: var(--text-muted); pointer-events: none; }
 .node-search { position: relative; display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11px; }
@@ -2469,6 +2517,14 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+/* Keep PNG dimensions beside the zoom controls at 1280px, including manual zoom. */
+@container (width < 750px) {
+  .settings-bar { column-gap: 6px; }
+  .node-search input { width: 100px; }
+  .output-size { min-inline-size: 118px; font-size: 11px; }
+  .output-size svg { display: none; }
+}
+
 .theme-warning {
   gap: 5px;
   width: 100%;
@@ -2618,15 +2674,11 @@ onBeforeUnmount(() => {
 
 .diagram :deep(.is-branch-folded) { outline: 1px dashed #6366f1; outline-offset: 4px; }
 
+/* Highlight without overriding the node's border color and width. */
 .diagram :deep(g.is-node-selected) {
-  filter:
-    drop-shadow(0 0 2px #fff)
-    drop-shadow(0 0 8px rgb(67 56 202 / 95%));
-}
-
-.diagram :deep(g.is-node-selected :is(rect, polygon, circle, ellipse, path)) {
-  stroke: #4338ca !important;
-  stroke-width: 4px !important;
+  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 7px rgb(67 56 202 / 75%));
+  outline: 2px solid #6464ef;
+  outline-offset: 4px;
 }
 
 .diagram :deep(g.is-inline-editing :is(text, foreignObject)) {

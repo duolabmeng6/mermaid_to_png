@@ -2,35 +2,68 @@ import { isEditableFlowchartNodeId, scanMermaidSourceLines } from './mermaidSour
 import { flowchartLabelRanges, isFlowchartSource } from './editFlowchartNode'
 
 export interface NodeAppearance { fill: string; stroke: string; color: string; strokeWidth: number; fontSize: number }
+export type NodeStyle = Partial<NodeAppearance>
+export type NodeStyleChange = NodeStyle | 'resetColors' | null
+export const nodeSizeLimits = { strokeWidth: { min: 1, max: 6 }, fontSize: { min: 10, max: 48 } }
 const START = '%% mermaid-image-studio:node-appearance:v1'
+const PARTIAL = '%% mermaid-image-studio:node-appearance:v2'
 const END = '%% mermaid-image-studio:node-appearance:end'
 const colorPattern = /^#[0-9a-f]{6}$/i
-const stylePattern = /^style (\S+) fill:(#[0-9a-f]{6}),stroke:(#[0-9a-f]{6}),color:(#[0-9a-f]{6}),stroke-width:([1-6])px,font-size:(\d+)px$/i
+const properties = { fill: 'fill', stroke: 'stroke', color: 'color', strokeWidth: 'stroke-width', fontSize: 'font-size' }
+const keys = Object.keys(properties) as (keyof NodeAppearance)[]
 
-function valid(value: NodeAppearance): boolean {
-  return colorPattern.test(value.fill) && colorPattern.test(value.stroke) && colorPattern.test(value.color) &&
-    Number.isInteger(value.strokeWidth) && value.strokeWidth >= 1 && value.strokeWidth <= 6 &&
-    Number.isInteger(value.fontSize) && value.fontSize >= 10 && value.fontSize <= 48
+function valid(style: NodeStyle) {
+  const entries = Object.entries(style)
+  return entries.length > 0 && entries.every(([key, value]) => {
+    if (key === 'strokeWidth' || key === 'fontSize') {
+      const { min, max } = nodeSizeLimits[key]
+      return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+    }
+    return (key === 'fill' || key === 'stroke' || key === 'color') && typeof value === 'string' && colorPattern.test(value)
+  })
 }
-function readBlock(source: string): { base: string; styles: Map<string, NodeAppearance>; ending: string } {
+
+function declarations(style: NodeStyle) {
+  return keys.filter(key => style[key] !== undefined).map(key =>
+    properties[key] + ':' + style[key] + (typeof style[key] === 'number' ? 'px' : '')).join(',')
+}
+
+// Older blocks always contained all five fields. Never claim a hand-edited
+// or incomplete v1 block as a set of partial overrides.
+function parseStyle(line: string, partial: boolean) {
+  const match = /^style (\S+) (.+)$/i.exec(line)
+  if (!match || !isEditableFlowchartNodeId(match[1])) return
+  const style: NodeStyle = {}
+  for (const rule of match[2].split(',')) {
+    const [name, value] = rule.split(':')
+    const key = keys.find(k => properties[k] === name)
+    if (!key || !value) return
+    if (key === 'fontSize' || key === 'strokeWidth') style[key] = parseInt(value, 10)
+    else style[key] = value
+  }
+  if (!partial && Object.keys(style).length !== keys.length) return
+  if (!valid(style) || declarations(style) !== match[2]) return
+  return { id: match[1], style }
+}
+
+function readBlock(source: string) {
   const ending = source.match(/\r\n|\n|\r/)?.[0] ?? '\n'
-  const styles = new Map<string, NodeAppearance>()
-  if (!source.includes(START)) return { base: source, styles, ending }
+  const styles = new Map<string, NodeStyle>()
+  if (!source.includes(START) && !source.includes(PARTIAL)) return { base: source, styles, ending }
   const lines = scanMermaidSourceLines(source)
   const removals: Array<{ start: number; end: number }> = []
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]
-    if (line.protected || line.content !== START) continue
-    const values = new Map<string, NodeAppearance>()
+    const partial = line.content === PARTIAL
+    if (line.protected || (!partial && line.content !== START)) continue
+    const values = new Map<string, NodeStyle>()
     let cursor = index + 1
     for (; cursor < lines.length; cursor++) {
       const item = lines[cursor]
       if (!item.protected && item.content === END) break
-      const match = stylePattern.exec(item.content)
-      if (!match || !isEditableFlowchartNodeId(match[1])) break
-      const value = { fill: match[2], stroke: match[3], color: match[4], strokeWidth: Number(match[5]), fontSize: Number(match[6]) }
-      if (!valid(value)) break
-      values.set(match[1], value)
+      const parsed = parseStyle(item.content, partial)
+      if (!parsed) break
+      values.set(parsed.id, parsed.style)
     }
     if (!lines[cursor] || lines[cursor].protected || lines[cursor].content !== END) continue
     for (const [id, value] of values) styles.set(id, value)
@@ -42,19 +75,35 @@ function readBlock(source: string): { base: string; styles: Map<string, NodeAppe
   for (const range of removals.reverse()) base = base.slice(0, range.start) + base.slice(range.end)
   return { base, styles, ending }
 }
-export function readNodeAppearance(source: string, nodeId: string): NodeAppearance | null {
+
+export function readNodeAppearance(source: string, nodeId: string): NodeStyle | null {
   return readBlock(source).styles.get(nodeId) ?? null
 }
 
+export function hasNodeAppearance(source: string, nodeIds: string[], colorsOnly = false) {
+  const { styles } = readBlock(source)
+  return nodeIds.some(id => {
+    const style = styles.get(id)
+    return style && (!colorsOnly || style.fill || style.stroke || style.color)
+  })
+}
+
 /** Preserve user-authored directives. Only replace recognized app-owned blocks outside labels and frontmatter. */
-export function updateNodeAppearance(source: string, nodeIds: string[], appearance: NodeAppearance | null): string | null {
-  if (!isFlowchartSource(source) || !nodeIds.length || (appearance && !valid(appearance))) return null
+export function updateNodeAppearance(source: string, nodeIds: string[], appearance: NodeStyleChange): string | null {
+  if (!isFlowchartSource(source) || !nodeIds.length || (appearance !== null && appearance !== 'resetColors' && !valid(appearance))) return null
   const ids = new Set(nodeIds)
   if (flowchartLabelRanges(source, ids).size !== ids.size) return null
   const { base, styles, ending } = readBlock(source)
   for (const id of ids) {
-    if (appearance) styles.set(id, { ...appearance })
-    else styles.delete(id)
+    if (appearance === null) styles.delete(id)
+    else if (appearance === 'resetColors') {
+      const style = styles.get(id)
+      if (!style) continue
+      delete style.fill
+      delete style.stroke
+      delete style.color
+      if (!Object.keys(style).length) styles.delete(id)
+    } else styles.set(id, { ...styles.get(id), ...appearance })
   }
   return writeBlock({ base, styles, ending })
 }
@@ -71,7 +120,7 @@ export function restoreNodeAppearances(original: string, generated: string, from
 
 function writeBlock({ base, styles, ending }: ReturnType<typeof readBlock>) {
   if (!styles.size) return base
-  const lines = [...styles.entries()].map(([id, value]) =>
-    `style ${id} fill:${value.fill},stroke:${value.stroke},color:${value.color},stroke-width:${value.strokeWidth}px,font-size:${value.fontSize}px`)
-  return `${base}${ending}${START}${ending}${lines.join(ending)}${ending}${END}`
+  const partial = [...styles.values()].some(style => Object.keys(style).length < keys.length)
+  const lines = [...styles].map(([id, style]) => 'style ' + id + ' ' + declarations(style))
+  return [base, partial ? PARTIAL : START, ...lines, END].join(ending)
 }

@@ -48,6 +48,14 @@ describe('AI 方案核对', () => {
       styles: 0, styleCount: 2, total: 1, kept: 0, loss: true, source: reviewed,
     })
   })
+  it('续改匹配同名节点时保留工具栏修改的单项颜色', () => {
+    const original = updateNodeAppearance(flow, ['B', 'C'], { color: '#103050' })!
+    const next = prepareProposal(original, 'flowchart TD\nA --> C', false)
+    expect(next).toMatchObject({ styles: 1, styleCount: 2, loss: true })
+    expect(readNodeAppearance(next.source, 'C')).toEqual({ color: '#103050' })
+    expect(readNodeAppearance(next.source, 'B')).toBeNull()
+    expect(prepareProposal(original, reviewed, true).source).toBe(reviewed)
+  })
   it('移除节点时只保留剩余节点样式，手写链接或样式移除要提示', () => {
     const next = prepareProposal(annotated, 'flowchart TD\nA --> C', false)
     expect(next).toMatchObject({ styles: 1, styleCount: 2, kept: 0, loss: true })

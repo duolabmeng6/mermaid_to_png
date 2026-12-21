@@ -16,7 +16,7 @@ import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/
 import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
-import { updateNodeAppearance, type NodeAppearance } from './utils/nodeAppearance'
+import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearance'
 import { readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
@@ -620,12 +620,14 @@ function annotateNode(nodeId: string, annotation: NodeAnnotation) {
   } catch (error) { showToast(error instanceof Error ? error.message : '备注保存失败。', 'error') }
 }
 
-function styleNodes(nodeIds: string[], appearance: NodeAppearance | null) {
+function styleNodes(nodeIds: string[], appearance: NodeStyleChange) {
   const diagram = viewBlock.value
   if (!diagram) return
   const updated = updateNodeAppearance(diagram.code, nodeIds, appearance)
-  if (!commitDiagram(diagram, updated, '无法修改这些节点，请重新选择后再试。')) return
-  showToast(appearance ? '节点外观已更新，可撤销。' : '已移除节点自定义外观，可撤销。', 'success')
+  if (updated === diagram.code || !commitDiagram(diagram, updated, '无法修改这些节点，请重新选择后再试。')) return
+  const message = appearance === 'resetColors' ? '已恢复原色' : appearance ? '节点外观已更新' : '已移除节点自定义外观'
+  showToast(message + '，可撤销。', 'success')
+  return updated ?? undefined
 }
 
 function cancelInsert() {
@@ -1029,7 +1031,7 @@ onBeforeUnmount(() => {
           @export-svg="exportAsSvg"
           @export-zip="exportAllAsZip"
           :edit-node-label="editNodeLabel"
-          @style-nodes="styleNodes"
+          :style-nodes="styleNodes"
           @annotate-node="annotateNode"
           :insert-node="insertNode"
           :draft-node="draftNode"

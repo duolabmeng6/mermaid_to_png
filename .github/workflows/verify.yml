@@ -75,6 +75,7 @@ jobs:
             pnpm test:browser
           else
             node scripts/stability.mjs
+            node scripts/node-colors.mjs
             node scripts/document-locks.mjs
             node scripts/document-exchange.mjs
             node scripts/document-picker.mjs

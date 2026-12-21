@@ -85,7 +85,7 @@ try {
   await menu('设置节点外观')
   const fill = dialog.getByLabel('填充色', { exact: true })
   await fill.fill('#123abc')
-  assert.equal((await dialog.locator('.color-field').first().innerText()).trim(), '#123ABC')
+  assert.equal(await dialog.getByLabel('填充色 HEX').inputValue(), '#123ABC')
   await dialog.locator('input[type=number]').last().fill('23')
   await click('应用外观')
   await ready()
