@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { LayoutGrid, Search, X } from '@lucide/vue'
 import { gallery } from '../data/gallery'
-import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
-import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
-import { createSvgBlob } from '../utils/exportDiagram'
 import type { DiagramExample } from '../types/diagram'
 
 const emit = defineEmits<{ close: []; choose: [sample: DiagramExample] }>()
@@ -16,31 +13,13 @@ const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
 const filtered = computed(() => gallery.filter(item =>
   (group.value === '全部' || item.group === group.value) &&
   [item.name, item.id, item.code].some(text => normalize(text).includes(normalize(query.value)))))
-const previews = ref<Record<string, string>>({})
-const controller = new AbortController()
-const { signal } = controller
+// Generated from the real diagrams by scripts/generate-examples.mjs.
+// Keep the thumbnails in this lazy chunk, including for offline builds.
+const images = import.meta.glob<string>('../assets/examples/*.webp', {
+  eager: true, import: 'default', query: '?inline',
+})
+onMounted(() => dialog.value?.showModal())
 
-onMounted(async () => {
-  dialog.value?.showModal()
-  // Prioritize the visible category and let interactive renders jump the queue.
-  while (!signal.aborted) {
-    const item = filtered.value.find(sample => !(sample.id in previews.value)) ??
-      gallery.find(sample => !(sample.id in previews.value))
-    if (!item) break
-    try {
-      const source = extractMermaidBlocks(item.code)[0].code
-      const { svg } = await renderMermaidDiagram(source, 'default', 'source', undefined, { signal, priority: 'thumbnail' })
-      if (signal.aborted) break
-      previews.value[item.id] = URL.createObjectURL(createSvgBlob(svg, '#ffffff'))
-    } catch {
-      if (!signal.aborted) previews.value[item.id] = ''
-    }
-  }
-})
-onBeforeUnmount(() => {
-  controller.abort()
-  Object.values(previews.value).forEach(url => URL.revokeObjectURL(url))
-})
 function choose(item: DiagramExample) {
   dialog.value?.close()
   emit('choose', item)
@@ -60,8 +39,7 @@ function choose(item: DiagramExample) {
     </nav>
     <div :key="group + query" class="samples">
       <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name" @click="choose(item)">
-        <img v-if="previews[item.id]" :src="previews[item.id]" alt="">
-        <span v-else>{{ item.id in previews ? '点击试用' : '绘制中…' }}</span>
+        <img :src="images['../assets/examples/' + item.id + '.webp']" alt="">
         <strong>{{ item.name }}<small>{{ item.group }}</small></strong>
       </button>
       <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="group = '全部'; query = ''">查看全部</button></p>
@@ -85,9 +63,9 @@ nav { padding: 0 24px 14px; gap: 4px; flex-wrap: wrap; }
 .samples { height: min(520px, 60dvh); padding: 18px 22px; background: var(--surface-soft); display: grid; grid-template-columns: repeat(auto-fill,minmax(210px,1fr)); align-content: start; gap: 14px; overflow: auto; }
 .samples > button { display: block; min-width: 0; background: white; border-radius: 12px; padding: 0; border: 1px solid var(--border); }
 .samples > button:hover { border-color: var(--primary); box-shadow: 0 4px 16px #4444ab16; }
-img, span { display: grid; place-items: center; width: 100%; height: 144px; object-fit: contain; padding: 14px; }
+img { display: block; width: 100%; height: 144px; object-fit: contain; padding: 14px; }
 strong { padding: 11px 14px; justify-content: space-between; border-top: 1px solid var(--border); }
-small, span, footer { color: var(--text-muted); font: 400 12px var(--font-sans); }
+small, footer { color: var(--text-muted); font: 400 12px var(--font-sans); }
 footer { padding: 12px 24px; }
 p { grid-column: 1/-1; margin: 60px auto; text-align: center; }
 p button { margin: 10px auto; color: var(--primary-strong); }
