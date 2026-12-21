@@ -1,0 +1,16 @@
+import { expect, it } from 'vitest'
+import { chineseExamples } from './chineseExamples'
+import { gallery } from './gallery'
+import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
+
+it('keeps Live examples unique by type and title with matching previews', () => {
+  expect(chineseExamples).toHaveLength(83)
+  expect(new Set(chineseExamples.map(c => c.category)).size).toBe(35)
+  expect(new Set(chineseExamples.map(c => c.category + '/' + c.title)).size).toBe(83)
+  const images = import.meta.glob('../assets/examples/*.webp')
+  expect(new Set(gallery.map(c => c.id)).size).toBe(gallery.length)
+  for (const item of gallery) {
+    expect(images['../assets/examples/' + item.id + '.webp'], item.name).toBeDefined()
+    expect(extractMermaidBlocks(item.code).length, item.name).toBeGreaterThan(0)
+  }
+})

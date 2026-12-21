@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { LayoutGrid, Search, X } from '@lucide/vue'
+import StudioSelect from './StudioSelect.vue'
+import { chineseExamples } from '../data/chineseExamples'
 import { gallery } from '../data/gallery'
 import type { DiagramExample } from '../types/diagram'
 
@@ -8,17 +10,35 @@ const emit = defineEmits<{ close: []; choose: [sample: DiagramExample] }>()
 const dialog = ref<HTMLDialogElement>()
 const group = ref('全部')
 const query = ref('')
+const kind = ref('')
+const kinds = [...new Set(chineseExamples.map(item => item.kind))]
+const kindsMenu = [
+  { value: '', label: '全部 ' + kinds.length + ' 种图表' },
+  ...kinds.map(value => ({ value, label: value + ' · ' + chineseExamples.filter(item => item.kind === value).length })),
+]
+const byId = new Map(chineseExamples.map(item => [item.id, item]))
+function selectGroup(name: string) {
+  group.value = name
+  kind.value = ''
+}
 const groups = ['全部', '中文案例', ...new Set(gallery.map(item => item.group))]
 const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
 const matches = computed(() => {
   const term = normalize(query.value)
-  return term ? gallery.filter(item => [item.name, item.id, item.code].some(text => normalize(text).includes(term))) : gallery
+  return term ? gallery.filter(item => {
+    const live = byId.get(item.id)
+    return [item.name, item.id, item.code, live?.kind, live?.title, live?.category]
+      .some(text => text && normalize(text).includes(term))
+  }) : gallery
 })
 const sections = computed(() => groups.map(name => ({
   name,
-  items: matches.value.filter(item => name === '全部' || (name === '中文案例' ? item.id.startsWith('cn-') : item.group === name)),
+  items: matches.value.filter(item => name === '全部' || (name === '中文案例' ? byId.has(item.id) : item.group === name)),
 })))
-const filtered = computed(() => sections.value.find(section => section.name === group.value)?.items ?? [])
+const filtered = computed(() => {
+  const items = sections.value.find(section => section.name === group.value)?.items ?? []
+  return kind.value ? items.filter(item => byId.get(item.id)?.kind === kind.value) : items
+})
 // Generated from the real diagrams by scripts/generate-examples.mjs.
 // Online builds load large thumbnails on scroll. The offline build embeds all images.
 const images = import.meta.glob<string>('../assets/examples/*.webp', {
@@ -37,20 +57,21 @@ function choose(item: DiagramExample) {
     <header>
       <LayoutGrid :size="20" /><h2 id="gallery-heading">快速示例</h2>
       <small role="status">{{ group === '全部' && !query ? '' : filtered.length + ' / ' }}{{ gallery.length }} 个示例</small>
+      <div v-if="group === '中文案例'" class="kind"><StudioSelect v-model="kind" :options="kindsMenu" label="案例图表类型" /></div>
       <label><Search :size="16"/><input v-model="query" type="search" aria-label="搜索示例" placeholder="搜索图表或语法" autofocus /></label>
       <button aria-label="关闭示例库" type="button" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <nav aria-label="示例分类">
-      <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="group = name">{{ name }}<span>{{ items.length }}</span></button>
+      <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="selectGroup(name)">{{ name }}<span>{{ items.length }}</span></button>
     </nav>
-    <div :key="group + query" class="samples">
-      <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name" @click="choose(item)">
+    <div :key="group + kind + query" class="samples">
+      <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name" :title="byId.get(item.id)?.title" @click="choose(item)">
         <img :loading="item.id.startsWith('cn-') ? 'lazy' : 'eager'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
-        <strong>{{ item.name }}<small>{{ item.group }}</small></strong>
+        <strong>{{ item.name }}<small>{{ byId.get(item.id)?.kind || item.group }}</small></strong>
       </button>
-      <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="group = '全部'; query = ''">查看全部</button></p>
+      <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="selectGroup('全部'); query = ''">查看全部</button></p>
     </div>
-    <footer>选择示例即可试改源码，原稿会保留。</footer>
+    <footer>选择示例即可试改源码，原稿会保留。<span v-if="group === '中文案例'"> 可搜索官方英文名。用例图采用流程图表示，YAML 案例转为 JSON。</span></footer>
   </dialog>
 </template>
 
@@ -60,6 +81,7 @@ dialog::backdrop { background: #151a365e; backdrop-filter: blur(3px); }
 header, nav, label, strong, button { display: flex; align-items: center; gap: 9px; }
 header { padding: 20px 24px 14px; color: var(--primary-strong); }
 h2 { font-size: 18px; color: var(--text-primary); margin: 0; }
+.kind { width: 180px; margin-left: 12px; }
 label { margin-left: auto; border: 1px solid var(--border); padding: 8px 12px; border-radius: 9px; color: var(--text-muted); }
 label:focus-within { border-color: var(--primary); }
 input { border: none; outline: none; font: inherit; }
