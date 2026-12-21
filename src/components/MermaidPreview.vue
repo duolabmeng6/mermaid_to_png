@@ -506,7 +506,7 @@ function findEditableNodeById(id: string) {
   return editableNodes.value.get(id)?.element
 }
 
-function getInlineNodeEditorPosition(nodeId: string, text?: TextEdit) {
+function getInlineNodeEditorPosition(nodeId: string, text?: TextEdit, label = text?.label ?? '') {
   const node = text?.anchor ?? findEditableNodeById(nodeId)
   const stage = previewStage.value
   const paper = diagramElement.value?.parentElement
@@ -514,27 +514,35 @@ function getInlineNodeEditorPosition(nodeId: string, text?: TextEdit) {
 
   const rect = node.getBoundingClientRect()
   const bounds = paper.getBoundingClientRect()
-  const width = Math.min(stage.clientWidth - 8, Math.max(80, rect.width + (text ? 26 : 0)))
-  // Keep enough room for a persistent shortcut hint on the opposite side.
-  const height = Math.max(32, Math.min(stage.clientHeight - 96, rect.height))
+  const lines = label.split('\n')
+  // Budget one em per character for CJK text, independently of canvas zoom.
+  const longest = lines.reduce((n, line) => Math.max(n, line.length), 0)
+  const width = Math.min(stage.clientWidth - 16, Math.max(208, rect.width, Math.min(420, longest * 15 + 40)))
+  const columns = Math.max(1, Math.floor((width - 40) / 15))
+  const rows = lines.reduce((n, line) => n + Math.max(1, Math.ceil(line.length / columns)), 0)
+  const height = Math.max(48, Math.min(stage.clientHeight - 96, 200, rows * 22 + 26))
   const x = rect.left + rect.width / 2
   const y = rect.top + rect.height / 2
-  // The minimum editing size can exceed a tiny fitted node. Keep the field
-  // inside the drawing, without pinning it to the screen while panning.
+  // A zoomed canvas can extend beyond the visible stage on either side.
+  const view = stage.getBoundingClientRect()
+  const place = (center: number, size: number, start: number, span: number) =>
+    Math.max(start + 4, Math.min(center - size / 2, start + span - size - 4))
   return {
     onRight: x >= innerWidth / 2,
-    hintAbove: y > stage.getBoundingClientRect().top + stage.clientHeight / 2,
-    left: Math.max(4, Math.min(x - bounds.left - width / 2, bounds.width - width - 4)),
-    top: Math.max(4, Math.min(y - bounds.top - height / 2, bounds.height - height - 4)),
+    hintAbove: y > view.top + stage.clientHeight / 2,
+    left: place(x, width, view.left, stage.clientWidth) - bounds.left,
+    top: place(y, height, view.top, stage.clientHeight) - bounds.top,
     width,
     height,
   }
 }
 
+watch(() => inlineEditingNode.value?.label, syncInlineNodeEditorPosition)
+
 function syncInlineNodeEditorPosition() {
   const editor = inlineEditingNode.value
   if (!editor) return
-  const position = getInlineNodeEditorPosition(editor.nodeId, editor.text)
+  const position = getInlineNodeEditorPosition(editor.nodeId, editor.text, editor.label)
   if (!position) return
   inlineEditingNode.value = { ...editor, ...position }
 }
@@ -815,7 +823,7 @@ function openNodeLabelEditor(nodeId?: string | null) {
   if (!nodeId || !isDiagramInteractionCurrent() || isDraggingPreview.value) return
   const node = editableNodes.value.get(nodeId)
   if (!node) return
-  const position = getInlineNodeEditorPosition(nodeId)
+  const position = getInlineNodeEditorPosition(nodeId, undefined, node.label)
   if (!position) return
 
   closeInlineNodeEditor(false)
@@ -2733,10 +2741,9 @@ onBeforeUnmount(() => {
 .inline-node-editor {
   position: absolute;
   z-index: 4;
-  min-width: 80px;
-  min-height: 32px;
+  box-sizing: border-box;
   margin: 0;
-  padding: 5px 8px;
+  padding: 11px 14px;
   resize: none;
   overflow: auto;
   color: var(--text-primary);
@@ -2745,7 +2752,7 @@ onBeforeUnmount(() => {
   outline: none;
   background: #fff;
   box-shadow: 0 5px 18px rgb(56 55 160 / 22%), 0 0 0 3px rgb(99 102 241 / 12%);
-  font: 600 13px/1.35 var(--font-sans);
+  font: 600 15px/22px var(--font-sans);
   text-align: center;
 }
 

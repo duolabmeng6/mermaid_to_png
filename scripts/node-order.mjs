@@ -32,9 +32,16 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       const box = field.getBoundingClientRect()
       const target = document.querySelector('.diagram .is-inline-editing').getBoundingClientRect()
+      // Center on the node unless the larger field would extend outside the viewport.
+      const stage = field.closest('.preview-stage')
+      const view = stage.getBoundingClientRect()
+      const left = Math.max(4, Math.min(stage.clientWidth - box.width - 4,
+        target.left - view.left + (target.width - box.width) / 2))
+      const top = Math.max(4, Math.min(stage.clientHeight - box.height - 4,
+        target.top - view.top + (target.height - box.height) / 2))
       return {
-        x: box.left + box.width / 2 - target.left - target.width / 2,
-        y: box.top + box.height / 2 - target.top - target.height / 2,
+        x: box.left - view.left - left,
+        y: box.top - view.top - top,
       }
     })
     assert.ok(Math.abs(offset.x) < 2 && Math.abs(offset.y) < 2, 'Editor offset ' + JSON.stringify(offset))
