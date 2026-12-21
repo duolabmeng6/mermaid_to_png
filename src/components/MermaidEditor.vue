@@ -663,14 +663,18 @@ watch(
 
 .editor-footer span:first-child { margin-left: 39px; }
 
+@container (width < 600px) {
+  .example-bar { gap: 5px; padding-inline: 8px; }
+  .example-button { padding-inline: 5px; }
+  .text-button { padding-inline: 4px; }
+}
+
 @container (width < 468px) {
   .editor-header, .editor-header-actions, .panel-title-wrap { gap: 5px; }
   .editor-header { padding-inline: 8px; }
   .panel-title { font-size: 13px; white-space: nowrap; }
   .render-status { padding-inline: 6px; gap: 4px; font-size: 11px; }
   .example-bar { gap: 4px; padding-inline: 8px; }
-  .example-list { gap: 4px; }
-  .example-button { padding-inline: 6px; }
   .editor-footer { padding-inline: 10px; gap: 6px; }
   .line-gutter { --gutter-width: 40px; padding-right: 9px; }
   .code-input { padding-inline: 12px; }
