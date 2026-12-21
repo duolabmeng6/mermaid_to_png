@@ -31,6 +31,7 @@ import type {
   PngScale,
 } from '../types/diagram'
 import BlankCanvas from './BlankCanvas.vue'
+import { previewSourceLine } from '../utils/previewSource'
 import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
@@ -183,6 +184,7 @@ const emit = defineEmits<{
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
   deleteNodes: [nodeIds: string[]]
   cancelInsert: []
+  previewLine: [line: number, keepFocus: boolean]
   locateEdge: [edge: FlowchartEdge]
   editEdgeLabel: [edge: FlowchartEdge, label: string]
   deleteEdge: [fromNodeId: string, toNodeId: string, occurrence: number]
@@ -263,7 +265,7 @@ const canDeleteSelectedNodes = computed(() => {
 })
 let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
-let suppressNextSortClick = false
+let suppressNextDragClick = false
 let preparedDiagramCode = ''
 let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof getMindmapNodeStructure> }> | undefined
 // On creation the parent is a fallback if rendering changes the requested
@@ -634,14 +636,20 @@ function handlePreviewPointerDown(event: PointerEvent) {
 
 function handlePreviewClick(event: MouseEvent) {
   if (connectionMode.value || !isDiagramInteractionCurrent() || !(event.target instanceof Element)) return
-  if (suppressNextSortClick) {
-    suppressNextSortClick = false
+  if (suppressNextDragClick) {
+    suppressNextDragClick = false
     event.preventDefault()
     return
   }
   const node = getEditableNode(event.target)
   if (event.button !== 0 || event.defaultPrevented) return
   if (event.target.closest('a, button, input, select, textarea')) return
+  if (!dragMode.value && !isFullscreen.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    // When the canvas captured the pointer, the click targets the stage.
+    const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
+    const line = previewSourceLine(props.activeDiagramCode, event, node?.dataset.id, hit)
+    if (line) emit('previewLine', line, !!node)
+  }
   if (!node) {
     if (!event.shiftKey && !event.ctrlKey && !event.metaKey) clearNodeSelection()
     return
@@ -779,8 +787,8 @@ function handlePreviewPointerUp(event: PointerEvent) {
     if (targetNodeId) emit('connectNodes', sourceNodeId, targetNodeId)
     return
   }
-  suppressNextSortClick = true
-  window.setTimeout(() => { suppressNextSortClick = false }, 0)
+  suppressNextDragClick = true
+  window.setTimeout(() => { suppressNextDragClick = false }, 0)
   if (targetNodeId) {
     if (isMindmapDiagram.value) {
       const from = getMindmapNodeIndexFromDomId(sourceNodeId)
@@ -1344,6 +1352,10 @@ function stopPreviewDrag(event?: PointerEvent) {
   const drag = previewDragState
   if (!drag || (event && event.pointerId !== drag.pointerId)) return
 
+  if (isDraggingPreview.value) {
+    suppressNextDragClick = true
+    window.setTimeout(() => { suppressNextDragClick = false }, 0)
+  }
   previewDragState = null
   isDraggingPreview.value = false
   if (stage?.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId)
@@ -3010,6 +3022,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.diagram :deep(.node-labels ~ .links path) { pointer-events: none; }
 .diagram :deep(.is-edge-label-editable) { cursor: text; pointer-events: all; }
 .diagram :deep(.is-edge-label-editable:hover) { filter: brightness(.88); }
 </style>

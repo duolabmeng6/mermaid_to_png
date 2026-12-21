@@ -708,6 +708,12 @@ function deleteNodes(nodeIds: string[]) {
   showToast(`已删除选中的节点及相关${related}，可用一次撤销恢复。`, 'success')
 }
 
+function previewLine(line: number, keepFocus: boolean) {
+  const block = activeDiagram.value
+  if (!block || block.code !== viewCode.value || editorCollapsed.value) return
+  mermaidEditor.value?.locateLine(block.startLine + line - 1, keepFocus)
+}
+
 function locateEdge(edge: FlowchartEdge) {
   const block = activeDiagram.value
   if (block) void locateSource(block.startLine - 1 + locateFlowchartEdge(block.code, edge))
@@ -1040,6 +1046,7 @@ onBeforeUnmount(() => {
           :draft-node="draftNode"
           @cancel-insert="cancelInsert"
           :insert-step="insertStep"
+          @preview-line="previewLine"
           @locate-edge="locateEdge"
           @delete-nodes="deleteNodes"
           @delete-edge="deleteEdge"

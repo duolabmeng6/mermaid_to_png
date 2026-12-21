@@ -663,3 +663,8 @@ function normalizeMindmapNodeIndex(value: MindmapNodeIdentifier): number | null 
   const index = Number(match[1])
   return Number.isSafeInteger(index) ? index : null
 }
+
+export function mindmapSourceOffset(source: string, id: string) {
+  const index = normalizeMindmapNodeIndex(id)
+  return index === null ? undefined : findMindmapNodeRanges(source)[index]?.lineStart
+}

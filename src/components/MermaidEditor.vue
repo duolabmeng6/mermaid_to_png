@@ -59,7 +59,8 @@ const editorValue = computed({
 })
 const canUndo = computed(() => history.undo.length > 0)
 const canRedo = computed(() => history.redo.length > 0)
-function locateLine(number: number) {
+const linkedLine = ref(0)
+function locateLine(number: number, keepFocus = false) {
   const target = textarea.value
   if (!target) return
   let start = 0
@@ -70,7 +71,9 @@ function locateLine(number: number) {
     start = end + 1
   }
   const end = value.indexOf('\n', start)
-  target.focus({ preventScroll: true })
+  linkedLine.value = keepFocus ? number : 0
+  if (!keepFocus) target.focus({ preventScroll: true })
+  else start += value.slice(start, end < 0 ? undefined : end).match(/^\s*/)?.[0].length ?? 0
   target.setSelectionRange(start, end < 0 ? value.length : end)
   target.scrollTop = Math.max(0, (number - 1) * lineHeight - target.clientHeight / 3)
   target.scrollLeft = 0
@@ -221,6 +224,7 @@ function handleEditorShortcut(event: KeyboardEvent) {
 watch(
   () => props.modelValue,
   (value) => {
+    linkedLine.value = 0
     if (value === currentEditorValue) return
     pushHistory(history.undo, createSnapshot())
     history.redo.length = 0
@@ -306,6 +310,9 @@ watch(
           ref="textarea"
           v-model="editorValue"
           class="code-input"
+          @focus="linkedLine = 0"
+          :style="linkedLine ? { backgroundPositionY: (linkedLine - 1) * lineHeight + 17 - scrollTop + 'px' } : undefined"
+          :class="{ linked: linkedLine }"
           aria-label="Markdown 或 Mermaid 源码编辑器"
           autocomplete="off"
           autocapitalize="off"
@@ -574,6 +581,12 @@ watch(
   color: #303954;
   caret-color: var(--primary-strong);
   background: transparent;
+}
+
+.code-input.linked {
+  background-image: linear-gradient(#ebeaff, #ebeaff);
+  background-repeat: no-repeat;
+  background-size: 100% var(--line-height);
 }
 
 .code-input::selection {
