@@ -9,7 +9,7 @@ const updated = 'flowchart LR\nA[选中节点] --> B --> C[新增节点]'
 const mindmap = 'mindmap\n  root((露营))\n    装备\n    食物'
 const refundQuestion = '画一张订单退款流程图，包含审核和驳回。'
 const followUp = '客服审核流程后面加入 主管审核'
-const refund = 'flowchart TD\nA[申请退款] --> B{客服审核}\nB -->|通过| C[原路退款]\nB -->|驳回| D[补充材料] --> A'
+const refund = 'flowchart TD\nA[申请退款] --> B{客服审核}\nB -->|通过| C[原路退款]\nB -->|驳回| D[补充材料] --> A\nstyle B fill:#fff3e0,stroke:#f57c00,color:#853f09'
 const reviewed = refund.replace('B -->|通过| C', 'B -->|通过| E{主管审核} -->|通过| C') + '\nE -->|驳回| D'
 const paymentQuestion = '生成一个支付流程'
 const payment = 'flowchart TD\nA[用户下单] --> B[支付网关] --> C{支付成功？}\nC -->|是| D[更新订单]\nC -->|否| B'
@@ -287,6 +287,8 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await draft.fill('新增节点')
   const payload = chat.locator('.payload[open]')
   await click('预览发送内容')
+  const defaultPrompt = await payload.locator('details').filter({ hasText: '系统绘图规则' }).locator('pre').textContent()
+  assert.ok(defaultPrompt.includes('style ID fill:#fff3e0,stroke:#f57c00,color:#853f09'))
   const withoutNote = await payload.locator('pre.outgoing').textContent()
   assert.ok(withoutNote.includes(clean) && !withoutNote.includes(encoded))
   assert.ok(!(await payload.innerText()).includes(testKey))
@@ -390,6 +392,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await draft.press('Enter')
   await preview()
   assert.equal(await reference.textContent(), '继续上一版')
+  assert.deepEqual(lastMessages()[0], { role: 'system', content: defaultPrompt })
   assert.equal(lastMessages().at(-1).content, refundQuestion)
   await click('收起助手')
   await click('AI 助手')
@@ -402,6 +405,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await proposal.getByRole('button', { name: '替换当前图' }).click()
   await ready()
   assert.equal(await editor.inputValue(), reviewed)
+  assert.equal(await page.locator('.diagram [data-id="B"] polygon').first().evaluate(el => getComputedStyle(el).fill), 'rgb(255, 243, 224)')
   await chat.getByText('历史版本').waitFor()
   assert.equal(await chat.locator('.warning').count(), 0)
   await explain(reviewed)
@@ -440,7 +444,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   assert.equal(await draft.inputValue(), '仅解释')
   await explain(lunch)
   assert.equal(lastMessages().length, 2)
-  assert.doesNotMatch(JSON.stringify(lastMessages()), /审核|手动补充/)
+  assert.doesNotMatch(JSON.stringify(lastMessages()), /客服审核|主管审核|手动补充/)
   await choose('从头绘制')
   await ask('仅解释')
   await chat.locator('article:last-child .answer').waitFor()

@@ -1,6 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { assistantEdit, buildChatMessages, checkGeneratedSource, parseDiagramReply } from './aiDiagram'
+import { nodeColorPresets } from './nodeColors'
 import { extractMermaidBlocks } from './extractMermaidBlocks'
 import { documentTemplates } from '../data/examples'
 
@@ -10,6 +11,30 @@ const mind = 'mindmap\n  root((露营))\n    餐食\n    装备'
 const fenced = (code: string, tag = 'mermaid') => [marker + tag, code, marker].join('\n')
 
 describe('AI 对话上下文与方案', () => {
+  it('默认的流程图配色示例复用工具栏色值，只放在系统消息中', () => {
+    const question = '生成退款流程图'
+    const [system, user] = buildChatMessages(question, undefined, [])
+    expect(system.role).toBe('system')
+    expect(user).toEqual({ role: 'user', content: question })
+    const colors = nodeColorPresets.filter(preset => preset.meaning)
+    expect(colors.map(preset => preset.name)).toEqual(expect.arrayContaining(['蓝色', '绿色', '橙色', '红色']))
+    for (const { meaning, colors: { fill, stroke, color } } of colors) {
+      const example = system.content.split('\n').find(line => line.startsWith(meaning!))
+      expect(example).toContain('style ID fill:' + fill + ',stroke:' + stroke + ',color:' + color)
+    }
+    expect(system.content).toContain('不配色')
+    expect(system.content).toContain('脑图等其他图表不要套用')
+  })
+  it('彩色方案能直接使用，续改和修复时保留原始配色与节点 ID', () => {
+    const original = flow + '\nstyle B fill:#fedcba,stroke:#123456,color:#456789'
+    const { source } = parseDiagramReply(fenced(original))
+    expect(assistantEdit('', 0, source)).toBe(original)
+    for (const kind of ['editor', 'previous', 'repair'] as const) {
+      const [system, user] = buildChatMessages('增加核对步骤', { kind, source }, [])
+      expect(system.content).toContain('保留已有 style')
+      expect(user.content).toContain(fenced(original))
+    }
+  })
   it('只带当前图和最近对话，空白模式只发送问题及当前会话', () => {
     const history = Array.from({ length: 9 }, (_, i) => ({ prompt: 'Q' + i, result: parseDiagramReply('A' + i) }))
     const editor = { kind: 'editor', source: flow } as const

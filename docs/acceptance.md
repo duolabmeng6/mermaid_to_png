@@ -310,7 +310,7 @@ flowchart LR
 
 ## 验证摘要
 
-当前有 445 项单元及回归测试、33 套 Chromium 验收、50 个 Z3 验证条件。Firefox 和 Windows Edge 各运行 20 套专项验收，三个浏览器还分别断网测试离线 HTML。[文档库测试](../scripts/library.mjs)模拟两台设备迁移和本地存储受限。[WebDAV 测试](../scripts/webdav.mjs)使用临时目录服务，覆盖跨域预检、认证、增删改查、重复文件和版本冲突。[助手测试](../scripts/assistant.mjs)使用模拟接口，覆盖模型获取、Markdown 排版、多轮对话、停止生成、全屏、文档隔离和撤销。[文档切换与清空测试](../scripts/document-picker.mjs)覆盖同名文档、键盘操作、50 份文档一次移入回收站和刷新后恢复。每次提交的执行结果可查阅 [GitHub Actions](https://github.com/duolabmeng6/mermaid_to_png/actions)。
+当前有 447 项单元及回归测试、33 套 Chromium 验收、50 个 Z3 验证条件。Firefox 和 Windows Edge 各运行 20 套专项验收，三个浏览器还分别断网测试离线 HTML。[文档库测试](../scripts/library.mjs)模拟两台设备迁移和本地存储受限。[WebDAV 测试](../scripts/webdav.mjs)使用临时目录服务，覆盖跨域预检、认证、增删改查、重复文件和版本冲突。[助手测试](../scripts/assistant.mjs)使用模拟接口，覆盖模型获取、Markdown 排版、多轮对话、停止生成、全屏、文档隔离和撤销。[文档切换与清空测试](../scripts/document-picker.mjs)覆盖同名文档、键盘操作、50 份文档一次移入回收站和刷新后恢复。每次提交的执行结果可查阅 [GitHub Actions](https://github.com/duolabmeng6/mermaid_to_png/actions)。
 
 以下性能对比记录的是工作台改版前的优化阶段。该阶段生产源码按 src 中排除测试文件的行数统计，从 9,227 行增至 9,381 行。其中 MermaidPreview.vue 从 2,882 行减至 2,741 行，部分逻辑移入独立文件。
 

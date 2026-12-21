@@ -1,11 +1,11 @@
 import type { NodeAppearance, NodeStyle } from './nodeAppearance'
 
 export type NodeColors = Pick<NodeAppearance, 'fill' | 'stroke' | 'color'>
-export const nodeColorPresets: { name: string; colors: NodeColors }[] = [
-  { name: '蓝色', colors: { fill: '#e3f2fd', stroke: '#1976d2', color: '#123f75' } },
-  { name: '绿色', colors: { fill: '#e8f5e9', stroke: '#43a047', color: '#175933' } },
-  { name: '橙色', colors: { fill: '#fff3e0', stroke: '#f57c00', color: '#853f09' } },
-  { name: '红色', colors: { fill: '#ffebee', stroke: '#e53935', color: '#99252d' } },
+export const nodeColorPresets: { name: string; meaning?: string; colors: NodeColors }[] = [
+  { name: '蓝色', meaning: '开始、提交', colors: { fill: '#e3f2fd', stroke: '#1976d2', color: '#123f75' } },
+  { name: '绿色', meaning: '通过、完成', colors: { fill: '#e8f5e9', stroke: '#43a047', color: '#175933' } },
+  { name: '橙色', meaning: '判断、审核', colors: { fill: '#fff3e0', stroke: '#f57c00', color: '#853f09' } },
+  { name: '红色', meaning: '异常、驳回', colors: { fill: '#ffebee', stroke: '#e53935', color: '#99252d' } },
   { name: '紫色', colors: { fill: '#f1edff', stroke: '#8862dc', color: '#513394' } },
   { name: '青色', colors: { fill: '#e1f7f6', stroke: '#0d9488', color: '#115954' } },
   { name: '灰色', colors: { fill: '#f1f5f9', stroke: '#79889d', color: '#334155' } },
