@@ -4,7 +4,7 @@ import mermaid from 'mermaid'
 import { RenderCache } from '../utils/renderCache'
 import { isSmallEdit } from '../utils/editorInteraction'
 import { RenderQueue } from '../utils/renderQueue'
-import { getThemePreset } from '../data/themePresets'
+import { getThemePreset, isDarkMermaidTheme } from '../data/themePresets'
 import type { DiagramDimensions, MermaidTheme } from '../types/diagram'
 import { applyDiagramLayout, type DiagramLayout } from '../utils/applyDiagramLayout'
 import { getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
@@ -140,7 +140,9 @@ async function renderDiagram(
 ): Promise<Template> {
   const selectedPreset = getThemePreset(selectedTheme)
   const id = nextId()
-  const json = jsonDiagram(source, id, selectedPreset.mermaidTheme.endsWith('dark'))
+  const indigo = selectedPreset.group === 'indigo'
+  const fontFamily = indigo ? 'Arimo, Arial, "Liberation Sans", Helvetica, ' + FONT_FAMILY : FONT_FAMILY
+  const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
   if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
   const appearance = getAppearanceConfig(nodeSizing)
   mermaid.initialize({
@@ -156,15 +158,16 @@ async function renderDiagram(
     securityLevel: 'strict',
     suppressErrorRendering: true,
     theme: selectedPreset.mermaidTheme,
-    fontFamily: FONT_FAMILY,
+    fontFamily,
     htmlLabels: false,
     // Mermaid 11.17 positions SVG labels at x=0 for centered shapes, but
     // mindmap styles omit the anchor used by those shapes. Keep this inside
     // the generated SVG so preview, thumbnails and exports agree.
-    themeCSS: '.mindmap-node > .label[transform^="translate(0,"] text { text-anchor: middle; }',
+    themeCSS: '.mindmap-node > .label[transform^="translate(0,"] text { text-anchor: middle; }' +
+      (indigo ? '.node rect.label-container:is([rx="0"], :not([rx])) { rx: 6px; ry: 6px; }' : ''),
     themeVariables: {
       ...selectedPreset.themeVariables,
-      fontFamily: FONT_FAMILY,
+      fontFamily,
       ...appearance.themeVariables,
     },
     flowchart: {

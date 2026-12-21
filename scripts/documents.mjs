@@ -142,7 +142,7 @@ try {
   await button(row('初始流程图'), '更多操作').click()
   const exported = await download(button(row('初始流程图'), '导出'))
   assert.equal(exported.code, original)
-  assert.equal(exported.settings.theme, 'default')
+  assert.equal(exported.settings.theme, 'indigo')
   await act('初始流程图', '删除本地文档')
   assert.equal(await prompt.evaluate((el) => document.activeElement.textContent.trim()), '取消')
   await escape()

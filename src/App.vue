@@ -863,6 +863,9 @@ function readStoredCode(): string {
 
 function readStoredSettings() {
   try {
+    if (localStorage.getItem(SETTINGS_STORAGE_KEY) === null && localStorage.getItem(CODE_STORAGE_KEY) === null) {
+      return readSettings({ theme: 'indigo' })
+    }
     return readSettings(JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}'))
   } catch {
     return readSettings()

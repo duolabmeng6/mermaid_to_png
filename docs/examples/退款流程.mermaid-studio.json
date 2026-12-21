@@ -3,7 +3,7 @@
   "version": 1,
   "title": "退款流程",
   "settings": {
-    "theme": "default",
+    "theme": "indigo",
     "layout": "source",
     "nodeSizing": {
       "width": null,

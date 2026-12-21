@@ -8,10 +8,10 @@ import {
 } from './themePresets'
 
 describe('Mermaid 主题预设', () => {
-  it('提供 11 个官方主题和 4 个精选主题', () => {
-    expect(mermaidThemePresets).toHaveLength(15)
+  it('提供 2 个靛蓝主题、11 个官方主题和 4 个精选主题', () => {
+    expect(mermaidThemePresets).toHaveLength(17)
     expect(mermaidThemePresets.filter((preset) => preset.group === 'custom')).toHaveLength(4)
-    expect(new Set(mermaidThemePresets.map((preset) => preset.id)).size).toBe(15)
+    expect(new Set(mermaidThemePresets.map((preset) => preset.id)).size).toBe(17)
   })
 
   it('每个主题都具有中文名称、背景色和三色预览', () => {
@@ -38,6 +38,7 @@ describe('Mermaid 主题预设', () => {
     expect(isMermaidTheme('not-a-theme')).toBe(false)
     expect(getThemePreset('mint-green').name).toBe('薄荷青')
     expect(isDarkMermaidTheme('redux-dark-color')).toBe(true)
+    expect(isDarkMermaidTheme('indigo-dark')).toBe(true)
     expect(isDarkMermaidTheme('business-blue')).toBe(false)
   })
 })

@@ -1,5 +1,7 @@
 export type MermaidTheme =
   | MermaidBuiltInTheme
+  | 'indigo'
+  | 'indigo-dark'
   | 'business-blue'
   | 'twilight-violet'
   | 'mint-green'
@@ -22,7 +24,7 @@ export interface MermaidThemePreset {
   id: MermaidTheme
   name: string
   description: string
-  group: 'classic' | 'modern' | 'color' | 'custom'
+  group: 'indigo' | 'classic' | 'modern' | 'color' | 'custom'
   mermaidTheme: MermaidBuiltInTheme
   backgroundColor: string
   palette: readonly [string, string, string]

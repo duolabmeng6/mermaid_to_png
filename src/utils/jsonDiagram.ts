@@ -53,11 +53,11 @@ function parseCards(body: string, firstLine: number) {
   return card(open, 0)
 }
 
-export function jsonDiagram(source: string, id: string, dark: boolean) {
+export function jsonDiagram(source: string, id: string, dark: boolean, palette?: readonly string[]) {
   const header = /^json[ \t]*\r?\n/i.exec(source)
   if (!header) return
   const root = parseCards(source.slice(header[0].length), 2)
-  const ink = dark ? '#eff3ff' : '#202944', paper = dark ? '#20283a' : '#fff'
+  const ink = dark ? '#eff3ff' : '#202944', paper = palette?.[0] ?? (dark ? '#20283a' : '#fff')
   const rule = dark ? '#414b65' : '#e4e9f4'
   const parts: string[] = []
   let right = 0
@@ -68,7 +68,7 @@ export function jsonDiagram(source: string, id: string, dark: boolean) {
   }
   function draw(card: Card, x: number, top: number, depth: number) {
     const y = top + (card.span - card.height) / 2
-    const accent = ['#9e76ee', '#15baa5', '#5399eb', '#df9452'][depth % 4]
+    const accent = [palette?.[2] ?? '#9e76ee', '#15baa5', '#5399eb', '#df9452'][depth % 4]
     right = Math.max(right, x + card.width)
     parts.push(`<rect x="${x}" y="${y}" width="${card.width}" height="${card.height}" rx="10" fill="${paper}" stroke="${accent}" stroke-width="2"/>`)
     let rowY = y

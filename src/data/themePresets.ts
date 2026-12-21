@@ -1,6 +1,7 @@
 import type { MermaidBuiltInTheme, MermaidTheme, MermaidThemePreset } from '../types/diagram'
 
 export const themeGroupLabels: Record<MermaidThemePreset['group'], string> = {
+  indigo: 'Mermaid 13 风格',
   classic: '官方经典',
   modern: '官方现代',
   color: '官方多彩',
@@ -26,6 +27,7 @@ function mindmapColors(key: string, colors: string[]) {
 }
 
 export const mermaidThemePresets: readonly MermaidThemePreset[] = [
+  indigo(false), indigo(true),
   builtIn('default', '经典紫', 'Mermaid 默认的柔和紫色风格', 'classic', ['#ECECFF', '#ffffde', '#333333']),
   builtIn('base', '米白纸张', '温和的纸张质感，适合文档配图', 'classic', ['#fff4dd', '#f2ffdd', '#0b0b0b'], '#f4f4f4'),
   builtIn('neutral', '黑白极简', '低干扰灰阶，适合正式文档', 'classic', ['#eeeeee', '#fbfbfb', '#666666']),
@@ -57,6 +59,7 @@ export const mermaidThemePresets: readonly MermaidThemePreset[] = [
 
 const presetsById = new Map(mermaidThemePresets.map((preset) => [preset.id, preset]))
 const darkThemeIds = new Set<MermaidTheme>([
+  'indigo-dark',
   'dark',
   'neo-dark',
   'redux-dark',
@@ -64,7 +67,7 @@ const darkThemeIds = new Set<MermaidTheme>([
 ])
 
 export function getThemePreset(theme: MermaidTheme): MermaidThemePreset {
-  return presetsById.get(theme) ?? mermaidThemePresets[0]
+  return presetsById.get(theme) ?? presetsById.get('default')!
 }
 
 export function isMermaidTheme(value: unknown): value is MermaidTheme {
@@ -119,4 +122,30 @@ function custom(
     id, name, description, group: 'custom', mermaidTheme: 'base', backgroundColor: colors.background,
     palette: [colors.primary, colors.secondary, colors.border], themeVariables,
   }
+}
+
+// Adapt Mermaid 13's default and dark colors to the v11 base theme.
+function indigo(dark: boolean): MermaidThemePreset {
+  const background = dark ? '#13141f' : '#ffffff'
+  const primary = dark ? '#23254a' : '#f0f1fe'
+  const secondary = dark ? '#153b40' : '#dcfaf6'
+  const tertiary = dark ? '#493426' : '#fff1df'
+  const border = dark ? '#8a8ff5' : '#6a6fdc'
+  const text = dark ? '#e8e9f7' : '#1f2240'
+  const cluster = dark ? '#1b1d33' : '#f8f9ff'
+  const scale = [primary, secondary, tertiary, ...(dark
+    ? ['#402c53', '#183f32', '#492838']
+    : ['#f4e7ff', '#dffbea', '#ffe6ef'])]
+  const preset = custom(dark ? 'indigo-dark' : 'indigo', dark ? '靛蓝深色' : '靛蓝浅色',
+    dark ? '午夜蓝底，适合暗色演示' : '浅靛蓝与薄荷绿，适合日常绘图',
+    { background, primary, secondary, tertiary, border, text, line: text, cluster }, {
+      git0: dark ? '#8a8ff5' : '#5257be', gitBranchLabel0: dark ? '#13141f' : '#ffffff',
+      darkMode: dark, actorBkg: primary, actorTextColor: text, actorBorder: border,
+      signalColor: text, signalTextColor: text, noteBkgColor: tertiary, noteTextColor: text,
+      attributeBackgroundColorOdd: cluster, attributeBackgroundColorEven: background,
+      ...mindmapColors('cScale', scale), ...mindmapColors('cScaleLabel', [text]),
+      pie1: dark ? '#7175cf' : '#c9cbf5', pie2: '#46ecd5', pie3: '#ffb86a',
+      pie4: '#f4a8ff', pie5: '#7bf1a8', pie6: '#dab2ff', pieSectionTextColor: '#13141f',
+    })
+  return { ...preset, group: 'indigo' }
 }

@@ -205,8 +205,11 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
 .dots { gap: 2px; }
 .dots i, .swatch i { display: block; box-shadow: inset 0 0 0 1px #1b284326; }
 .dots i { width: 10px; height: 10px; border-radius: 50%; }
-.swatch { gap: 2px; padding: 3px; border-radius: 6px; box-shadow: inset 0 0 0 1px #17223b1a; }
-.swatch i { width: 12px; height: 15px; border-radius: 3px; }
+.swatch { position: relative; gap: 6px; padding: 6px 4px; border-radius: 6px; box-shadow: inset 0 0 0 1px #17223b1a; }
+.swatch::before { content: ""; position: absolute; inset-inline: 8px; height: 1px; background: #8590aa; }
+.swatch i { position: relative; width: 10px; height: 10px; border-radius: 3px; }
+.swatch i:nth-child(2) { transform: rotate(45deg); border-radius: 2px; }
+.swatch i:last-child { border-radius: 50%; }
 .sample { width: 15px; height: 15px; border-radius: 4px; border: 1px solid #25314b28; }
 .sample[style*="transparent"] { background-image: conic-gradient(#d6dcea 25%, white 0 50%, #d6dcea 0 75%, white 0); background-size: 7px 7px; }
 .theme-hint { flex: none; gap: 8px; padding: 10px 17px; font-size: 12px; color: var(--text-muted); background: var(--surface-soft); border-top: 1px solid var(--border); }

@@ -65,7 +65,7 @@ try {
   const config = JSON.parse(get(meta))
   assert.equal(config.title, title)
   assert.equal(config.source, 'mermaid')
-  assert.equal(config.settings.theme, 'default')
+  assert.equal(config.settings.theme, 'indigo')
   for (const value of [code, '提交退款申请', '"code"', '"apiKey"', '"sync"', base, username, password]) {
     assert.ok(!get(meta).includes(value))
   }
