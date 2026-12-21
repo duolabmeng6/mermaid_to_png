@@ -646,6 +646,12 @@ watch(errorMessage, error => {
   }
 })
 
+function editPreviewText(original: string, next: string | null) {
+  const diagram = viewBlock.value
+  if (!diagram || diagram.code !== original || draftNode.value) return false
+  return commitDiagram(diagram, next, '无法应用此文字，请检查字段格式或特殊字符。')
+}
+
 function editNodeLabel(nodeId: string, nextLabel: string) {
   const diagram = viewBlock.value
   if (!diagram) return false
@@ -1039,6 +1045,7 @@ onBeforeUnmount(() => {
           :batch-progress-label="batchProgressLabel"
           @export-svg="exportAsSvg"
           @export-zip="exportAllAsZip"
+          :edit-preview-text="editPreviewText"
           :edit-node-label="editNodeLabel"
           :style-nodes="styleNodes"
           @annotate-node="annotateNode"

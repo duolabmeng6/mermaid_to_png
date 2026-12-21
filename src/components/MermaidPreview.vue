@@ -31,6 +31,7 @@ import type {
   PngScale,
 } from '../types/diagram'
 import BlankCanvas from './BlankCanvas.vue'
+import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import { previewSourceLine } from '../utils/previewSource'
 import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
@@ -121,6 +122,7 @@ interface DiagramContextMenu {
 }
 
 interface InlineNodeEditorState {
+  text?: TextEdit
   onRight: boolean
   hintAbove: boolean
   nodeId: string
@@ -153,6 +155,7 @@ const props = defineProps<{
   downloadTitle: string
   activeDiagramIndex: number
   styleNodes: (nodeIds: string[], change: NodeStyleChange) => string | undefined
+  editPreviewText: (original: string, next: string | null) => boolean
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean) => string | null
@@ -503,15 +506,15 @@ function findEditableNodeById(id: string) {
   return editableNodes.value.get(id)?.element
 }
 
-function getInlineNodeEditorPosition(nodeId: string) {
-  const node = findEditableNodeById(nodeId)
+function getInlineNodeEditorPosition(nodeId: string, text?: TextEdit) {
+  const node = text?.anchor ?? findEditableNodeById(nodeId)
   const stage = previewStage.value
   const paper = diagramElement.value?.parentElement
   if (!node || !stage || !paper) return null
 
   const rect = node.getBoundingClientRect()
   const bounds = paper.getBoundingClientRect()
-  const width = Math.min(stage.clientWidth - 8, Math.max(80, rect.width))
+  const width = Math.min(stage.clientWidth - 8, Math.max(80, rect.width + (text ? 26 : 0)))
   // Keep enough room for a persistent shortcut hint on the opposite side.
   const height = Math.max(32, Math.min(stage.clientHeight - 96, rect.height))
   const x = rect.left + rect.width / 2
@@ -531,7 +534,7 @@ function getInlineNodeEditorPosition(nodeId: string) {
 function syncInlineNodeEditorPosition() {
   const editor = inlineEditingNode.value
   if (!editor) return
-  const position = getInlineNodeEditorPosition(editor.nodeId)
+  const position = getInlineNodeEditorPosition(editor.nodeId, editor.text)
   if (!position) return
   inlineEditingNode.value = { ...editor, ...position }
 }
@@ -855,11 +858,14 @@ function handleInlineNodeEditorKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     if (props.draftNode) cancelNewNode(true)
-    else closeInlineNodeEditor()
+    else if (inlineEditingNode.value?.text) {
+      closeInlineNodeEditor(false)
+      previewStage.value?.focus({ preventScroll: true })
+    } else closeInlineNodeEditor()
     return
   }
 
-  if (event.key === 'Enter' && !event.shiftKey) {
+  if (event.key === 'Enter' && (!event.shiftKey || inlineEditingNode.value?.text)) {
     event.preventDefault()
     saveInlineNodeLabel()
   }
@@ -872,6 +878,17 @@ function saveInlineNodeLabel(restoreFocus = true) {
   if (!editor) return true
   const label = editor.label.trim()
   if (!label && restoreFocus) return false
+  if (editor.text) {
+    const { original, apply } = editor.text
+    if (label && label !== editor.text.label &&
+        (!isDiagramInteractionCurrent() || !props.editPreviewText(original, /[\r\n]/.test(label) ? null : apply(label)))) {
+      inlineNodeEditorInput.value?.focus()
+      return false
+    }
+    closeInlineNodeEditor(false)
+    if (restoreFocus) previewStage.value?.focus({ preventScroll: true })
+    return true
+  }
   const renamed = label !== editableNodes.value.get(editor.nodeId)?.label
   if (props.draftNode && !restoreFocus && (!label || !renamed)) {
     cancelNewNode(false)
@@ -976,9 +993,25 @@ function handlePreviewDoubleClick(event: MouseEvent) {
     return
   }
   const edge = edgeAtPointer(event)
-  if (!edge) return
+  if (edge) {
+    event.preventDefault()
+    openEdgeLabelEditor(edge)
+    return
+  }
+  const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
+  if (!(hit instanceof Element) || !diagramElement.value?.contains(hit) || props.draftNode || props.isExporting) return
+  const text = previewTextEdit(props.activeDiagramCode, event, hit)
+  if (!text) return
+  const position = getInlineNodeEditorPosition('', text)
+  if (!position) return
   event.preventDefault()
-  openEdgeLabelEditor(edge)
+  window.getSelection()?.removeAllRanges()
+  cancelPendingFocus()
+  inlineEditingNode.value = { nodeId: '', label: text.label, text, ...position }
+  nextTick(() => {
+    inlineNodeEditorInput.value?.focus({ preventScroll: true })
+    inlineNodeEditorInput.value?.select()
+  })
 }
 
 function closeNodeEditor() {
@@ -1902,7 +1935,7 @@ onBeforeUnmount(() => {
     <div class="preview-body">
       <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
         <span><kbd>Enter</kbd> 确认</span>
-        <span><kbd>Shift + Enter</kbd> 换行</span>
+        <span v-if="!inlineEditingNode.text"><kbd>Shift + Enter</kbd> 换行</span>
         <span><kbd>Esc</kbd> 取消</span>
       </div>
       <MindmapOutline v-if="outlineOpen && isMindmapDiagram" id="mindmap-outline" :nodes="mindmapNodeOptions" :folded="foldedBranches" :selected-id="selectedNodeIds.size === 1 ? [...selectedNodeIds][0] : null"
@@ -1950,7 +1983,7 @@ onBeforeUnmount(() => {
         v-model="inlineEditingNode.label"
         class="inline-node-editor"
         :style="inlineNodeEditorStyle"
-        aria-label="节点文字（内联编辑）"
+        :aria-label="inlineEditingNode.text ? '编辑图表文字' : '节点文字（内联编辑）'"
         aria-describedby="inline-keys"
         maxlength="5000"
         rows="1"
@@ -2715,6 +2748,8 @@ onBeforeUnmount(() => {
   font: 600 13px/1.35 var(--font-sans);
   text-align: center;
 }
+
+.diagram :deep(g[id*="-entity-"] text) { cursor: text; }
 
 .inline-node-editor:focus {
   border-color: #4f46e5;

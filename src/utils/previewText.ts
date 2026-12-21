@@ -1,0 +1,104 @@
+import { diagramHeader } from './mermaidSourceLines'
+import { previewSourceLine } from './previewSource'
+
+export interface TextEdit {
+  original: string
+  anchor: Element
+  label: string
+  apply: (value: string) => string | null
+}
+
+const safeText = (value: string) => !!value && !/["<>%\\\r\n]/.test(value)
+const field = /^[\p{L}_*][\p{L}\p{M}\d_.*()[\],-]*$/u
+
+// Preserve identifiers used by links and styles. Mermaid accepts a separate
+// alias declaration even when a table only appears in a relationship.
+export function entityTitle(source: string, id: string, label: string) {
+  const declaration = /^(\s*)("[^"]+"|[^\s[{]+)(?:\s*\[([^\]]+)\])?(?=\s*(?:\{|%%|$))/gm
+  for (const match of source.matchAll(declaration)) {
+    if (match[2].replaceAll('"', '') !== id) continue
+    const shown = match[3]?.replaceAll('"', '').trim() ?? id
+    if (shown !== label) continue
+    const offset = match.index + match[1].length
+    return (value: string) => safeText(value) && !/[\[\]]/.test(value)
+      ? source.slice(0, offset) + match[2] + '["' + value + '"]' + source.slice(match.index + match[0].length)
+      : null
+  }
+  if (label !== id || !/^[\p{L}_][\p{L}\d_-]*$/u.test(id)) return
+  return (value: string) => safeText(value) && !/[\[\]]/.test(value) ? source + '\n  ' + id + '["' + value + '"]' : null
+}
+
+export function fieldEdit(row: string, column: string, label: string) {
+  const parts = /^(\s*)(\S+)(\s+)(\S+)(?:\s+((?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*))?(?:\s+"([^"]*)")?\s*(?:%%.*)?$/i.exec(row)
+  if (!parts) return
+  const index = ['type', 'name', 'keys', 'comment'].indexOf(column)
+  const current = [parts[2], parts[4], parts[5], parts[6]][index]
+  if (!current || current.replace(/\s/g, '') !== label.replace(/\s/g, '')) return
+  const nameStart = parts[1].length + parts[2].length + parts[3].length
+  const start = [parts[1].length, nameStart, row.indexOf(current, nameStart + parts[4].length), row.indexOf('"') + 1][index]
+  return (value: string) => {
+    if (index < 2 && (!field.test(value) || /^(PK|FK|UK)\b/i.test(value))) return null
+    if (index === 2 && !/^(PK|FK|UK)(\s*,\s*(PK|FK|UK))*$/i.test(value)) return null
+    if (index === 3 && !safeText(value)) return null
+    return row.slice(0, start) + value + row.slice(start + current.length)
+  }
+}
+
+// Restrict free-form editing to a single literal. Never replace references,
+// generated tick labels, syntax keywords or every occurrence of a name.
+export function literalEdit(row: string, label: string, diagram: string) {
+  const start = row.indexOf(label)
+  if (start < 0 || row.lastIndexOf(label) !== start) return
+  const before = row.slice(0, start)
+  const after = row.slice(start + label.length)
+  const quoted = before.endsWith('"') && after.startsWith('"')
+  if (diagram === 'json') {
+    if (quoted && !/^"\s*:/.test(after)) return (value: string) => before.slice(0, -1) + JSON.stringify(value) + after.slice(1)
+    return
+  }
+  // Display aliases keep every message endpoint bound to the original actor.
+  const actor = diagram === 'sequenceDiagram' && row.match(/^(\s*(?:participant|actor)\s+)(\S+)(?:\s+as\s+(.+))?$/)
+  if (actor && (actor[3] ?? actor[2]) === label) {
+    return (value: string) => safeText(value) && !value.includes(';') ? actor[1] + actor[2] + ' as ' + value : null
+  }
+  const message = /^(sequenceDiagram|stateDiagram|erDiagram)/.test(diagram) && /:\s*$/.test(before) && !after.trim()
+  const milestone = diagram === 'timeline' && /:\s*$/.test(before) && /^\s*(?:$|:)/.test(after)
+  const member = /^classDiagram/.test(diagram) && !before.trim() && !after.trim() && /^[+#~-]/.test(label)
+  const task = /^(gantt|journey|timeline|quadrantChart)/.test(diagram) && !before.trim() && /^\s*:/.test(after)
+  const title = /^\s*(title|section)\s+$/i.test(before) && !after.trim()
+  const bracket = /^(kanban|block|architecture|swimlane)/.test(diagram) && before.endsWith('[') && after.startsWith(']')
+  const plain = /^(ishikawa|treeView|timeline)/.test(diagram) && !before.trim() && !after.trim()
+  if (!quoted && !message && !task && !title && !bracket && !plain && !milestone && !member) return
+  return (value: string) => {
+    if (!safeText(value) || (!quoted && /[;{}[\]]/.test(value)) || ((task || milestone) && value.includes(':'))) return null
+    const text = message && diagram === 'erDiagram' ? '"' + value + '"' : value
+    return before + text + after
+  }
+}
+
+export function previewTextEdit(source: string, event: MouseEvent, hit: Element): TextEdit | undefined {
+  const anchor = hit.closest('text, foreignObject')
+  if (!anchor || !anchor.closest('.diagram svg') || anchor.closest('a')) return
+  const label = anchor.textContent?.trim()
+  if (!label) return
+  const entity = anchor.closest('g.node[id*="-entity-"]')
+  const column = anchor.closest('.label')?.getAttribute('class')?.match(/attribute-(type|name|keys|comment)/)?.[1]
+  if (entity && !column) {
+    const id = entity.id.split('-entity-').slice(1).join('-entity-').replace(/-\d+$/, '')
+    const apply = entityTitle(source, id, label)
+    if (apply) return { original: source, anchor, label, apply }
+    return
+  }
+  const line = previewSourceLine(source, event, undefined, hit)
+  if (!line) return
+  const rows = source.split('\n')
+  const row = rows[line - 1]
+  if (!row) return
+  const change = column ? fieldEdit(row, column, label) : literalEdit(row, label, diagramHeader(source)?.text ?? '')
+  if (!change) return
+  return { original: source, anchor, label, apply(value) {
+    const next = change(value)
+    if (next == null) return null
+    return rows.map((s, i) => i === line - 1 ? next : s).join('\n')
+  } }
+}
