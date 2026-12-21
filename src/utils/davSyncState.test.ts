@@ -6,7 +6,7 @@ import { changedSettings, syncPreview } from './syncPreview'
 import { createWorkDocument, parseLibrary, readSettings, serializeWorkDocument } from './workDocuments'
 import { parseLibraryFile, serializeLibraryFile } from './libraryFile'
 
-const link: DavLink = { account: 'a'.repeat(64), name: '订单.mermaid-studio.json', digest: 'd'.repeat(64),
+const link: DavLink = { account: 'a'.repeat(64), name: '订单.md', digest: 'd'.repeat(64),
   syncedAt: new Date().toISOString(), auto: true, dirty: false }
 
 describe('WebDAV 三方同步决策', () => {
@@ -126,7 +126,7 @@ describe('WebDAV 三方同步决策', () => {
     const doc = { ...createWorkDocument({ code: 'test', settings: readSettings() }), pendingUpload: link.account,
       uploadReceipt: { ...receipt, ignored: true } }
     const library = { version: 1 as const, activeId: doc.id, documents: [doc,
-      { ...doc, id: 'bad-name', uploadReceipt: { ...receipt, name: '../file.mermaid-studio.json' } },
+      { ...doc, id: 'bad-name', uploadReceipt: { ...receipt, name: '../file.md' } },
       { ...doc, id: 'bad-digest', uploadReceipt: { ...receipt, digest: 'oops' } },
       { ...doc, id: 'orphan', pendingUpload: undefined },
       { ...doc, id: 'linked', sync: link },
@@ -140,9 +140,22 @@ describe('WebDAV 三方同步决策', () => {
     expect(JSON.stringify(parseLibraryFile(JSON.stringify({ ...JSON.parse(serializeLibraryFile(library)), ...library })))).not.toContain('uploadReceipt')
   })
 
+  it('只保留旧格式文档的本地内容，清除旧版关联和待上传目标', () => {
+    const doc = createWorkDocument({ code: 'flowchart TD\n  A-->B', settings: readSettings() }, '旧稿')
+    const stale = { ...link, name: '旧稿.mermaid-studio.json', dirty: true }
+    const data = {
+      version: 1, activeId: doc.id, documents: [
+        { ...doc, sync: stale },
+        { ...doc, id: 'waiting', pendingUpload: stale.account, uploadReceipt: stale },
+        { ...doc, id: 'restored', restoreHint: stale },
+      ],
+    }
+    const library = parseLibrary(JSON.stringify(data))
+    expect(library.documents).toEqual(data.documents.map(({ id }) => ({ ...doc, id })))
+  })
   it('无法验证的本机元数据降级为普通本地文档', () => {
-    for (const patch of [{ account: 'bad' }, { digest: null }, { name: '../x.mermaid-studio.json' },
-      { name: '%2fx.mermaid-studio.json' }, { name: 'x.mermaid-library.json' }, { auto: 'true' },
+    for (const patch of [{ account: 'bad' }, { digest: null }, { name: '../x.md' },
+      { name: '%2fx.md' }, { name: 'x.mermaid-library.json' }, { name: '旧稿.mermaid-studio.json' }, { auto: 'true' },
       { dirty: 1 }, { syncedAt: 'invalid' }]) {
       expect(storedLink({ ...link, ...patch } as DavLink)).toBeUndefined()
     }

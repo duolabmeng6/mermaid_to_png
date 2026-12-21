@@ -1,13 +1,14 @@
 import { toBase64 } from './base64'
 import { fingerprint } from './davSyncState'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, parseLibraryFile, type LibraryFile } from './libraryFile'
-import { documentTitle, importWorkDocument, MAX_DOCUMENT_FILE_BYTES, type WorkDocument } from './workDocuments'
+import { companion, joinDocument, MARKDOWN_EXTENSION, readCompanion, splitDocument } from './davMarkdown'
+import { documentTitle, MAX_DOCUMENT_FILE_BYTES, type WorkDocument } from './workDocuments'
 
 export interface DavConnection { base: string; username: string; password: string }
 export interface DavSession extends DavConnection { account: string }
 export interface DavEntry { name: string; size: number | null; modified: number | null; etag: string }
 export type DavFile = { entry: DavEntry; source: string } &
-  ({ kind: 'library'; file: LibraryFile } | { kind: 'document'; document: WorkDocument })
+  ({ kind: 'library'; file: LibraryFile } | { kind: 'document'; document: WorkDocument; config: string })
 
 const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
   '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
@@ -26,6 +27,7 @@ function retryAfterMs(value: string | null) {
   return Number.isFinite(delay) ? Math.max(0, Math.min(delay, 86_400_000)) : 0
 }
 
+class ConditionalDeleteUnsupported extends Error {}
 export class DavDeleteConfirmation extends Error {
   constructor(private readonly base: string, private readonly username: string, readonly name: string, private readonly tag: string) {
     super('服务器不支持带版本校验的删除，远端文件已保留。')
@@ -34,10 +36,9 @@ export class DavDeleteConfirmation extends Error {
   async confirm(connection: DavConnection, file: DavFile, typedName: string, signal: AbortSignal) {
     const { base, username } = davConnection(connection)
     if (typedName !== this.name || file.entry.name !== this.name || base !== this.base || username !== this.username ||
-        !strongTag(this.tag) || file.entry.etag !== this.tag) throw new Error('请核对要删除的远端文件。')
-    const latest = await request(connection, signal, 'GET', this.name)
-    if (latest.etag !== this.tag || latest.source !== file.source) throw new DavRevisionConflict(changed)
-    await request(connection, signal, 'DELETE', this.name)
+        !this.tag || file.entry.etag !== this.tag) throw new Error('请核对要删除的远端文件。')
+    await checkCurrent(connection, file, signal)
+    await removeFile(connection, file, signal, true)
   }
 }
 
@@ -80,13 +81,14 @@ export function davConnection(input: DavConnection): DavConnection {
 export const isLibraryName = (name: string) => name.endsWith(LIBRARY_EXTENSION)
 
 export function displayName(file: DavEntry) {
-  return file.name.slice(0, -(isLibraryName(file.name) ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION).length)
+  return file.name.slice(0, -(isLibraryName(file.name) ? LIBRARY_EXTENSION : MARKDOWN_EXTENSION).length)
 }
 
-function checkName(name: string) {
+function checkName(name: string, internal = false) {
   if (!name || /[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]|%(?:2e|2f|5c|25)/i.test(name) ||
-    !(name.endsWith(DOCUMENT_EXTENSION) || isLibraryName(name))) {
-    throw new Error('文件名无效。只支持图像工坊的文档和文档库文件。')
+    !((name.endsWith(MARKDOWN_EXTENSION) && name.length > MARKDOWN_EXTENSION.length) ||
+      isLibraryName(name) || internal && name.endsWith(DOCUMENT_EXTENSION))) {
+    throw new Error('文件名无效。只支持 Markdown 文档和图像工坊的文档库。')
   }
 }
 
@@ -106,9 +108,9 @@ export function remoteName(title: string, library: boolean) {
   if (!text || text.length > 80 || /[\\/:*?"<>|%]/.test(text)) {
     throw new Error('请输入 1 至 80 字的文件名，不能包含路径或特殊符号。')
   }
-  const name = text + (library ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION)
+  const name = text + (library ? LIBRARY_EXTENSION : MARKDOWN_EXTENSION)
   checkName(name)
-  if (new TextEncoder().encode(name).length > 255) throw new Error('文件名太长，请缩短后重试。')
+  if (new TextEncoder().encode(library ? name : companion(name)).length > 255) throw new Error('文件名太长，请缩短后重试。')
   return name
 }
 
@@ -119,13 +121,13 @@ export function suggestCloudCopy(title: string, entries: DavEntry[], linked: (na
   for (let copy = 2; ; copy++) {
     const suggestion = cloudTitle(title, copy)
     const name = remoteName(suggestion, false)
-    if (!occupied.has(nameKey(name)) && !linked(name)) return suggestion
+    if (!occupied.has(nameKey(name)) && !occupied.has(nameKey(companion(name))) && !linked(name)) return suggestion
   }
 }
 
 // Treat server hrefs as untrusted. Never send a credential, PUT or DELETE to a
 // URL from DAV XML. Only a decoded, direct child's filename can be reused.
-export function childName(base: string, href: string, includeSettings = false) {
+export function childName(base: string, href: string, internal = false) {
   if (!href || /[?#\\\u0000-\u001f]|%(?:2f|5c)|(?:^|\/)(?:\.|%2e){1,2}\//i.test(href)) return
   try {
     const directory = new URL(base)
@@ -135,7 +137,7 @@ export function childName(base: string, href: string, includeSettings = false) {
     const prefix = decodeURIComponent(directory.pathname)
     if (!path.startsWith(prefix)) return
     const name = path.slice(prefix.length)
-    if (!includeSettings || name !== DAV_SETTINGS_FILE) checkName(name)
+    if (!internal || name !== DAV_SETTINGS_FILE) checkName(name, internal)
     return name
   } catch { return }
 }
@@ -162,10 +164,10 @@ function message(status: number) {
   }
 }
 
-async function boundedText(response: Response, limit: number) {
+async function boundedText(response: Response, limit: number, markdown = false) {
   if (!response.body) throw new Error('服务器返回了空内容。')
   const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: markdown })
   function decode(bytes?: Uint8Array) {
     try { return decoder.decode(bytes, { stream: bytes !== undefined }) }
     catch { throw new Error('远端内容不是有效的 UTF-8 文本。') }
@@ -189,14 +191,15 @@ async function request(connection: DavConnection, signal: AbortSignal,
   method: 'PROPFIND' | 'GET' | 'PUT' | 'DELETE', target: string | typeof settingsTarget = '', body?: string, etag?: string) {
   const { base, username, password } = davConnection(connection)
   const name = target === settingsTarget ? DAV_SETTINGS_FILE : target
-  if (method !== 'PROPFIND' && target !== settingsTarget) checkName(name)
+  if (method !== 'PROPFIND' && target !== settingsTarget) checkName(name, true)
+  const markdown = name.endsWith(MARKDOWN_EXTENSION)
   const headers: Record<string, string> = {}
   if (username) headers.Authorization = 'Basic ' + toBase64(new TextEncoder().encode(username + ':' + password))
   if (method === 'PROPFIND') {
     headers.Depth = '1'
     headers['Content-Type'] = 'application/xml; charset=utf-8'
   } else if (method === 'PUT') {
-    headers['Content-Type'] = 'application/json; charset=utf-8'
+    headers['Content-Type'] = markdown ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8'
     if (!etag) headers['If-None-Match'] = '*'
   }
   if (etag) headers[method === 'GET' ? 'If-None-Match' : 'If-Match'] = etag
@@ -217,7 +220,7 @@ async function request(connection: DavConnection, signal: AbortSignal,
         const reason = await boundedText(response, 256).catch(() => '')
         combined.throwIfAborted()
         if (reason.trim() === 'Conditional mutation not supported') {
-          if (method === 'DELETE' && etag) throw new DavDeleteConfirmation(base, username, name, etag)
+          if (method === 'DELETE' && etag) throw new ConditionalDeleteUnsupported()
           if (target === settingsTarget) throw new Error('服务器不支持带版本校验的写入，无法安全更新系统配置。')
           if (method === 'PUT') throw new Error('服务器不支持带版本校验的写入。请将本地文档另存为新文件。')
         }
@@ -234,7 +237,7 @@ async function request(connection: DavConnection, signal: AbortSignal,
     }
     const limit = target === settingsTarget ? maxSettingsBytes : method === 'PROPFIND' ? maxListingBytes
       : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
-    const source = method === 'GET' || method === 'PROPFIND' ? await boundedText(response, limit) : ''
+    const source = method === 'GET' || method === 'PROPFIND' ? await boundedText(response, limit, markdown) : ''
     if ((method === 'PUT' || method === 'DELETE') && response.body) void boundedText(response, 4096).catch(() => {})
     combined.throwIfAborted()
     return { source, etag: strongTag(response.headers.get('etag')) }
@@ -273,8 +276,20 @@ export async function readDavDirectory(connection: DavConnection, signal: AbortS
   }
   const settings = results.get(DAV_SETTINGS_FILE)
   results.delete(DAV_SETTINGS_FILE)
-  const documents = [...results.values()].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.name.localeCompare(b.name))
-  return { documents, settings }
+  const documents: DavEntry[] = []
+  for (const entry of results.values()) {
+    if (isLibraryName(entry.name)) documents.push(entry)
+    if (!entry.name.endsWith(MARKDOWN_EXTENSION)) continue
+    const meta = results.get(companion(entry.name))
+    if (!meta) continue // Never claim unrelated notes, partial uploads or legacy JSON.
+    documents.push({
+      ...entry, etag: revision(entry.etag, meta.etag),
+      modified: Math.max(entry.modified ?? 0, meta.modified ?? 0) || null,
+      size: entry.size === null || meta.size === null ? null : entry.size + meta.size,
+    })
+  }
+  documents.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.name.localeCompare(b.name))
+  return { documents, settings, resources: results }
 }
 
 export async function listDav(connection: DavConnection, signal: AbortSignal) {
@@ -303,61 +318,130 @@ export async function writeDavSettings(connection: DavConnection, source: string
   await request(connection, signal, 'PUT', settingsTarget, source, previousTag ?? undefined)
 }
 
-function decodeFile(entry: DavEntry, { source, etag }: { source: string; etag: string }): DavFile {
-  if (etag && entry.etag && etag !== entry.etag) throw new DavRevisionConflict(changed)
-  const file = { entry: { ...entry, etag: etag || entry.etag }, source }
+// One document version tracks both strong HTTP tags. This composite is local
+// only. Each conditional request must send the server's tag for that resource.
+function revision(markdown: string, config: string) {
+  return markdown && config ? markdown + '\n' + config : ''
+}
+function tags(version = '') {
+  const [md, config, extra] = version.split('\n')
+  return extra === undefined && strongTag(md) && strongTag(config) ? [md, config] : ['', '']
+}
+function checkedTag(actual: string, expected: string) {
+  if (actual && expected && actual !== expected) throw new DavRevisionConflict(changed)
+  return actual || expected
+}
+const invalidFile = '远端文件内容损坏或格式不匹配，未执行操作。'
+export type DavDocument = Extract<DavFile, { kind: 'document' }>
+
+export async function readDavTitle(connection: DavConnection, entry: DavEntry, signal: AbortSignal) {
+  checkName(entry.name)
+  const result = await request(connection, signal, 'GET', companion(entry.name))
+  checkedTag(result.etag, tags(entry.etag)[1])
+  return readCompanion(result.source).title
+}
+
+async function readPair(connection: DavConnection, entry: DavEntry, signal: AbortSignal, cached?: string) {
+  const { name } = entry
+  checkName(name)
+  const meta = companion(name)
+  const [mdTag, configTag] = tags(cached)
+  const get = (path: string, tag?: string) => request(connection, signal, 'GET', path, undefined, tag)
+  let [md, config] = await Promise.all([get(name, mdTag), get(meta, configTag)])
+  if (md.unchanged && config.unchanged) return
+  if (md.unchanged) md = await get(name)
+  if (config.unchanged) config = await get(meta)
+  const [expectedMd, expectedConfig] = tags(entry.etag)
+  const etag = revision(checkedTag(md.etag, expectedMd), checkedTag(config.etag, expectedConfig))
   try {
-    return isLibraryName(entry.name)
-      ? { ...file, kind: 'library', file: parseLibraryFile(source) }
-      : { ...file, kind: 'document', document: importWorkDocument(source, true) }
-  } catch { throw new Error('远端文件内容损坏或格式不匹配，未执行操作。') }
+    const document = joinDocument(md.source, config.source)
+    return { entry: { ...entry, etag }, source: md.source, config: config.source, kind: 'document' as const, document }
+  } catch { throw new Error(invalidFile) }
 }
 
 export async function readDav(connection: DavConnection, entry: DavEntry, signal: AbortSignal): Promise<DavFile> {
-  return decodeFile(entry, await request(connection, signal, 'GET', entry.name))
+  if (!isLibraryName(entry.name)) return (await readPair(connection, entry, signal))!
+  const file = await request(connection, signal, 'GET', entry.name)
+  const etag = checkedTag(file.etag, entry.etag)
+  try {
+    return { entry: { ...entry, etag }, source: file.source, kind: 'library', file: parseLibraryFile(file.source) }
+  } catch { throw new Error(invalidFile) }
 }
-
-export type DavDocument = Extract<DavFile, { kind: 'document' }>
 
 export function readSyncFile(connection: DavConnection, name: string, signal: AbortSignal): Promise<DavDocument>
 export function readSyncFile(connection: DavConnection, name: string, signal: AbortSignal, tag?: string): Promise<DavDocument | undefined>
 export async function readSyncFile(connection: DavConnection, name: string, signal: AbortSignal, tag?: string) {
   if (isLibraryName(name)) throw new Error('整库备份请通过导入和导出管理。')
-  const response = await request(connection, signal, 'GET', name, undefined, strongTag(tag))
-  if (response.unchanged) return
-  let file = decodeFile({ name, size: null, modified: null, etag: '' }, response)
-  if (!file.entry.etag) {
-    // A cross-origin server may expose the strong tag only in DAV:getetag.
-    const entry = (await listDav(connection, signal)).find(item => item.name === name)
-    if (!entry?.etag) throw new Error('服务器没有提供强 ETag，无法安全同步。可以下载文件或导入为副本。')
-    file = await readDav(connection, entry, signal)
-  }
-  if (file.kind !== 'document') throw new Error('请选择单份文档。')
-  return file
+  const file = await readPair(connection, { name, size: null, modified: null, etag: '' }, signal, tag)
+  if (!file || file.entry.etag) return file
+  // Some CORS servers only expose ETags through DAV:getetag.
+  const entry = (await listDav(connection, signal)).find(item => item.name === name)
+  if (!entry?.etag) throw new Error('服务器没有提供强 ETag，无法安全同步。可以下载文件或导入为副本。')
+  return readPair(connection, entry, signal)
 }
 
 export async function createDav(connection: DavConnection, name: string, source: string, signal: AbortSignal) {
   checkName(name)
-  const entries = await listDav(connection, signal)
-  const key = nameKey(name)
-  if (entries.some(item => nameKey(item.name) === key)) {
-    throw new DavRevisionConflict('远端存在同名文件。请换个文件名，或取消后从列表查看已有文件。', entries)
+  const { resources } = await readDavDirectory(connection, signal)
+  const meta = isLibraryName(name) ? undefined : companion(name)
+  const occupied = new Set([...resources.keys()].map(nameKey))
+  const conflict = () => new DavRevisionConflict('远端存在同名文件。请换个文件名，或取消后从列表查看已有文件。', [...resources.values()])
+  if (occupied.has(nameKey(name))) throw conflict()
+  if (!meta) {
+    await request(connection, signal, 'PUT', name, source)
+    return
   }
-  await request(connection, signal, 'PUT', name, source)
+  const pair = splitDocument(source)
+  if (occupied.has(nameKey(meta))) {
+    // A failed second PUT leaves only the companion. Resume the exact same
+    // creation, never overwrite a different or unrelated configuration.
+    if (!resources.has(meta) || (await request(connection, signal, 'GET', meta)).source !== pair.config) throw conflict()
+  } else {
+    await request(connection, signal, 'PUT', meta, pair.config)
+  }
+  await request(connection, signal, 'PUT', name, pair.markdown)
 }
 
 export async function writeSyncFile(connection: DavConnection, file: DavDocument, source: string, signal: AbortSignal) {
   const { name, etag } = file.entry
-  if (!strongTag(etag)) throw new Error('服务器未提供强 ETag，请另存新文件。')
-  await request(connection, signal, 'PUT', name, source, etag)
+  const [mdTag, configTag] = tags(etag)
+  if (!mdTag || !configTag) throw new Error('服务器未提供强 ETag，请另存新文件。')
+  const pair = splitDocument(source, file)
+  // A text-only edit doesn't rewrite settings, or vice versa.
+  if (pair.markdown !== file.source) await request(connection, signal, 'PUT', name, pair.markdown, mdTag)
+  if (pair.config !== file.config) await request(connection, signal, 'PUT', companion(name), pair.config, configTag)
+}
+
+async function checkCurrent(connection: DavConnection, file: DavFile, signal: AbortSignal) {
+  const { name, etag } = file.entry
+  if (!(file.kind === 'document' ? tags(etag)[0] : strongTag(etag))) throw new Error('服务器未提供强 ETag，请另存新文件。')
+  const latest = await readDav(connection, { ...file.entry, etag: '' }, signal)
+  if (latest.source !== file.source || latest.kind === 'document' && (file.kind !== 'document' || latest.config !== file.config)) {
+    throw new DavRevisionConflict(changed)
+  }
+  const version = latest.entry.etag || (await listDav(connection, signal)).find(entry => entry.name === name)?.etag
+  if (version !== etag) throw new DavRevisionConflict(changed)
+}
+
+async function removeFile(connection: DavConnection, file: DavFile, signal: AbortSignal, direct = false) {
+  const { name, etag } = file.entry
+  const [main, metadata] = file.kind === 'document' ? tags(etag) : [etag]
+  try {
+    await request(connection, signal, 'DELETE', name, undefined, direct ? undefined : main)
+  } catch (error) {
+    if (!(error instanceof ConditionalDeleteUnsupported)) throw error
+    const { base, username } = davConnection(connection)
+    throw new DavDeleteConfirmation(base, username, name, etag)
+  }
+  if (file.kind === 'document') {
+    try { await request(connection, signal, 'DELETE', companion(name), undefined, direct ? undefined : metadata) }
+    catch { throw new Error('Markdown 已删除，同名配置未能确认删除。请刷新并检查 WebDAV 目录。') }
+  }
 }
 
 export async function changeDav(connection: DavConnection, file: DavFile, source: string | null, signal: AbortSignal) {
-  const { entry } = file
-  if (!strongTag(entry.etag)) throw new Error('服务器未提供强 ETag，请另存新文件。')
-  // Some servers ignore conditional headers. Also re-read to catch changes
-  // between the confirmation preview and the write on those implementations.
-  const latest = await readDav(connection, entry, signal)
-  if (file.source !== latest.source) throw new DavRevisionConflict(changed)
-  await request(connection, signal, source === null ? 'DELETE' : 'PUT', entry.name, source ?? undefined, entry.etag)
+  await checkCurrent(connection, file, signal)
+  if (source === null) return removeFile(connection, file, signal)
+  if (file.kind === 'document') return writeSyncFile(connection, file, source, signal)
+  await request(connection, signal, 'PUT', file.entry.name, source, file.entry.etag)
 }

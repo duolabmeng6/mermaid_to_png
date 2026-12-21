@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, password, server, username } from './dav-fixture.mjs'
+import { app, base, calls, password, server, username, storedDoc } from './dav-fixture.mjs'
 
 const browser = await launch()
 try {
@@ -16,7 +16,7 @@ try {
   }
   const idle = () => modal.waitFor({ state: 'hidden' })
   const synced = () => page.locator('.save-status').filter({ hasText: 'WebDAV 已同步' }).waitFor()
-  const body = () => JSON.parse([...files.values()][0].source)
+  const body = () => storedDoc()
   const source = ['# 报销流程', '```mermaid', 'flowchart TD', 'A[审批] --> B[通过]', '```',
     '附件说明', '```mermaid', 'flowchart LR', 'X --> Y', '```'].join('\n')
   await page.goto(app)
@@ -38,7 +38,7 @@ try {
   await click('回到原稿')
   await idle()
   assert.equal(await editor.inputValue(), source)
-  assert.equal(calls.filter(m => m === 'PUT').length, 1)
+  assert.equal(calls.filter(m => m === 'PUT').length, 2)
   await page.reload()
   await synced()
   assert.equal(await editor.inputValue(), source)

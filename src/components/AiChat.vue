@@ -5,6 +5,7 @@ import {
   Network, RefreshCw, Settings2, Sparkles, Square, WandSparkles, Workflow, X,
 } from '@lucide/vue'
 import AiProposal from './AiProposal.vue'
+import { isDiagramSource } from '../utils/mermaidSourceLines'
 import AiMarkdown from './AiMarkdown.vue'
 import AiPayload from './AiPayload.vue'
 import { useAiPrompt } from '../composables/useAiPrompt'
@@ -12,7 +13,7 @@ import { withoutPrivateMarkers } from '../utils/aiPrivacy'
 import AiReferencePicker from './AiReferencePicker.vue'
 import { chatCompletion, needsApiKey, type AiSettings } from '../utils/aiConnection'
 import {
-  buildChatMessages, isDiagramSource, MAX_PROMPT, parseDiagramReply, type ApplyDiagram,
+  buildChatMessages, MAX_PROMPT, parseDiagramReply, type ApplyDiagram,
   type AssistantTarget, type ChatTurn,
 } from '../utils/aiDiagram'
 import { isComposingKey } from '../utils/editorInteraction'

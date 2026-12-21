@@ -1,0 +1,20 @@
+{
+  "format": "mermaid-image-studio-markdown",
+  "version": 1,
+  "title": "退款流程",
+  "settings": {
+    "theme": "default",
+    "layout": "source",
+    "nodeSizing": {
+      "width": null,
+      "padding": null,
+      "fontSize": null,
+      "nodeSpacing": null,
+      "rankSpacing": null
+    },
+    "background": "theme",
+    "pngScale": 3,
+    "pngPadding": 32
+  },
+  "source": "mermaid"
+}

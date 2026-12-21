@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, server, store, storeDoc, metaName, username } from './dav-fixture.mjs'
 
 const browser = await launch()
 const key = 'mermaid-image-studio:documents:v1'
-const filename = title => title + '.mermaid-studio.json'
+const filename = title => title + '.md'
 const name = '订单退款流程'
 const code = 'flowchart TD\n  A[发起退款] --> B[客服审核]'
 const errors = []
@@ -25,13 +25,13 @@ try {
   const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key)
   const initial = await read()
   const { settings } = initial.documents[0]
-  const doc = (title, source = code) => JSON.stringify({ format: 'mermaid-image-studio-document', version: 1, title, code: source, settings })
+  const doc = (title, source = code) => ({ title, code: source, settings })
   const backup = {
     ...initial, format: 'mermaid-image-studio-library', exportedAt: new Date().toISOString(),
     documents: [{ ...initial.documents[0], title: '导入的方案', code: 'graph TD\nC --> D' }],
   }
-  store(filename(name), doc(name))
-  store(filename('系统架构'), doc('系统架构'))
+  storeDoc(filename(name), doc(name))
+  storeDoc(filename('系统架构'), doc('系统架构'))
   store('项目归档.mermaid-library.json', JSON.stringify(backup))
   const editor = page.locator('.code-input')
   const picker = page.getByRole('dialog', { name: '切换文档' })
@@ -68,7 +68,7 @@ try {
   await status('WebDAV 已同步')
   assert.equal(await editor.inputValue(), code)
   assert.equal((await read()).documents.length, 2)
-  assert.equal(reads(), 1)
+  assert.equal(reads(), 2)
   assert.equal(await manager.count(), 0)
 
   await open()
@@ -82,7 +82,7 @@ try {
   await status('WebDAV 已同步')
   assert.equal((await read()).documents.length, 2)
   const changed = code + ' --> C[主管审核]'
-  store(filename(name), doc('订单终版', changed))
+  storeDoc(filename(name), doc('订单终版', changed))
   await open()
   await click('刷新远端列表', picker)
   await row(name).getByText(/远端有变化/).waitFor()
@@ -111,7 +111,7 @@ try {
   await search.press('Escape')
   await closed()
   second.release()
-  store(filename('系统架构'), doc('架构终版'))
+  storeDoc(filename('系统架构'), doc('架构终版'))
   await open()
   await click('刷新远端列表', picker)
   await search.fill('架构终版')
@@ -123,7 +123,7 @@ try {
   assert.equal((await read()).documents.length, 2)
   await search.fill('系统架构')
   await row('架构终版').waitFor()
-  store(filename('系统架构'), doc('系统架构'))
+  storeDoc(filename('系统架构'), doc('系统架构'))
   await click('刷新远端列表', picker)
   await row('系统架构').waitFor()
   await search.fill('')
@@ -145,7 +145,7 @@ try {
   console.log('Picker · cancel and Escape during slow read, library preview and explicit merge OK')
 
   const batch = Array.from({ length: 500 }, (_, i) => '部门项目 ' + String(i + 1).padStart(3, '0'))
-  for (const title of batch) store(filename(title), doc(title))
+  for (const title of batch) storeDoc(filename(title), doc(title))
   await page.evaluate(({ key, size }) => {
     const library = JSON.parse(localStorage.getItem(key))
     const seed = library.documents[0]
@@ -222,7 +222,8 @@ try {
   await click('关闭文档管理', manager)
   console.log('Manager · large remote and local lists scroll to last item and search every row OK')
 
-  files.set(filename('损坏文件'), { source: 'not JSON', etag: '"broken"' })
+  storeDoc(filename('损坏文件'), doc('损坏文件'))
+  files.set(metaName(filename('损坏文件')), { source: 'not JSON', etag: '"broken"' })
   await open()
   await click('刷新远端列表', picker)
   await search.fill('损坏文件')

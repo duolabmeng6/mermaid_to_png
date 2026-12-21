@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { pick } from './picker.mjs'
 import { studio } from './studio.mjs'
-import { base, calls, files, password, server, store, username } from './dav-fixture.mjs'
+import { base, calls, password, server, storeDoc, username, storedDoc } from './dav-fixture.mjs'
 
 const tree = [
   'mindmap', '  退款', '    审核', '      主管复核', '      客服处理',
@@ -10,13 +10,13 @@ const tree = [
   '    账务', '      入账', '      对账',
 ].join('\n')
 const title = '退款进度'
-const name = title + '.mermaid-studio.json'
+const name = title + '.md'
 try {
   await studio(async ({ page, editor, nodes, node, ready, button, exportSvg, shot }) => {
     page.setDefaultTimeout(15000)
     await ready()
     const { settings } = await page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1')).documents[0])
-    store(name, JSON.stringify({ format: 'mermaid-image-studio-document', version: 1, title, code: tree, settings }))
+    storeDoc(name, { title, code: tree, settings })
     await button('选择文档').click()
     await button('连接 WebDAV').click()
     const dialog = page.locator('.system-settings[open]')
@@ -83,7 +83,7 @@ try {
     await editor.press('Control+s')
     await page.waitForFunction(() => document.querySelector('.save-status').textContent.includes('已同步'))
     assert.equal(calls.filter(m => m === 'PUT').length, 1)
-    const shared = JSON.parse(files.get(name).source).code
+    const shared = storedDoc(name).code
     assert.match(shared, /mermaid-image-studio:fold:v1/)
     await page.reload()
     await page.getByText('共享视图', { exact: true }).waitFor()

@@ -2,76 +2,21 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
 import { pick } from './picker.mjs'
-import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
+import { syncDevice } from './sync-device.mjs'
+import { base, calls, files, options, password, pauseNext, server, storeDoc, username, storedDoc, metaName, requests } from './dav-fixture.mjs'
 
 const browser = await launch()
 const errors = []
 const title = '订单退款'
-const filename = title + '.mermaid-studio.json'
+const filename = title + '.md'
 const initial = 'flowchart TD\n  A[提交申请] --> B[客服审核]\n  B --> C[原路退款]'
 const next = initial.replace('B --> C', 'B --> D[主管审核]\n  D --> C')
 const puts = () => calls.filter(m => m === 'PUT').length
-const serverDoc = () => JSON.parse(files.get(filename).source)
+const serverDoc = () => storedDoc(filename)
 const shot = async (page, name) => {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
 }
-async function device() {
-  // Each page gets a different browser context, storage area and login.
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
-  page.setDefaultTimeout(10000)
-  page.on('pageerror', err => errors.push(err.message))
-  const editor = page.locator('.code-input')
-  const manager = page.locator('.manager[open]')
-  const panel = page.locator('.dav-panel')
-  const settings = page.locator('.system-settings[open]')
-  const menu = page.locator('.sync-panel')
-  const dialog = page.locator('.sync-dialog[open]')
-  const badge = page.locator('.save-status')
-  const library = () => page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1')))
-  const selected = async () => { const lib = await library(); return lib.documents.find(doc => doc.id === lib.activeId) }
-  const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
-  const state = text => badge.filter({ hasText: text }).waitFor()
-  const open = async () => { await click('管理文档'); await click('远端 WebDAV', manager); await panel.waitFor() }
-  const connect = async (user = username) => {
-    await open()
-    await click('连接 WebDAV', panel)
-    await settings.getByLabel('WebDAV 文件夹地址').fill(base)
-    await settings.getByLabel('用户名', { exact: true }).fill(user)
-    await settings.getByLabel('应用密码').fill(password)
-    await settings.getByLabel('记住地址和用户名').uncheck()
-    await click('连接 WebDAV', settings)
-    await settings.waitFor({ state: 'hidden' })
-    await panel.locator('.dav-bar').waitFor()
-  }
-  const close = () => click('关闭文档管理', manager)
-  const save = async (key = 'Control') => {
-    await editor.press(key + '+s')
-    await state('已同步')
-  }
-  const compare = async () => {
-    await state('版本冲突')
-    await badge.click()
-    await click('比较两个版本', menu)
-    await dialog.waitFor()
-  }
-  const focus = async () => {
-    await page.bringToFront()
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  }
-  const edit = async source => {
-    await page.bringToFront()
-    await editor.click()
-    await editor.fill(source)
-    assert.equal(await editor.inputValue(), source)
-  }
-  const code = async source => {
-    await page.waitForFunction(text => document.querySelector('.code-input').value === text, source)
-    await state('已同步')
-  }
-  await page.goto(app)
-  await state('已保存到本地')
-  return { page, editor, edit, manager, panel, settings, menu, dialog, badge, library, selected, click, state, open, connect, close, save, compare, focus, code }
-}
+const device = () => syncDevice(browser, errors)
 
 try {
   const a = await device()
@@ -90,7 +35,7 @@ try {
   await a.click('上传并关联', a.dialog)
   await a.manager.waitFor({ state: 'hidden' })
   await a.state('已同步')
-  assert.equal(puts(), 1)
+  assert.equal(puts(), 2)
   assert.equal((await a.selected()).sync.auto, true)
   assert.equal(serverDoc().code, initial)
   assert.equal(serverDoc().sync, undefined)
@@ -99,7 +44,7 @@ try {
   await insertParent.press('Tab')
   await field.fill('还在输入')
   await a.page.waitForTimeout(3300) // Longer than the automatic upload debounce.
-  assert.equal(puts(), 1)
+  assert.equal(puts(), 2)
   assert.equal((await a.selected()).code, initial)
   await shot(a.page, 'local-insert')
   await field.press('Escape')
@@ -119,7 +64,7 @@ try {
   await a.click('撤销上一步操作')
   await a.save()
   assert.equal(serverDoc().code, initial)
-  assert.equal(puts(), 1)
+  assert.equal(puts(), 2)
   console.log('Nodes · provisional label never uploaded or stored; named insert undone and redone in one step OK')
   await a.badge.press('ArrowDown')
   await a.menu.waitFor()
@@ -135,7 +80,7 @@ try {
   await b.dialog.getByLabel('远端文件名').fill(title)
   await b.click('上传并关联', b.dialog)
   await b.dialog.getByText(/同名文件/).waitFor()
-  assert.equal(puts(), 1)
+  assert.equal(puts(), 2)
   assert.equal((await b.selected()).sync, undefined)
   await b.click('取消', b.dialog)
   await shot(b.page, 'sync-remote')
@@ -152,12 +97,15 @@ try {
   await b.click('继续编辑', b.panel)
   await b.state('已同步')
   assert.equal((await b.library()).documents.length, 2)
+  const beginEdit = requests.length
   await a.edit(next)
   await pick(a.page.getByRole('combobox', { name: '图表主题' }), 'forest')
   await a.state('待同步')
   assert.equal(serverDoc().code, initial)
   await a.save('Meta')
   assert.equal(serverDoc().code, next)
+  assert.equal(serverDoc().settings.theme, 'forest')
+  assert.deepEqual(requests.slice(beginEdit).filter(r => r.method === 'PUT').map(r => r.name), [filename, metaName(filename)])
   await b.focus()
   await b.code(next)
   assert.equal((await b.selected()).settings.theme, 'forest')
@@ -179,14 +127,14 @@ try {
   await b.click('关闭', history)
   await history.waitFor({ state: 'detached' })
   assert.equal(await b.editor.inputValue(), next)
-  assert.equal(puts(), 2)
+  assert.equal(puts(), 4)
   await b.edit(next + '\n  C --> N[本机操作]')
   await undo.click()
   assert.equal(await b.editor.inputValue(), next)
   assert.ok(await undo.isDisabled())
   await shot(b.page, 'undo-boundary')
   await b.save()
-  assert.equal(puts(), 2)
+  assert.equal(puts(), 4)
   console.log('WebDAV · explicit association, separate PCs, shortcuts, remote pull, styles and deduplication OK')
 
   // A paused write cannot acknowledge newer keystrokes. A second manual save
@@ -203,7 +151,7 @@ try {
   slow.release()
   await a.state('已同步')
   assert.equal(serverDoc().code, latest)
-  assert.equal(puts(), 4)
+  assert.equal(puts(), 6)
   await b.focus()
   await b.code(latest)
   const local = latest.replace('退款短信', '短信和邮件')
@@ -226,7 +174,7 @@ try {
   await shot(b.page, 'sync-compare')
   await b.click('只用本机版本', b.dialog)
   const newer = remote + '\n  E --> F[结束]'
-  store(filename, JSON.stringify({ ...serverDoc(), code: newer }))
+  storeDoc(filename, { ...serverDoc(), code: newer })
   await b.click('确认覆盖远端', b.dialog)
   await b.dialog.getByText(/版本已变化/).waitFor()
   assert.equal(serverDoc().code, newer)
@@ -237,7 +185,7 @@ try {
   const after = (await b.library()).documents
   assert.equal(after.length, 3)
   assert.equal(after.find(doc => doc.sync).code, newer)
-  assert.equal(puts(), 5)
+  assert.equal(puts(), 7)
   console.log('WebDAV · queued Ctrl+S, conflict, stale-decision guard and local copy OK')
 
   await a.focus()
@@ -313,6 +261,7 @@ try {
   await a.save()
   assert.equal(serverDoc().code, next)
   files.delete(filename)
+  files.delete(metaName(filename))
   const writes = puts()
   await a.edit(initial)
   await a.editor.press('Control+s')
@@ -340,7 +289,7 @@ try {
   await titleInput.press('Meta+s')
   await a.state('已同步')
   assert.equal(serverDoc().title, '售后退款')
-  assert.equal(files.size, 1)
+  assert.equal(files.size, 2)
   const node = a.page.locator('.diagram .is-node-editable[data-id="B"]')
   const draft = a.page.locator('.inline-node-editor')
   await node.dblclick()
@@ -351,7 +300,7 @@ try {
   assert.match(serverDoc().code, /人工审核/)
   // The active editor may have opened after a background check was sent.
   const stale = pauseNext('GET')
-  store(filename, JSON.stringify({ ...serverDoc(), code: next }))
+  storeDoc(filename, { ...serverDoc(), code: next })
   await a.focus()
   await stale.reached()
   await node.dblclick()
@@ -479,7 +428,7 @@ try {
   await c.close()
   await checkOriginal()
   const replacement = 'flowchart TD\nA[新的云端文档] --> B'
-  store(filename, JSON.stringify({ ...serverDoc(), code: replacement }))
+  storeDoc(filename, { ...serverDoc(), code: replacement })
   await c.click('继续同步', c.dialog)
   await c.dialog.getByRole('alert').filter({ hasText: '版本已变化' }).waitFor()
   assert.equal((await c.selected()).sync, undefined)
@@ -496,6 +445,7 @@ try {
   assert.equal((await c.selected()).sync.name, filename)
   await trashAndRestore()
   files.delete(filename)
+  files.delete(metaName(filename))
   await c.click('核对原云端文件', notice)
   await notice.getByText(/未找到远端文件/).waitFor()
   await c.click('仅保留本地', notice)

@@ -4,8 +4,10 @@ import type { WorkDocuments } from '../composables/useWorkDocuments'
 import { Cloud, CloudUpload, Download, FileText, Link2Off, Monitor, Split, X } from '@lucide/vue'
 import type { DavSync, Resolution, RestoreCheck } from '../composables/useDavSync'
 import { cloudTitle } from '../utils/webDav'
+import { MARKDOWN_EXTENSION } from '../utils/davMarkdown'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
 import { getThemePreset } from '../data/themePresets'
+import DavDocumentFiles from './DavDocumentFiles.vue'
 import SourcePreview from './SourcePreview.vue'
 import { changedSettings, syncPreview } from '../utils/syncPreview'
 import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
@@ -99,17 +101,18 @@ async function submit() {
         <button type="button" class="quiet" :disabled="busy" aria-label="关闭" @click="dialog?.close()"><X :size="17" /></button>
       </header>
       <template v-if="action === 'bind'">
-        <p v-if="cloud">「{{ cloud.title }}」会保留在本地，后续修改自动同步至此 WebDAV 目录。</p>
-        <p v-else>上传为新文件并保留本地文档，后续修改自动同步。</p>
+        <p v-if="cloud">「{{ cloud.title }}」会保留在本地，后续修改自动同步。</p>
+        <p v-else>保留本地文档，停止编辑 3 秒后自动同步到 WebDAV。</p>
         <label class="field">远端文件名
           <span class="name">
             <FileText :size="16" /><input v-model="name" aria-label="远端文件名" :disabled="busy" required maxlength="80" autofocus />
-            <small>{{ DOCUMENT_EXTENSION }}</small>
+            <small>{{ MARKDOWN_EXTENSION }}</small>
           </span>
         </label>
-        <div class="folder" :title="connection?.base">{{ connection?.base }}</div>
-        <p v-if="cloud" class="hint">这里只设置云端文件名，不会改动本地标题或覆盖已有文件。</p>
-        <p v-else class="hint">停止编辑 3 秒后自动上传名称、源码和出图设置。可在顶部保存状态中关闭。</p>
+        <DavDocumentFiles :stem="name" />
+        <div class="destination"><Cloud :size="14" /><span class="folder" :title="connection?.base">{{ connection?.base }}</span></div>
+        <p v-if="cloud" class="hint">更改文件名不会改动本地标题，也不会覆盖已有文件。</p>
+        <p v-else class="hint">纯图表会自动加上 Mermaid 代码块，已有 Markdown 保留原文。</p>
       </template>
       <template v-else-if="action === 'unlink'">
         <p>解除「{{ active?.title }}」的关联后，修改只保存在本地。两边的文件都会保留。</p>
@@ -205,6 +208,8 @@ p { margin: 14px 0 18px; color: var(--text-secondary); overflow-wrap: anywhere; 
 .name:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; }
 .name input { min-width: 0; flex: 1; height: 38px; font: inherit; color: var(--text-primary); border: 0; outline: none; }
 small, .hint, .folder { color: var(--text-muted); font-weight: 400; font-size: 12px; }
+.destination { margin-top: 12px; display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.destination svg { flex: none; }
 .folder, strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .check { margin-top: 20px; cursor: pointer; }
 .check input { margin: 0; width: 15px; height: 15px; accent-color: var(--primary-strong); }

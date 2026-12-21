@@ -22,7 +22,7 @@ const hash = (text: unknown) => typeof text === 'string' && /^[0-9a-f]{64}$/.tes
 export function storedReceipt(value?: UploadReceipt): UploadReceipt | undefined {
   if (!value) return
   const { name, digest } = value
-  if (!hash(digest) || typeof name !== 'string' || !name.endsWith('.mermaid-studio.json') ||
+  if (!hash(digest) || typeof name !== 'string' || !(name.endsWith('.md') && name.length > 3) ||
     /[\\/\u0000-\u001f\u007f]|%(?:2e|2f|5c|25)/i.test(name)) return
   return { name, digest }
 }

@@ -37,6 +37,12 @@ export function diagramHeader(source: string) {
   }
 }
 
+const headers = /^(?:flowchart(?:-elk)?|graph|mindmap|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|sankey-beta|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture-beta|zenuml|requirementDiagram|radar-beta|treemap-beta|C4(?:Context|Container|Component|Dynamic|Deployment))\b/
+
+export function isDiagramSource(source: string) {
+  return headers.test(diagramHeader(source)?.text ?? '')
+}
+
 /** Join physical lines inside flowchart labels so edits, annotations and style
  * markers can only operate on complete statements outside the preamble. */
 export function scanMermaidSourceLines(source: string, header = diagramHeader(source)): MermaidSourceLine[] {

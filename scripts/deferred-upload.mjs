@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { app, base, calls, files, options, pauseNext, password, server, username, store } from './dav-fixture.mjs'
+import { app, base, calls, files, options, pauseNext, password, server, username, storeDoc, storedDoc } from './dav-fixture.mjs'
 import { launch } from './launch.mjs'
 
 const browser = await launch()
@@ -14,8 +14,8 @@ const editor = l('.code-input')
 const badge = l('.save-status')
 const state = text => badge.filter({ hasText: text }).waitFor()
 const click = (name, parent = page) => parent.getByRole('button', { name, exact: true }).click()
-const filename = title => title + '.mermaid-studio.json'
-const read = title => JSON.parse(files.get(filename(title)).source)
+const filename = title => title + '.md'
+const read = title => storedDoc(filename(title))
 const count = () => calls.filter(item => item === 'PUT').length
 const library = () => page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1')))
 const code = 'flowchart LR\nA[提交出差申请] --> B[财务审核]'
@@ -89,20 +89,20 @@ try {
   await state('已同步')
   assert.equal(read('出差报销').code, changed)
   assert.equal(read('出差报销').pendingUpload, undefined)
-  assert.equal(count(), 1)
+  assert.equal(count(), 2)
   assert.ok(!(await library()).documents.some(doc => doc.pendingUpload))
   await page.reload()
   await state('已同步')
-  assert.equal(count(), 1)
+  assert.equal(count(), 2)
   console.log('WebDAV · deferred creation, cancel, restart, account guard, latest source and single upload OK')
 
   // A different device created the name while this device was offline.
   await page.context().setOffline(true)
   await create('另一台也在编辑')
-  store(filename('另一台也在编辑'), JSON.stringify({ ...read('出差报销'), title: '云端先创建', code: changed }))
+  storeDoc(filename('另一台也在编辑'), { ...read('出差报销'), title: '云端先创建', code: changed })
   await page.context().setOffline(false)
   await state('云端保存失败')
-  assert.equal(count(), 1)
+  assert.equal(count(), 2)
   await click('重试保存')
   const rename = l('.sync-dialog[open]')
   await rename.waitFor()
@@ -111,7 +111,7 @@ try {
   await state('已同步')
   assert.equal(read('另一台也在编辑').code, changed)
   assert.equal(read('另一台也在编辑 2').code, code)
-  assert.equal(count(), 2)
+  assert.equal(count(), 4)
   console.log('WebDAV · deferred name conflict requires a distinct file, original preserved OK')
 
   // Only the in-memory test server sees files. No external service sees the assistant request.
@@ -141,7 +141,7 @@ try {
   assert.ok(await dialog.getByLabel('同时保存至云端').isChecked())
   await click('取消', dialog)
   assert.equal(await editor.inputValue(), code)
-  assert.equal(count(), 2)
+  assert.equal(count(), 4)
   await click('另存为新文档')
   await dialog.getByLabel('文档名称').fill('设备签收')
   await shot('ai-new-document')
@@ -150,7 +150,7 @@ try {
   await state('已同步')
   assert.equal(await editor.inputValue(), generated)
   assert.equal(read('设备签收').code, generated)
-  assert.equal(count(), 3)
+  assert.equal(count(), 6)
   assert.equal(files.has(filename('保密草稿')), false)
   assert.deepEqual(errors, [])
   console.log('AI copy · user-selectable destination, cancel and confirmed cloud upload OK')
@@ -163,11 +163,11 @@ try {
   await page.context().setOffline(false)
   await page.goto(app)
   await state('已同步')
-  assert.equal(count(), 5)
+  assert.equal(count(), 10)
   for (const name of ['出差计划 A', '出差计划 B']) assert.equal(read(name).code, code)
   await page.reload()
   await state('已同步')
-  assert.equal(count(), 5)
+  assert.equal(count(), 10)
   assert.deepEqual(errors, [])
   console.log('WebDAV · multiple pending files survive a closed tab and resume once on automatic login OK')
   // A successful first PUT followed by an interrupted GET must only
@@ -188,7 +188,7 @@ try {
       await page.goto('about:blank')
     } finally { pending.release() }
     const other = code + ' --> Z[财务总监复核]'
-    if (changed) store(filename(title), JSON.stringify({ ...read(title), code: other }))
+    if (changed) storeDoc(filename(title), { ...read(title), code: other })
     await page.goto(app)
     if (changed) {
       await state('云端保存失败')
@@ -206,7 +206,7 @@ try {
       assert.equal(read(title).code, code)
       await shot('receipt-recovered')
     }
-    assert.equal(count(), before + 1)
+    assert.equal(count(), before + 2)
     const doc = (await library()).documents.find(doc => doc.title === title)
     assert.equal(doc.uploadReceipt, undefined)
     assert.equal(doc.pendingUpload, undefined)

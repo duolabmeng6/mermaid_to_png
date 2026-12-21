@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
-  Cloud, CloudUpload, Download, Eye, FileJson, Files, FolderOpen, LoaderCircle, RefreshCw, Search, Trash2, Upload, X,
+  Cloud, CloudUpload, Download, Eye, FileText, Files, FolderOpen, LoaderCircle, RefreshCw, Search, Trash2, Upload, X,
 } from '@lucide/vue'
 import { changeDav, createDav, DavDeleteConfirmation, displayName, isLibraryName, readDav, remoteName,
   type DavEntry, type DavFile } from '../utils/webDav'
 import { useListWindow } from '../composables/useListWindow'
 import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
-import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
+import DavDocumentFiles from './DavDocumentFiles.vue'
+import { companion, MARKDOWN_EXTENSION } from '../utils/davMarkdown'
+import { LIBRARY_EXTENSION, libraryFileName, serializeLibraryFile, type LibraryFile } from '../utils/libraryFile'
 import { serializeWorkDocument, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
 import DavTitleSearch from './DavTitleSearch.vue'
 import FileActions from './FileActions.vue'
@@ -48,11 +50,11 @@ const isLibrary = ref(false)
 const withTrash = ref(false)
 const localId = ref('')
 const documentOptions = computed(() => props.library.documents.map((doc, i) => ({
-  value: doc.id, label: (i + 1) + '. ' + doc.title + (doc.id === props.library.activeId ? '（当前）' : ''), icon: FileJson,
+  value: doc.id, label: (i + 1) + '. ' + doc.title + (doc.id === props.library.activeId ? '（当前）' : ''), icon: FileText,
 })))
 const localDoc = computed(() => props.library.documents.find(item => item.id === localId.value))
 const name = ref('')
-const extension = computed(() => isLibrary.value ? LIBRARY_EXTENSION : DOCUMENT_EXTENSION)
+const extension = computed(() => isLibrary.value ? LIBRARY_EXTENSION : MARKDOWN_EXTENSION)
 const blocked = computed(() => pending.value || props.disabled)
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 let current: AbortController | undefined
@@ -142,8 +144,13 @@ function submit() {
     void refresh(true)
   })
 }
-function download(file: DavFile) {
-  saveBlob(new Blob([file.source], { type: 'application/json' }), file.entry.name)
+function download(file: DavFile, config = false) {
+  if (config && file.kind === 'document') {
+    saveBlob(new Blob([file.config], { type: 'application/json' }), companion(file.entry.name))
+    return
+  }
+  const type = file.kind === 'document' ? 'text/markdown;charset=utf-8' : 'application/json'
+  saveBlob(new Blob([file.source], { type }), file.entry.name)
 }
 async function importFile(file: DavFile) {
   if (file.kind === 'library') {
@@ -235,12 +242,12 @@ onBeforeUnmount(() => {
           <div class="file-list">
             <div v-for="item in rows" :key="item.name" class="remote-row">
               <div class="remote-name">
-                <span class="kind"><component :is="isLibraryName(item.name) ? Files : FileJson" :size="17" /></span>
+                <span class="kind"><component :is="isLibraryName(item.name) ? Files : FileText" :size="17" /></span>
                 <div>
                   <button type="button" class="quiet" :title="item.name" :disabled="blocked || !canRequest"
                     @click="inspect(item, 'view')">{{ sync.titles.title(item) }}</button>
                   <small v-if="sync.titles.alias(item)" class="alias" :title="item.name">远端文件名 {{ item.name }}</small>
-                  <small v-else>{{ isLibraryName(item.name) ? '文档库备份' : '工坊文档' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
+                  <small v-else>{{ isLibraryName(item.name) ? '文档库备份' : 'Markdown · 含出图设置' }}{{ item.size === null ? '' : ' · ' + describeSize(item.size) }}</small>
                 </div>
               </div>
               <div class="location">
@@ -289,7 +296,7 @@ onBeforeUnmount(() => {
         </header>
         <div class="target" :title="connection?.base">
           <Cloud :size="16" />
-          <span>{{ connection?.base }}{{ selected?.entry.name }}</span>
+          <span>{{ connection?.base }}{{ selected?.kind === 'library' ? selected.entry.name : '' }}</span>
         </div>
         <template v-if="uploading">
           <p v-if="action === 'upload'">只上传这一次。后续编辑不会修改此备份，也不会改变现有同步关联。</p>
@@ -307,20 +314,22 @@ onBeforeUnmount(() => {
             <StudioSelect v-model="localId" label="选择本地文档" :disabled="blocked" :options="documentOptions"
               @update:model-value="suggestName" />
           </div>
-          <p v-if="action === 'upload'" class="backup-note">备份只保存当前版本，不会建立同步关联。</p>
           <label v-if="action === 'upload'">远端文件名
             <span class="file-name">
               <input v-model="name" aria-label="远端文件名" :disabled="blocked" required maxlength="80" /><small>{{ extension }}</small>
             </span>
           </label>
-          <p v-else class="warning">确认用上方本地内容覆盖远端文件？
+          <DavDocumentFiles v-if="!isLibrary" :stem="selected ? displayName(selected.entry) : name" />
+          <p v-if="action === 'update'" class="warning">确认用上方本地内容覆盖远端文件？
             <template v-if="selected?.kind === 'library'">远端原有的 {{ selected.file.library.documents.length }} 份文档及回收站内容将被替换。</template>
-            <template v-else>远端原有的「{{ selected?.document.title }}」将被替换。</template>
+            <template v-else>将更新「{{ selected?.document.title }}」的 Markdown 和同名配置文件。</template>
           </p>
         </template>
         <template v-else-if="selected">
           <h5 v-if="selected.kind === 'library'">文档库 · {{ selected.file.library.documents.length }} 份文档 · 回收站 {{ selected.file.library.trash?.length ?? 0 }} 份</h5>
           <h5 v-else>{{ selected.document.title }}</h5>
+          <DavDocumentFiles v-if="selected.kind === 'document'" :stem="displayName(selected.entry)"
+            :downloadable="action === 'view' || !!deletion" :disabled="blocked" @download="download(selected!, $event)" />
           <pre v-if="selected.kind === 'document'" tabindex="0">{{ selected.document.code.slice(0, 3000) || '空白文档' }}{{ selected.document.code.length > 3000 ? '…' : '' }}</pre>
           <ul v-else><li v-for="doc in selected.file.library.documents" :key="doc.id">{{ doc.title }}</li></ul>
           <p v-if="action === 'view' && selected.kind === 'document'">导入的本地副本独立保存，不会同步到远端。</p>
@@ -330,19 +339,19 @@ onBeforeUnmount(() => {
               <input v-model="typedName" class="confirm-name" aria-label="确认远端文件名" autocomplete="off" spellcheck="false" :readonly="blocked" />
             </label>
           </template>
-          <p v-else-if="action === 'remove'" class="warning">确认删除此远端文件？它不会进入本地回收站，本地文档不受影响。</p>
+          <p v-else-if="action === 'remove'" class="warning">{{ selected.kind === 'document' ? '确认删除远端 Markdown 和同名配置文件？' : '确认删除此远端文档库？' }}不会进入本地回收站，本地文档不受影响。</p>
         </template>
         <p v-if="error && dialog?.open" class="error" role="alert">{{ error }}</p>
         <footer>
           <button type="button" autofocus :disabled="blocked" @click="close">{{ action === 'view' ? '返回' : '取消' }}</button>
           <template v-if="action === 'view' && selected">
-            <button type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />下载文件</button>
+            <button v-if="selected.kind === 'library'" type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />下载文件</button>
             <button type="button" class="primary" :disabled="blocked" @click="importFile(selected)">
               {{ selected.kind === 'library' ? '导入全部文档' : '导入本地副本' }}
             </button>
           </template>
           <template v-else-if="deletion && selected">
-            <button type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />先下载副本</button>
+            <button v-if="selected.kind === 'library'" type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />先下载副本</button>
             <button type="submit" class="destructive" :disabled="blocked || !canRequest || typedName + extension !== deletion.name">直接删除远端文件</button>
           </template>
           <button v-else type="submit" :class="action === 'remove' ? 'destructive' : 'primary'" :disabled="blocked || !canRequest">

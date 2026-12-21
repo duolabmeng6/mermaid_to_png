@@ -8,7 +8,7 @@ import AutoUploadSwitch from './AutoUploadSwitch.vue'
 import DavAddress from './DavAddress.vue'
 import { useFloatingPanel } from '../composables/useFloatingPanel'
 import type { DavSync } from '../composables/useDavSync'
-import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
+import { MARKDOWN_EXTENSION } from '../utils/davMarkdown'
 
 const props = defineProps<{ sync: DavSync; status: string; disabled: boolean; invalid: boolean }>()
 const emit = defineEmits<{ cloud: []; manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
@@ -106,7 +106,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         <div class="symbol"><Cloud v-if="link" :size="20" /><HardDrive v-else :size="20" /></div>
         <div>
           <strong :title="link?.name">{{ link ? active?.title : '本地自动保存' }}</strong>
-          <small v-if="link && active?.title !== link.name.slice(0, -DOCUMENT_EXTENSION.length)" :title="link.name">远端文件名 {{ link.name }}</small>
+          <small v-if="link && active?.title !== link.name.slice(0, -MARKDOWN_EXTENSION.length)" :title="link.name">远端文件名 {{ link.name }}</small>
           <small>{{ link ? '上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
         </div>
       </header>

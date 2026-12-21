@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
@@ -10,6 +11,7 @@ const password = 'only-in-this-test'
 const auth = 'Basic ' + Buffer.from(username + ':' + password).toString('base64')
 const files = new Map()
 const calls = []
+const requests = []
 const folder = '/dav/'
 let version = 0
 const options = { conflict: false, malformed: false, expose: true }
@@ -31,6 +33,32 @@ function pauseNext(kind) {
 
 function store(name, source) {
   files.set(name, { source, etag: '"' + ++version + '"' })
+}
+// Keep raw resources in the fixture so the browser really has to send two
+// separate conditional requests. The seeded samples use ordinary LF fences.
+const metaName = name => name.replace(/\.md$/, '.mermaid-studio.json')
+function storeDoc(name, { title, settings, code, recovery }) {
+  assert.ok(name.endsWith('.md'))
+  const raw = /^(flowchart|graph|mindmap|sequenceDiagram)\b/.test(code.trimStart())
+  const fence = '\x60\x60\x60'
+  const finalNewline = raw && code.endsWith('\n')
+  store(name, raw ? fence + 'mermaid\n' + code + (finalNewline ? '' : '\n') + fence + '\n' : code)
+  store(metaName(name), JSON.stringify({
+    format: 'mermaid-image-studio-markdown', version: 1, title, settings, source: raw ? 'mermaid' : 'markdown',
+    ...(finalNewline ? { finalNewline } : {}), recovery,
+  }, null, 2))
+}
+function storedDoc(name = [...files.keys()].find(key => key.endsWith('.md'))) {
+  const meta = JSON.parse(files.get(metaName(name)).source)
+  assert.equal(meta.format, 'mermaid-image-studio-markdown')
+  assert.ok(!('code' in meta))
+  let code = files.get(name).source
+  if (meta.source === 'mermaid') {
+    const match = /^(\x60{3,})mermaid\r?\n([\s\S]*)\1\r?\n?$/.exec(code)
+    assert.ok(match, 'Expected a fenced Mermaid diagram')
+    code = meta.finalNewline ? match[2] : match[2].replace(/\r?\n$/, '')
+  }
+  return { ...meta, code }
 }
 function item(href, file, extra = '', code = 200) {
   return '<d:response><d:href>' + href + '</d:href><d:propstat><d:prop><d:resourcetype>' + extra +
@@ -64,6 +92,7 @@ const server = createServer(async (req, res) => {
   req.setEncoding('utf8')
   for await (const piece of req) body += piece
   const name = decodeURIComponent(url.slice(folder.length))
+  requests.push({ method, name, type: headers['content-type'], match: headers['if-match'], none: headers['if-none-match'] })
   if (options.before) await options.before(method, name, body)
   if (options.unavailable) {
     if (options.retryAfter) res.setHeader('Retry-After', options.retryAfter)
@@ -99,4 +128,4 @@ server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const base = 'http://127.0.0.1:' + server.address().port + folder
 
-export { app, username, password, files, calls, options, pauseNext, store, server, base }
+export { app, username, password, files, calls, requests, options, pauseNext, store, storeDoc, storedDoc, metaName, server, base }

@@ -171,7 +171,7 @@ describe('WebDAV 与本地写入的交错', () => {
     const doc = controls.active.value!
     const sent = serializeWorkDocument(doc)
     const account = '1'.repeat(64)
-    const receipt = { name: 'demo.mermaid-studio.json', digest: 'a'.repeat(64) }
+    const receipt = { name: 'demo.md', digest: 'a'.repeat(64) }
     const link = { ...receipt, account, syncedAt: new Date().toISOString(), auto: true, dirty: false }
     const created = controls.applySync(doc.id, undefined, { kind: 'created', account, receipt })
     expect(controls.writing.value).toBe(false)
@@ -190,7 +190,7 @@ describe('WebDAV 与本地写入的交错', () => {
   async function linked() {
     const test = await setup()
     const doc = test.controls.active.value!
-    const link = { account: '1'.repeat(64), name: 'demo.mermaid-studio.json', digest: 'a'.repeat(64),
+    const link = { account: '1'.repeat(64), name: 'demo.md', digest: 'a'.repeat(64),
       syncedAt: new Date().toISOString(), auto: true, dirty: false }
     const sent = serializeWorkDocument(doc)
     expect(await test.controls.applySync(doc.id, undefined, { kind: 'ack', link, sent })).toBe(true)
@@ -332,7 +332,7 @@ describe('WebDAV 与本地写入的交错', () => {
         case '标题': doc.title += '改动'; break
         case '出图设置': doc.settings.theme = 'dark'; break
         case '账号': doc.sync!.account = 'c'.repeat(64); break
-        case '文件名': doc.sync!.name = 'other.mermaid-studio.json'; break
+        case '文件名': doc.sync!.name = 'other.md'; break
         case '自动上传': doc.sync!.auto = false; break
         case '回收站': incoming.trash = [createWorkDocument(initial)]; break
         case '本页未保存': content.value.code = '我的草稿'; await nextTick(); break
@@ -425,7 +425,7 @@ describe('WebDAV 与本地写入的交错', () => {
     content.value.code = '继续编辑'
     expect(await controls.resolveRestored(id, link, choice)).toBe(false)
     expect(controls.active.value?.restoreHint).toEqual(link)
-    expect(await controls.applySync(id, undefined, { kind: 'ack', link: { ...link, name: '另一份.mermaid-studio.json' }, sent })).toBe(true)
+    expect(await controls.applySync(id, undefined, { kind: 'ack', link: { ...link, name: '另一份.md' }, sent })).toBe(true)
     expect(controls.active.value?.restoreHint).toBeUndefined()
     expect(await controls.resolveRestored(id, link)).toBe(false)
     expect(controls.active.value?.code).toBe('继续编辑')

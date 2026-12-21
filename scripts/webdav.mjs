@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, options, password, server, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, server, username, storedDoc, metaName } from './dav-fixture.mjs'
 
-const docName = '流程 1.mermaid-studio.json'
+const docName = '流程 1.md'
 const archiveName = '迁移.mermaid-library.json'
 const browser = await launch()
 try {
@@ -68,11 +68,11 @@ try {
   const row1 = row('流程 1')
   await row1.waitFor()
   const first = files.get(docName)
-  assert.equal(JSON.parse(first.source).code, original)
+  assert.equal(storedDoc(docName).code, original)
   await upload('流程 1')
   await dialog.getByText(/同名文件/).waitFor()
   assert.equal(files.get(docName), first)
-  assert.equal(calls.filter(m => m === 'PUT').length, 1)
+  assert.equal(calls.filter(m => m === 'PUT').length, 2)
   await click('取消', dialog)
   await upload('迁移', true)
   const archive = row('迁移')
@@ -86,9 +86,13 @@ try {
   await search.fill('')
   await more('查看', row1)
   assert.equal(await dialog.locator('pre').textContent(), original)
-  const [download] = await Promise.all([page.waitForEvent('download'), click('下载文件', dialog)])
+  if (process.env.SHOTS) await dialog.screenshot({ path: process.env.SHOTS + '/dav-view-files.png' })
+  const [download] = await Promise.all([page.waitForEvent('download'), click('下载 Markdown', dialog)])
   assert.equal(download.suggestedFilename(), docName)
   assert.equal(await readFile(await download.path(), 'utf8'), first.source)
+  const [metadata] = await Promise.all([page.waitForEvent('download'), click('下载配置', dialog)])
+  assert.equal(metadata.suggestedFilename(), metaName(docName))
+  assert.equal(await readFile(await metadata.path(), 'utf8'), files.get(metaName(docName)).source)
   await click('导入本地副本', dialog)
   await page.locator('.manager').waitFor({ state: 'hidden' })
   assert.equal(await editor.inputValue(), original)
@@ -97,7 +101,7 @@ try {
   await more('更新远端文件', row1)
   await click('确认更新', dialog)
   await wait('远端文件已更新。')
-  assert.equal(JSON.parse(files.get(docName).source).code, edited)
+  assert.equal(storedDoc(docName).code, edited)
   await more('更新远端文件', row1)
   await dialog.waitFor()
   const another = files.get(docName)
@@ -122,6 +126,7 @@ try {
   await wait('已删除远端文件，本地文档不变。')
   await row1.waitFor({ state: 'detached' })
   assert.ok(!files.has(docName))
+  assert.ok(!files.has(metaName(docName)))
   assert.equal(await editor.inputValue(), edited)
   options.manualDelete = true
   await upload('流程 1')
@@ -153,14 +158,15 @@ try {
   await typed.waitFor()
   assert.equal(await typed.inputValue(), '')
   assert.equal(await direct.isDisabled(), true)
-  const [copy] = await Promise.all([page.waitForEvent('download'), click('先下载副本', dialog)])
+  const [copy] = await Promise.all([page.waitForEvent('download'), click('下载 Markdown', dialog)])
   assert.equal(await readFile(await copy.path(), 'utf8'), previous)
   await typed.fill('流程 1')
   await direct.click()
   await wait('已删除远端文件，本地文档不变。')
   await row1.waitFor({ state: 'detached' })
-  assert.equal(deletions(), baseline + 3)
+  assert.equal(deletions(), baseline + 4)
   assert.ok(!files.has(docName))
+  assert.ok(!files.has(metaName(docName)))
   assert.equal(await editor.inputValue(), edited)
   options.manualDelete = false
   console.log('WebDAV · explicit delete fallback only for unsupported conditions, rejects changed content OK')

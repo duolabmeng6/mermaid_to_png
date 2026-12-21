@@ -1,7 +1,7 @@
 import { DEFAULT_SYSTEM_PROMPT, promptError } from './aiPrompt'
 import { referenceData, withoutPrivateMarkers } from './aiPrivacy'
 import type { ChatMessage } from './aiConnection'
-import { diagramHeader } from './mermaidSourceLines'
+import { diagramHeader, isDiagramSource } from './mermaidSourceLines'
 import { extractMermaidBlocks } from './extractMermaidBlocks'
 import { replaceMermaidBlockCode } from './editFlowchartNode'
 import { MAX_SOURCE_LENGTH, type DocumentSettings } from './workDocuments'
@@ -60,12 +60,6 @@ export function buildChatMessages(
     ? [referenceIntro[reference.kind], fence + 'mermaid', data.source, fence, ...attachments, '', '本轮用户需求', prompt].join('\n')
     : prompt
   return [{ role: 'system', content: systemPrompt }, ...messages, { role: 'user', content }]
-}
-
-const headers = /^(?:flowchart(?:-elk)?|graph|mindmap|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|sankey-beta|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture-beta|zenuml|requirementDiagram|radar-beta|treemap-beta|C4(?:Context|Container|Component|Dynamic|Deployment))\b/
-
-export function isDiagramSource(source: string) {
-  return headers.test(diagramHeader(source)?.text ?? '')
 }
 
 export function parseDiagramReply(reply: string): DiagramReply {

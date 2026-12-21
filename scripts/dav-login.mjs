@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, options, password, pauseNext, server, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, server, username, storedDoc } from './dav-fixture.mjs'
 
 const browser = await launch()
 const key = 'mermaid-image-studio:webdav:v1'
@@ -162,7 +162,7 @@ async function reconnect() {
   options.unavailable = 0
   await status('已同步')
   assert.equal(puts(), count + 1)
-  assert.equal(JSON.parse([...files.values()][0].source).code, latest)
+  assert.equal(storedDoc().code, latest)
   await d.settings()
   await d.text('已连接')
   console.log('WebDAV · live outage and continued editing resume exactly the newest linked auto draft OK')

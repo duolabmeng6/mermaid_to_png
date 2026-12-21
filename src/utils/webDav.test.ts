@@ -5,15 +5,21 @@ import {
   readDav, readSyncFile, remoteName, strongTag, suggestCloudCopy, type DavEntry,
 } from './webDav'
 import { createWorkDocument, readSettings, serializeWorkDocument } from './workDocuments'
+import { companion, splitDocument } from './davMarkdown'
 import { serializeLibraryFile } from './libraryFile'
 
 const base = 'https://example.test/dav/%E5%9B%BE/'
 const auth = { base, username: '测试用户', password: 'example:密码' }
 const signal = new AbortController().signal
-const entry: DavEntry = { name: remoteName('图 1', false), etag: '"a"', size: null, modified: null }
+const entry: DavEntry = { name: remoteName('图 1', false), etag: '"a"\n"b"', size: null, modified: null }
 const doc = createWorkDocument({ settings: readSettings(), code: 'flowchart TD\nA --> B' }, '订单')
 const source = serializeWorkDocument(doc)
-const result = (body = source, tag = entry.etag) => new Response(body, { headers: { etag: tag } })
+const pair = splitDocument(source)
+const archive = serializeLibraryFile({ version: 1, activeId: doc.id, documents: [doc] })
+const backup = { ...entry, name: remoteName('文档库', true), etag: '"archive"' }
+const result = (body = pair.markdown, tag = '"a"') => new Response(body, { headers: { etag: tag } })
+const config = (body = pair.config, tag = '"b"') => result(body, tag)
+const replies = () => mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(config())
 function mock() {
   const fn = vi.fn<typeof fetch>()
   vi.stubGlobal('fetch', fn)
@@ -40,7 +46,7 @@ describe('WebDAV 地址和文档范围', () => {
       'sub/', 'sub/../', '%2e%2e/图/', 'a%2f', 'a%252f', 'a%5c', '%00', '%E2%80%AE', 'bad%', 'https://u@example.test/dav/图/']) {
       expect(childName(base, href + name)).toBeUndefined()
     }
-    for (const href of [name + '?x', name + '#y', 'foo.json', 'a.zip', 'file.html', name + '/']) {
+    for (const href of [name + '?x', name + '#y', 'other.mermaid-studio.json', 'foo.json', 'a.zip', 'file.html', name + '/']) {
       expect(childName(base, href)).toBeUndefined()
     }
   })
@@ -63,7 +69,7 @@ describe('WebDAV 地址和文档范围', () => {
       const title = cloudTitle(parts.join(''), copy)
       if (copy > 1) expect(title.endsWith(' ' + copy)).toBe(true)
       const name = remoteName(title, false)
-      expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255)
+      expect(new TextEncoder().encode(companion(name)).length).toBeLessThanOrEqual(255)
       expect(childName(base, encodeURIComponent(name))).toBe(name)
     }))
   })
@@ -71,6 +77,9 @@ describe('WebDAV 地址和文档范围', () => {
     const entries = [{ ...entry, name: remoteName('RÉSUMÉ 2', false) }]
     const linked = (name: string) => name === remoteName('résumé 3', false)
     expect(suggestCloudCopy('résumé', entries, linked)).toBe('résumé 4')
+    // Hidden, unpaired resources must still reserve both filenames.
+    entries.push({ ...entry, name: 'résumé 4.mermaid-studio.json' }, { ...entry, name: 'résumé 5.md' })
+    expect(suggestCloudCopy('résumé', entries, linked)).toBe('résumé 6')
   })
   it('只接受带双引号的强 ETag', () => {
     expect(strongTag('"v-1:22"')).toBe('"v-1:22"')
@@ -80,17 +89,19 @@ describe('WebDAV 地址和文档范围', () => {
 
 describe('WebDAV 传输', () => {
   it('后台核对可复用强 ETag，304 不重新解析或上传，弱标记改为完整读取', async () => {
-    const fetch = mock().mockResolvedValueOnce(new Response(null, { status: 304 })).mockResolvedValueOnce(result())
+    const fetch = mock().mockImplementationOnce(async () => new Response(null, { status: 304 }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 })).mockResolvedValueOnce(result()).mockResolvedValueOnce(config())
     await expect(readSyncFile(auth, entry.name, signal, entry.etag)).resolves.toBeUndefined()
-    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', headers: { 'If-None-Match': entry.etag } })
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', headers: { 'If-None-Match': '"a"' } })
+    expect(fetch.mock.calls[1][1]?.headers).toMatchObject({ 'If-None-Match': '"b"' })
     const file = await readSyncFile(auth, entry.name, signal, 'W/"a"')
     expect(file?.document.code).toBe(doc.code)
-    expect(fetch.mock.calls[1][1]?.headers).not.toHaveProperty('If-None-Match')
+    expect(fetch.mock.calls[2][1]?.headers).not.toHaveProperty('If-None-Match')
     await expect(readSyncFile(auth, remoteName('整库', true), signal)).rejects.toThrow(/整库备份/)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
   it('使用 UTF-8 Basic，仅在指定服务器请求头发送，禁止重定向和 Cookie', async () => {
-    const fetch = mock().mockResolvedValueOnce(result())
+    const fetch = replies()
     const file = await readDav(auth, entry, signal)
     expect(file.kind).toBe('document')
     const [url, options] = fetch.mock.calls[0]
@@ -101,7 +112,8 @@ describe('WebDAV 传输', () => {
     })
     expect(options?.body).toBeUndefined()
     await expect(readDav(auth, { ...entry, name: '../' + entry.name }, signal)).rejects.toThrow(/文件名/)
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[1][0]).toBe(base + encodeURIComponent(companion(entry.name)))
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
   it('目录只取一层，匿名时不发认证头，拒绝外部实体和超长目录', async () => {
     const fetch = mock().mockResolvedValueOnce(new Response('<!DOCTYPE root>', { status: 207 }))
@@ -114,51 +126,57 @@ describe('WebDAV 传输', () => {
     for (let i = 0; i < 2; i++) await expect(listDav(auth, signal)).rejects.toThrow(/过大/)
   })
   it('没有强版本时允许下载，禁止改删，错误格式和截断文件不会写入', async () => {
-    const data = serializeLibraryFile({ version: 1, activeId: doc.id, documents: [doc] })
-    const fetch = mock().mockResolvedValueOnce(result(data, 'W/"a"')).mockResolvedValueOnce(result(data))
-      .mockResolvedValueOnce(result('{'))
-    const file = await readDav(auth, { ...entry, name: remoteName('库', true), etag: '' }, signal)
+    const fetch = mock().mockResolvedValueOnce(result(archive, 'W/"a"'))
+      .mockResolvedValueOnce(result()).mockResolvedValueOnce(config(source))
+      .mockResolvedValueOnce(result()).mockResolvedValueOnce(config('{'))
+    const file = await readDav(auth, { ...backup, etag: '' }, signal)
     expect(file.kind).toBe('library')
     for (const text of [source, null]) await expect(changeDav(auth, file, text, signal)).rejects.toThrow(/强 ETag/)
     for (let i = 0; i < 2; i++) await expect(readDav(auth, entry, signal)).rejects.toThrow(/损坏/)
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(5)
   })
   it('重新核对内容和版本，服务端 ETag 重用也能阻止旧确认覆盖新内容', async () => {
-    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(result(source + ' '))
-      .mockResolvedValueOnce(result(source, '"b"'))
+    const fetch = replies().mockResolvedValueOnce(result(pair.markdown + ' ')).mockResolvedValueOnce(config())
+      .mockResolvedValueOnce(result()).mockResolvedValueOnce(config(pair.config, '"new"'))
+      .mockResolvedValueOnce(result()).mockResolvedValueOnce(config(pair.config + ' '))
     const file = await readDav(auth, entry, signal)
-    for (const text of [source, null]) await expect(changeDav(auth, file, text, signal)).rejects.toThrow(/已变化/)
-    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'GET'])
+    for (const text of [source, null, source]) await expect(changeDav(auth, file, text, signal)).rejects.toThrow(/已变化/)
+    expect(fetch.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
   })
-  it('有强版本才执行条件更新和删除，最终写入冲突原样报告', async () => {
-    const fetch = mock().mockImplementation(async (_, options) =>
-      options?.method === 'GET' ? result() : new Response(null, { status: options?.method === 'PUT' ? 204 : 412 }))
-    const file = await readDav(auth, { ...entry, etag: '' }, signal)
-    await changeDav(auth, file, source, signal)
-    await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/412.*已变化/)
-    expect(fetch.mock.calls[2][1]).toMatchObject({ method: 'PUT', body: source, headers: { 'If-Match': '"a"' } })
-    expect(fetch.mock.calls[4][1]).toMatchObject({ method: 'DELETE', body: undefined, headers: { 'If-Match': '"a"' } })
+  it('正文和配置分别用各自的强版本更新，无变化的文件不重复上传', async () => {
+    const fetch = replies().mockResolvedValue(new Response(null, { status: 204 }))
+    const file = await readSyncFile(auth, entry.name, signal)
+    const change = { ...doc, code: doc.code + '\nB --> C' }
+    await writeSyncFile(auth, file, serializeWorkDocument(change), signal)
+    expect(fetch.mock.calls[2][1]).toMatchObject({ method: 'PUT', body: splitDocument(serializeWorkDocument(change)).markdown,
+      headers: { 'If-Match': '"a"', 'Content-Type': 'text/markdown; charset=utf-8' } })
+    await writeSyncFile(auth, file, serializeWorkDocument({ ...doc, title: '新标题' }), signal)
+    expect(fetch.mock.calls[3][1]).toMatchObject({ method: 'PUT', headers: { 'If-Match': '"b"' } })
+    expect(JSON.parse(fetch.mock.calls[3][1]?.body as string)).not.toHaveProperty('code')
+    await writeSyncFile(auth, file, source, signal)
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
   it('同一次同步使用刚读到的强版本，不重复读取或无条件重试', async () => {
-    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(new Response(null, { status: 412 }))
+    const fetch = replies().mockResolvedValueOnce(new Response(null, { status: 412 }))
     const file = await readSyncFile(auth, entry.name, signal)
-    await expect(writeSyncFile(auth, file, source, signal)).rejects.toThrow(/412/)
-    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'PUT'])
-    expect(fetch.mock.calls[1][1]?.headers).toMatchObject({ 'If-Match': file.entry.etag })
+    const update = serializeWorkDocument({ ...doc, code: 'gantt', title: '不同' })
+    await expect(writeSyncFile(auth, file, update, signal)).rejects.toThrow(/412/)
+    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'PUT'])
+    expect(fetch.mock.calls[2][1]?.headers).toMatchObject({ 'If-Match': '"a"' })
     file.entry.etag = ''
-    await expect(writeSyncFile(auth, file, source, signal)).rejects.toThrow(/强 ETag/)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    await expect(writeSyncFile(auth, file, update, signal)).rejects.toThrow(/强 ETag/)
+    expect(fetch).toHaveBeenCalledTimes(3)
   })
-  it('区分服务器不支持条件删除与版本冲突，保留文件且不泄露响应正文', async () => {
-    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(result())
+  it('区分服务器不支持条件删除与版本冲突，保留两份文件且不泄露响应正文', async () => {
+    const fetch = replies().mockResolvedValueOnce(result()).mockResolvedValueOnce(config())
       .mockResolvedValueOnce(new Response('Conditional mutation not supported\n', { status: 412 }))
     const file = await readDav(auth, entry, signal)
     await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/不支持.*删除.*文件已保留/)
-    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'DELETE'])
-    expect(fetch.mock.calls[2][1]?.headers).toMatchObject({ 'If-Match': file.entry.etag })
+    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'GET', 'GET', 'DELETE'])
+    expect(fetch.mock.calls[4][1]?.headers).toMatchObject({ 'If-Match': '"a"' })
   })
   it('仅针对明确不支持条件删除的文件单独确认，重新读取时内容和强版本都必须相同', async () => {
-    const fetch = mock().mockResolvedValueOnce(result()).mockResolvedValueOnce(result())
+    const fetch = replies().mockResolvedValueOnce(result()).mockResolvedValueOnce(config())
       .mockResolvedValueOnce(new Response('Conditional mutation not supported', { status: 412 }))
     const file = await readDav(auth, entry, signal)
     const challenge = await changeDav(auth, file, null, signal).catch((e: unknown) => e)
@@ -166,16 +184,36 @@ describe('WebDAV 传输', () => {
     await expect(challenge.confirm(auth, file, 'other', signal)).rejects.toThrow(/核对/)
     await expect(challenge.confirm({ ...auth, base: base + 'else/' }, file, entry.name, signal)).rejects.toThrow(/核对/)
     await expect(challenge.confirm({ ...auth, username: 'other' }, file, entry.name, signal)).rejects.toThrow(/核对/)
-    expect(fetch).toHaveBeenCalledTimes(3)
-    for (const response of [result(source + ' '), result(source, '"other"'), result(source, 'W/"a"')]) {
-      fetch.mockResolvedValueOnce(response)
+    expect(fetch).toHaveBeenCalledTimes(5)
+    for (const response of [config(pair.config + ' '), config(pair.config, '"other"')]) {
+      fetch.mockResolvedValueOnce(result()).mockResolvedValueOnce(response)
       await expect(challenge.confirm(auth, file, entry.name, signal)).rejects.toBeInstanceOf(DavRevisionConflict)
     }
     expect(fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(1)
-    fetch.mockResolvedValueOnce(result()).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    fetch.mockResolvedValueOnce(result()).mockResolvedValueOnce(config()).mockResolvedValue(new Response(null, { status: 204 }))
     await challenge.confirm(auth, file, entry.name, signal)
-    expect(fetch.mock.calls.at(-1)?.[1]?.method).toBe('DELETE')
-    expect(fetch.mock.calls.at(-1)?.[1]?.headers).not.toHaveProperty('If-Match')
+    for (const [, options] of fetch.mock.calls.slice(-2)) {
+      expect(options?.method).toBe('DELETE')
+      expect(options?.headers).not.toHaveProperty('If-Match')
+    }
+  })
+  it('任一文件更新都能打破 304 缓存，正文与出图设置组合成整份文档', async () => {
+    const newer = splitDocument(serializeWorkDocument({ ...doc, title: '外部修改' }))
+    const fetch = mock().mockResolvedValueOnce(new Response(null, { status: 304 }))
+      .mockResolvedValueOnce(config(newer.config, '"new"')).mockResolvedValueOnce(result())
+    const updated = await readSyncFile(auth, entry.name, signal, entry.etag)
+    expect(updated?.document).toMatchObject({ title: '外部修改', code: doc.code })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(updated?.entry.etag).not.toBe(entry.etag)
+  })
+  it('整库备份继续使用一份 JSON 和单一强版本进行条件更新和删除', async () => {
+    const fetch = mock().mockImplementation(async (_, options) => options?.method === 'GET'
+      ? result(archive, backup.etag) : new Response(null, { status: options?.method === 'PUT' ? 204 : 412 }))
+    const file = await readDav(auth, backup, signal)
+    await changeDav(auth, file, archive, signal)
+    await expect(changeDav(auth, file, null, signal)).rejects.toThrow(/412.*已变化/)
+    expect(fetch.mock.calls[2][1]).toMatchObject({ method: 'PUT', body: archive, headers: { 'If-Match': backup.etag } })
+    expect(fetch.mock.calls[4][1]).toMatchObject({ method: 'DELETE', headers: { 'If-Match': backup.etag } })
   })
   it('区分网络临时不可用和需要用户处理的拒绝、配置错误或版本冲突', async () => {
     const fetch = mock()
@@ -229,15 +267,15 @@ describe('WebDAV 传输', () => {
     const fetch = mock()
     for (const status of [401, 403, 404, 405, 409, 413, 423, 507]) {
       fetch.mockResolvedValueOnce(new Response('sensitive server response', { status }))
-      const request = readDav(auth, entry, signal)
+      const request = readDav(auth, backup, signal)
       await expect(request).rejects.toThrow('HTTP ' + status)
       await expect(request).rejects.not.toThrow('sensitive')
     }
     fetch.mockRejectedValueOnce(new TypeError('secret'))
-    await expect(readDav(auth, entry, signal)).rejects.toThrow(/CORS/)
+    await expect(readDav(auth, backup, signal)).rejects.toThrow(/CORS/)
     const abort = new AbortController()
     fetch.mockResolvedValueOnce(result())
-    const reading = readDav(auth, entry, abort.signal)
+    const reading = readDav(auth, backup, abort.signal)
     abort.abort()
     await expect(reading).rejects.toMatchObject({ name: 'AbortError' })
   })

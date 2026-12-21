@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, server, storeDoc, username, storedDoc } from './dav-fixture.mjs'
 
 const browser = await launch()
 const errors = []
@@ -25,8 +25,8 @@ const selected = async () => {
   return documents.find(doc => doc.id === activeId)
 }
 const puts = () => calls.filter(m => m === 'PUT').length
-const key = name => name + '.mermaid-studio.json'
-const read = name => JSON.parse(files.get(key(name)).source)
+const key = name => name + '.md'
+const read = name => storedDoc(key(name))
 const draft = 'flowchart TD\n  A[提交退款申请] --> B[客服审核]\n  B --> C[原路退款]'
 const latest = draft.replace('B --> C', 'B --> D[主管审核]\n  D --> C')
 async function shot(name, target = page) {
@@ -116,7 +116,7 @@ try {
   assert.equal(read(name).code, draft)
   await synced()
   assert.equal(read(name).code, latest)
-  assert.equal(puts(), 2)
+  assert.equal(puts(), 3)
   assert.equal(read(name).sync, undefined)
   assert.equal((await selected()).sync.auto, true)
   await status(/自动同步\s*·\s*\d+:\d+/)
@@ -171,18 +171,18 @@ try {
   await shot('cloud-collision', dialog)
   await click('保存至云端', dialog)
   await synced()
-  assert.equal(puts(), before + 1)
+  assert.equal(puts(), before + 2)
   assert.equal(files.get(key('售后跟进')), original)
   assert.equal(read('售后跟进 2').title, '售后跟进')
   // Neither new remote name was present in the cached listing at login.
-  store(key('发货清单'), original.source)
-  store(key('发货清单 2'), original.source)
+  storeDoc(key('发货清单'), read('售后跟进'))
+  storeDoc(key('发货清单 2'), read('售后跟进'))
   await create('发货清单')
   await cloud.click()
   await dialog.waitFor()
   assert.equal(await filename.inputValue(), '发货清单 3')
   await click('取消', dialog)
-  assert.equal(puts(), before + 1)
+  assert.equal(puts(), before + 2)
   console.log('Cloud save · creation defaults to sync, safe alternate filename without replacing an existing file OK')
 
   await create('仓库盘点')
@@ -191,25 +191,25 @@ try {
   await cloud.click()
   await status('云端待核对')
   await checkPicker('仓库盘点', '云端待核对')
-  assert.equal(puts(), count + 1)
+  assert.equal(puts(), count + 2)
   assert.equal((await selected()).sync, undefined)
   await shot('cloud-retry', page.locator('.document-bar'))
   options.failRead = false
   await click('重试保存')
   await synced()
-  assert.equal(puts(), count + 1)
+  assert.equal(puts(), count + 2)
   assert.equal((await selected()).sync.auto, true)
   await checkPicker('仓库盘点', 'WebDAV 已同步')
   await editor.fill(latest)
   await status('待同步')
-  store(key('仓库盘点'), JSON.stringify({ ...read('仓库盘点'), code: draft }))
+  storeDoc(key('仓库盘点'), { ...read('仓库盘点'), code: draft })
   await cloud.click()
   await status('版本冲突')
   await click('处理冲突')
   await button('保留两个版本', dialog).waitFor()
   assert.equal((await selected()).code, latest)
   assert.equal(read('仓库盘点').code, draft)
-  assert.equal(puts(), count + 1)
+  assert.equal(puts(), count + 2)
   await shot('cloud-conflict', dialog)
   await click('保留两个版本', dialog)
   await status('已保存到本地')
@@ -232,19 +232,19 @@ try {
   assert.ok(await cloud.isDisabled())
   await page.context().setOffline(false)
   await status('上传后自动同步')
-  assert.equal(puts(), count + 1)
+  assert.equal(puts(), count + 2)
   options.malformed = true
   await cloud.click()
   await status('云端保存失败')
   assert.equal((await selected()).sync, undefined)
-  assert.equal(puts(), count + 1)
+  assert.equal(puts(), count + 2)
   options.malformed = false
 
   // Another device creates the file between our listing and the conditional PUT.
   const race = pauseNext('PUT')
   await click('重试保存')
   await race.reached()
-  store(key('离线草稿'), JSON.stringify({ ...read(name), code: latest }))
+  storeDoc(key('离线草稿'), { ...read(name), code: latest })
   race.release()
   await dialog.waitFor()
   assert.equal(await filename.inputValue(), '离线草稿 2')

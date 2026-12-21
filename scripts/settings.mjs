@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, options, password, pauseNext, server, store, username } from './dav-fixture.mjs'
+import { app, base, calls, options, password, pauseNext, server, storeDoc, username, storedDoc, requests, metaName } from './dav-fixture.mjs'
 
 const browser = await launch()
 const errors = []
 const title = '新产品发布计划'
-const filename = title + '.mermaid-studio.json'
+const filename = title + '.md'
 const code = 'flowchart LR\n  A[准备] --> B[发布]'
 const changed = code + ' --> C[复盘]'
 const count = method => calls.filter(value => value === method).length
@@ -91,8 +91,9 @@ async function savedDefaults() {
   const creation = page.locator('.action-dialog[open]')
   const cloud = creation.getByLabel('同时保存至云端')
   const checkSwitch = (name, checked) => settings.getByRole('switch', { name, checked, exact: true })
-  const current = '默认同步测试.mermaid-studio.json'
+  const current = '默认同步测试.md'
   const before = count('PUT')
+  const begin = requests.length
   await click(page, '系统设置')
   await d.fill()
   await d.connect()
@@ -109,8 +110,11 @@ async function savedDefaults() {
   await editor.fill(code)
   await hasText(badge, 'WebDAV 待同步')
   await hasText(badge, 'WebDAV 已同步')
-  assert.equal(JSON.parse(files.get(current).source).code, code)
-  assert.equal(count('PUT'), before + 2)
+  assert.equal(storedDoc(current).code, code)
+  // Starting with a blank document and typing raw Mermaid changes the source format too.
+  assert.deepEqual(requests.slice(begin).filter(r => r.method === 'PUT').map(r => r.name),
+    [metaName(current), current, current, metaName(current)])
+  assert.equal(count('PUT'), before + 4)
 
   await click(page, '系统设置')
   await checkSwitch('新建文档默认同步', true).click()
@@ -133,7 +137,7 @@ async function savedDefaults() {
   await creation.waitFor()
   assert.ok(await cloud.isChecked())
   await click(creation, '取消')
-  assert.equal(count('PUT'), before + 2)
+  assert.equal(count('PUT'), before + 4)
   console.log('Settings · saved login and default sync after reload, independent new and current document preferences OK')
 }
 
@@ -204,8 +208,8 @@ try {
   await click(bind, '上传并关联')
   await hasText(a.badge, 'WebDAV 已同步')
   await a.badge.filter({ hasText: /自动同步\s*·\s*\d+:\d+/ }).waitFor()
-  assert.equal(count('PUT'), 1)
-  assert.equal(JSON.parse(files.get(filename).source).code, code)
+  assert.equal(count('PUT'), 2)
+  assert.equal(storedDoc(filename).code, code)
   console.log('Settings · one login, cancel, local default, keyboard actions and explicit association OK')
 
   await b.remoteShortcut()
@@ -252,8 +256,8 @@ try {
   const before = calls.length
   await b.editor.press('Control+s')
   await hasText(b.badge, 'WebDAV 已同步')
-  assert.deepEqual(calls.slice(before).filter(method => method !== 'OPTIONS'), ['GET', 'PUT', 'GET'])
-  assert.equal(JSON.parse(files.get(filename).source).code, changed)
+  assert.deepEqual(calls.slice(before).filter(method => method !== 'OPTIONS'), ['GET', 'GET', 'PUT', 'GET', 'GET'])
+  assert.equal(storedDoc(filename).code, changed)
   await a.page.bringToFront()
   await a.page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await a.page.waitForFunction(text => document.querySelector('.code-input').value === text, changed)
@@ -263,7 +267,7 @@ try {
   const reload = a.remote.getByRole('button', { name: '刷新', exact: true })
   await reload.click({ trial: true })
   const revised = changed + ' --> D[归档]'
-  store(filename, JSON.stringify({ ...JSON.parse(files.get(filename).source), code: revised }))
+  storeDoc(filename, { ...storedDoc(filename), code: revised })
   await reload.click()
   await hasText(a.badge, '远端有变化')
   assert.equal(await a.editor.inputValue(), changed)
@@ -287,11 +291,11 @@ try {
   await a.editor.fill(code)
   await a.editor.press('Control+s')
   await hasText(a.badge, '待连接同步')
-  assert.equal(JSON.parse(files.get(filename).source).code, revised)
+  assert.equal(storedDoc(filename).code, revised)
   assert.ok(!(await a.storage()).includes(password))
 
   const other = '另一份文件'
-  store(other + '.mermaid-studio.json', JSON.stringify({ ...JSON.parse(files.get(filename).source), title: other }))
+  storeDoc(other + '.md', { ...storedDoc(filename), title: other })
   await b.remoteShortcut()
   await hasText(b.remote, other)
   await shot(b.manager, 'settings-remote')
@@ -324,7 +328,7 @@ try {
   await hasText(b.settings, '已连接')
   await click(b.settings, '关闭设置')
   await hasText(b.badge, 'WebDAV 已同步')
-  assert.equal(JSON.parse(files.get(filename).source).code, code)
+  assert.equal(storedDoc(filename).code, code)
   assert.equal(count('PUT'), puts + 1)
   await b.remoteShortcut()
   await click(b.manager, '系统设置')
