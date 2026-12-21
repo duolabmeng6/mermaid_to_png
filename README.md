@@ -10,6 +10,14 @@
 
 [交互验收清单](docs/acceptance.md) · [离线使用和 WebDAV 配置](docs/offline-webdav.md) · [测试与性能报告](docs/verification.md)
 
+## 快速示例
+
+点击编辑器上方的 **快速示例**，可按分类浏览 39 个示例，也可以输入「ER图」「Markdown」或 `sequenceDiagram` 搜索。选中卡片后，在左侧试改源码，右侧实时预览。Markdown 多图示例会依次显示每个 Mermaid 代码块。
+
+![快速示例库](docs/images/quick-examples.png)
+
+点「回到原稿」即可放弃试改。需要保留时可另存为本地文档，也可以确认替换原稿。试用期间不会向 WebDAV 上传示例。
+
 ## 离线使用与整库迁移
 
 1. 打开[管理文档](docs/images/document-manager.png)，点左下角“下载离线版”，保存 HTML。也可[直接下载离线压缩包](https://my.rongyiapi.com/mermaid_to_png/mermaid-studio.zip)并解压。双击 HTML 即可离线编辑、预览和导出图片。程序文件不包含个人文档。

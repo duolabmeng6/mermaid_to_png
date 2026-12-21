@@ -5,6 +5,7 @@ import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
 import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
+import { scanMermaid } from '../utils/extractMermaidBlocks'
 import { syncPreview } from '../utils/syncPreview'
 import SourcePreview from './SourcePreview.vue'
 import { REVISION_LIMIT } from '../utils/workDocuments'
@@ -33,7 +34,7 @@ const comparison = computed(() => [
 const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
-const image = ref('')
+const images = ref<string[]>([])
 const error = ref('')
 const title = computed(() => mode === 'clear' ? '清空文档内容' : confirming.value ?
   (example ? '替换整份文档' : '恢复此版本') : example ? '试用' + example.name + '示例' : '版本历史')
@@ -41,18 +42,24 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 onMounted(() => dialog.value?.showModal())
 watch(draft, (code, _, cleanup) => {
   if (!example) return
-  image.value = error.value = ''
+  images.value = []
+  error.value = ''
   if (!code.trim()) return
   const controller = new AbortController()
   const { signal } = controller
-  let url = ''
+  const urls: string[] = []
   const timer = window.setTimeout(async () => {
     try {
       const { theme, layout, nodeSizing, background } = doc.settings
-      const result = await renderMermaidDiagram(code, theme, layout, nodeSizing, { signal })
-      if (signal.aborted) return
-      url = URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme)))
-      image.value = url
+      const { blocks, open } = scanMermaid(code)
+      if (open) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
+      if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
+      for (const block of blocks) {
+        const result = await renderMermaidDiagram(block.code, theme, layout, nodeSizing, { signal })
+        if (signal.aborted) return
+        urls.push(URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme))))
+      }
+      images.value = urls
     } catch (e) {
       if (!signal.aborted) error.value = (e as Error).message || '暂时无法预览'
     }
@@ -60,7 +67,7 @@ watch(draft, (code, _, cleanup) => {
   cleanup(() => {
     window.clearTimeout(timer)
     controller.abort()
-    if (url) URL.revokeObjectURL(url)
+    urls.forEach(url => URL.revokeObjectURL(url))
   })
 }, { immediate: true })
 
@@ -108,8 +115,10 @@ function back() {
       <p class="hint">临时草稿 · 可直接试改。关闭后丢弃，不会改动原稿或上传到云端。</p>
       <div class="columns">
         <textarea v-model="draft" aria-label="试用示例源码" spellcheck="false" />
-        <div class="canvas">
-          <img v-if="image" :src="image" alt="示例预览">
+        <div class="canvas" :class="{ multiple: images.length > 1 }">
+          <template v-if="images.length">
+            <img v-for="(url, i) in images" :key="url" :src="url" :alt="images.length > 1 ? '示例预览 ' + (i+1) : '示例预览'">
+          </template>
           <pre v-else-if="error">{{ error }}</pre>
           <span v-else>{{ draft.trim() ? '正在绘图…' : '输入示例源码' }}</span>
         </div>
@@ -191,6 +200,7 @@ button:disabled { opacity: .5; cursor: default; }
 .comparison section:last-child h3 { color: var(--primary-strong); }
 textarea, .canvas, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
 .canvas { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; }
+.canvas.multiple { grid-template-rows: none; grid-auto-rows: minmax(170px, 1fr); gap: 12px; }
 .canvas pre { border: none; }
 .canvas img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-soft); }

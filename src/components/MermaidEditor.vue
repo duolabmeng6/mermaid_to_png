@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Code2,
   LoaderCircle,
+  LayoutGrid,
   History,
   Trash2,
 } from '@lucide/vue'
@@ -15,6 +16,8 @@ import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings }
 import type { EditorHistory, EditorSnapshot } from '../utils/editorSessions'
 import type { DiagramExample } from '../types/diagram'
 
+const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
+const browsing = ref(false)
 const props = defineProps<{
   modelValue: string
   examples: DiagramExample[]
@@ -267,7 +270,10 @@ watch(
 
     <div id="editor-content" v-show="!collapsed" class="editor-content">
       <div class="example-bar">
-        <span class="example-label">快速示例</span>
+        <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="浏览全部图表示例" @click="browsing = true">
+          <LayoutGrid :size="15" /><span>快速示例</span>
+        </button>
+        <ExampleGallery v-if="browsing" @close="browsing = false" @choose="emit('example', $event)" />
         <div class="example-list" aria-label="Mermaid 示例">
           <button
             v-for="example in examples"
@@ -440,9 +446,12 @@ watch(
   background: var(--surface-soft);
 }
 
+.example-label:hover { background: #e3e4ff; }
 .example-label {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  border: 0; border-radius: 7px; padding: 7px; background: #eeefff;
   flex: 0 0 auto;
-  color: var(--text-faint);
+  color: var(--primary-strong);
   font-size: 12px;
   font-weight: 650;
 }
@@ -646,7 +655,7 @@ watch(
   .editor-footer { padding-inline: 10px; gap: 6px; }
   .line-gutter { --gutter-width: 40px; padding-right: 9px; }
   .code-input { padding-inline: 12px; }
-  .example-label { display: none; }
+  .example-label span { display: none; }
   .text-button { padding-inline: 5px; }
 }
 
