@@ -131,6 +131,8 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
     assert.ok(await page.locator('.app-header').evaluate(el => el.scrollWidth <= el.clientWidth))
   }
   await click('完善当前图')
+  assert.equal(await chat.locator('.example.picked [role="status"]').textContent(), '已填入')
+  assert.ok(await draft.evaluate(el => el === document.activeElement))
   assert.match(await draft.inputValue(), /流程/)
   await draft.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
   await draft.press('Shift+Enter')

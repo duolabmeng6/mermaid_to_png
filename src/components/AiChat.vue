@@ -306,10 +306,12 @@ function handleKey(event: KeyboardEvent) {
         <div class="welcome-art" aria-hidden="true"><Sparkles :size="25" :stroke-width="1.8" /></div>
         <h3>想画一张什么图？</h3>
         <p>描述需求，先预览效果，再决定是否应用。</p>
-        <button v-for="(item, i) in examples" :key="i" class="example" type="button" :aria-label="item.label" @click="chooseExample(i)">
+        <button v-for="(item, i) in examples" :key="i" class="example" type="button"
+          :class="{ picked: prompt === item.text }" title="填入输入框，确认后发送" :aria-label="item.label" @click="chooseExample(i)">
           <span class="example-icon"><component :is="item.icon" :size="17" /></span>
           <span><strong>{{ item.label }}</strong><small>{{ item.text }}</small></span>
-          <ArrowUpRight :size="15" />
+          <span v-if="prompt === item.text" role="status">已填入</span>
+          <ArrowUpRight v-else :size="15" />
         </button>
       </div>
       <article v-for="(turn, i) in turns" :key="turn.id">
@@ -379,8 +381,6 @@ function handleKey(event: KeyboardEvent) {
   overflow: hidden; font-size: 13px; white-space: normal;
 }
 .ai-chat:not([hidden]) { display: flex; flex-direction: column; }
-@starting-style { .ai-chat:not([hidden]) { opacity: 0; translate: 0 5px; } }
-.ai-chat { transition: opacity .16s, translate .16s; }
 header, button, .controls, .reply-label, .waiting, .privacy, .error-actions { display: flex; align-items: center; gap: 6px; }
 header { min-height: 54px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--border); gap: 4px; }
 h2, h3, p, pre { margin: 0; }
@@ -405,6 +405,8 @@ h3 { margin-top: 12px; font-size: 18px; letter-spacing: -.3px; }
 .welcome p { font-size: 12.5px; color: var(--text-faint); margin: 6px 0 14px; }
 .example { justify-content: flex-start; width: 100%; padding: 9px 12px; text-align: left; gap: 11px; margin-top: 8px; border-radius: 11px; border: 1px solid var(--border); background: white; }
 .example:hover:enabled { background: #fafaff; border-color: #c5c5fa; }
+.example.picked:enabled { background: #f2f2ff; border-color: #8884ed; }
+.example [role="status"] { flex: none; color: #514ce4; font-size: 12px; }
 .example-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: #eeecff; color: #6455d5; }
 .example:nth-of-type(2) .example-icon { background: #e6f3ff; color: #2274b2; }
 .example:nth-of-type(3) .example-icon { background: #e1f7f1; color: #08755e; }
