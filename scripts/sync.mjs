@@ -244,10 +244,10 @@ try {
   await a.code(newer)
   await a.badge.click()
   await a.click('同步设置', a.menu)
-  const auto = a.settings.getByRole('switch', { name: '自动上传' })
+  const auto = a.settings.getByRole('switch', { name: '自动上传', exact: true })
   assert.equal(await auto.getAttribute('aria-checked'), 'false')
   await auto.click()
-  await a.settings.getByRole('switch', { name: '自动上传', checked: true }).waitFor()
+  await a.settings.getByRole('switch', { name: '自动上传', exact: true, checked: true }).waitFor()
   await a.page.keyboard.press('Escape')
   const beforeAuto = puts()
   const originalSettings = serverDoc().settings

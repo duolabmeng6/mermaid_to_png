@@ -4,7 +4,7 @@ import { RotateCcw, TextQuote, Undo2 } from '@lucide/vue'
 import { DEFAULT_SYSTEM_PROMPT, MAX_SYSTEM_PROMPT, promptError } from '../utils/aiPrompt'
 import { isComposingKey } from '../utils/editorInteraction'
 
-const props = defineProps<{ value: string; save: (text: string) => void }>()
+const props = defineProps<{ value: string; cloud: boolean; save: (text: string) => void }>()
 const emit = defineEmits<{ close: [saved: boolean] }>()
 const input = ref<HTMLTextAreaElement>()
 const original = ref(props.value)
@@ -99,7 +99,7 @@ function keydown(event: KeyboardEvent) {
           <button type="button" class="overwrite" @click="original = value">保留本次编辑</button>
         </p>
         <p v-else-if="validation || error" role="alert">{{ validation || error }}</p>
-        <p v-else>保存在本机，随每次提问发给所选模型。请勿填写密钥或隐私信息。</p>
+        <p v-else>{{ cloud ? '将同步到 WebDAV' : '保存在本机' }}，随每次提问发给模型。请勿填写密钥或隐私信息。</p>
         <span :class="{ warn: validation }">{{ draft.length }} / {{ MAX_SYSTEM_PROMPT }}</span>
       </div>
     </div>

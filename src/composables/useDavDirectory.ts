@@ -5,7 +5,7 @@ import {
   saveDavDefault, savedConnection, storePassword,
   writeProfile, type DavProfile, type Remember,
 } from '../utils/davCredentials'
-import { DavAuthenticationError, DavUnavailableError, davConnection, davSession, listDav, type DavConnection, type DavEntry, type DavSession } from '../utils/webDav'
+import { DavAuthenticationError, DavUnavailableError, davConnection, davSession, readDavDirectory, type DavConnection, type DavEntry, type DavSession } from '../utils/webDav'
 
 export function useDavDirectory(onRecovered: () => void) {
   const online = shallowRef(navigator.onLine)
@@ -23,6 +23,7 @@ export function useDavDirectory(onRecovered: () => void) {
   const connection = shallowRef<DavSession>()
   const expired = shallowRef(false)
   const entries = shallowRef<DavEntry[]>([])
+  const hasSettings = shallowRef(false)
   const profile = shallowRef(readProfile())
   const defaults = shallowRef(readDavDefaults())
   const saving = shallowRef(false)
@@ -105,13 +106,14 @@ export function useDavDirectory(onRecovered: () => void) {
       const session = await davSession(credentials)
       signal.throwIfAborted()
       if (reuse && saved !== profile.value) throw new Error('登录信息已更改，请重试。')
-      const items = await listDav(session, signal)
+      const items = await readDavDirectory(session, signal)
       signal.throwIfAborted()
       if (saved !== profile.value) throw new Error('登录信息已更改，请重试。')
       if (!reuse) await remember(session, choice, signal)
       else if (saved.paused) updateProfile({ ...saved, paused: false })
       signal.throwIfAborted()
-      entries.value = items
+      entries.value = items.documents
+      hasSettings.value = !!items.settings
       readAt = performance.now()
       expired.value = false
       stopped = false
@@ -229,9 +231,10 @@ export function useDavDirectory(onRecovered: () => void) {
   async function refresh(signal: AbortSignal) {
     const session = connection.value
     if (!session) return
-    const items = await listDav(session, signal)
+    const items = await readDavDirectory(session, signal)
     if (signal.aborted || connection.value !== session) return
-    entries.value = items
+    entries.value = items.documents
+    hasSettings.value = !!items.settings
     readAt = performance.now()
   }
 
@@ -276,7 +279,7 @@ export function useDavDirectory(onRecovered: () => void) {
     window.removeEventListener('offline', networkChanged)
   })
 
-  return { connection, entries, connect, disconnect, expired, handleFailure, refresh, invalidate,
+  return { connection, entries, hasSettings, connect, disconnect, expired, handleFailure, refresh, invalidate,
     online, canRequest, retrying, retryText, retryReason, retryNow, verified,
     profile, defaults, setCreateInCloud, saving, restoring, remember, forget, warning,
     isFresh: () => retrying.value || restoring.value || performance.now() - readAt < 10_000 }

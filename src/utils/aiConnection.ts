@@ -46,11 +46,11 @@ export function needsApiKey(base: string) {
   return aiProviders.slice(0, 3).some(provider => new URL(provider.base).hostname === new URL(base).hostname)
 }
 
-export function validateAiSettings(input: AiSettings, requireModel = true) {
+export function validateAiSettings(input: AiSettings, requireModel = true, requireKey = true) {
   const base = apiBase(input.base)
   const apiKey = input.apiKey.trim()
   const model = input.model.trim()
-  if (needsApiKey(base) && !apiKey) throw new Error('请填写此服务的 API 密钥。')
+  if (requireKey && needsApiKey(base) && !apiKey) throw new Error('请填写此服务的 API 密钥。')
   if (apiKey && !/^[!-~]+$/.test(apiKey)) throw new Error('密钥中不能包含空格、换行或非英文字符。')
   if (requireModel && !model) throw new Error('请从列表选择模型，或手动填写模型名称。')
   if (model.length > 256 || /[\r\n]/.test(model)) throw new Error('请检查模型名称。')
@@ -75,8 +75,9 @@ export function readAiSettings(): AiSettings | null {
   } catch { return null }
 }
 
-export function saveAiSettings(settings: AiSettings | null) {
-  const value = settings && validateAiSettings(settings)
+// A configuration downloaded without a key stays inactive until the user supplies it.
+export function saveAiSettings(settings: AiSettings | null, mode: 'save' | 'restore' = 'save') {
+  const value = settings && validateAiSettings(settings, true, mode === 'save')
   try {
     if (!value) localStorage.removeItem(AI_SETTINGS_KEY)
     else {

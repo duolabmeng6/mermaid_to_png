@@ -5,6 +5,8 @@ import {
   Monitor, Server, ShieldCheck, Split, UserRound,
 } from '@lucide/vue'
 import type { DavSync } from '../composables/useDavSync'
+import type { DavConfig } from '../composables/useDavConfig'
+import DavConfigPanel from './DavConfigPanel.vue'
 import type { DavConnection } from '../utils/webDav'
 import { sameAddress } from '../utils/davCredentials'
 import StorageBadge from './StorageBadge.vue'
@@ -12,7 +14,7 @@ import AutoUploadSwitch from './AutoUploadSwitch.vue'
 import DavAddress from './DavAddress.vue'
 import type { SettingsDestination } from './SystemSettings.vue'
 
-const props = defineProps<{ sync: DavSync; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
+const props = defineProps<{ sync: DavSync; configSync: DavConfig; disabled: boolean; active: boolean; canLink: boolean; hasLinks: boolean }>()
 const emit = defineEmits<{ navigate: [action: SettingsDestination]; connected: [] }>()
 const { directory, connection, connected, active: doc, online, busy, link, conflict, stateOf, setAutomatic } = props.sync
 const { profile, defaults, saving, restoring, warning, retrying, retryText, retryReason, canRequest } = directory
@@ -170,6 +172,7 @@ function disconnect() {
             <button type="button" :disabled="sync.uploading.value || saving" @click="disconnect">断开连接</button>
           </div>
         </div>
+        <DavConfigPanel :config="configSync" :active="active" />
         <AutoUploadSwitch label="新建文档默认同步" class="creation" :enabled="defaults.createInCloud"
           :disabled="saving" @change="directory.setCreateInCloud">
           {{ defaults.createInCloud ? '新建和 AI 另存默认同步。离线时先保存到本地，重连原目录后上传。创建时可取消。' :

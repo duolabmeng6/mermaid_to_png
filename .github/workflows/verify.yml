@@ -85,6 +85,7 @@ jobs:
             node scripts/webdav.mjs
             node scripts/dav-login.mjs
             node scripts/settings.mjs
+            node scripts/config-sync.mjs
             node scripts/cloud-save.mjs
             node scripts/deferred-upload.mjs
             node scripts/sync.mjs

@@ -10,7 +10,7 @@ import {
   saveAiSettings, type AiSettings,
 } from '../utils/aiConnection'
 
-const props = defineProps<{ settings: AiSettings | null; active: boolean }>()
+const props = defineProps<{ settings: AiSettings | null; active: boolean; cloud: boolean; includeKey: boolean }>()
 const emit = defineEmits<{ saved: [settings: AiSettings | null] }>()
 const draft = reactive({ ...(props.settings ?? defaultAiSettings()) })
 const normalized = computed(() => {
@@ -126,7 +126,7 @@ onBeforeUnmount(resetModels)
 
 <template>
   <div class="ai-settings">
-    <AiPromptEditor v-if="editPrompt" :value="systemPrompt" :save="savePrompt" @close="closePrompt" />
+    <AiPromptEditor v-if="editPrompt" :value="systemPrompt" :cloud="cloud" :save="savePrompt" @close="closePrompt" />
     <form v-show="!editPrompt" novalidate @submit.prevent="save()">
       <div class="fields">
         <div class="field">
@@ -172,6 +172,8 @@ onBeforeUnmount(resetModels)
           </div>
           <p>{{ draft.remember ? '密钥将明文保存在此浏览器，同站点脚本可读取。请只在个人设备上使用。' :
             '密钥仅保留在当前标签页。地址、模型和偏好保存在此浏览器。' }}</p>
+          <p v-if="cloud" class="warn">已开启 WebDAV 配置同步。{{ includeKey && draft.remember
+            ? '保存后也会上传密钥，能读取云端文件的人可还原。' : '会同步模型设置和系统提示词，不上传本次密钥。' }}</p>
           <p>测试仅发送测试消息。提问时，提示词、对话和引用的图表会发往所选服务。</p>
         </div>
         <p v-if="error" role="alert" class="warn">{{ error }}</p>

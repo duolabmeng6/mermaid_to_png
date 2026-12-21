@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Cloud, Download, FolderOpen, HardDrive, Settings, Sparkles, X } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'
+import type { DavConfig } from '../composables/useDavConfig'
 import type { AiSettings as AssistantSettings } from '../utils/aiConnection'
 import AiSettings from './AiSettings.vue'
 import DavSettings from './DavSettings.vue'
@@ -16,6 +17,7 @@ import DavSettings from './DavSettings.vue'
 const props = defineProps<{
   entry: SettingsEntry
   sync: DavSync
+  configSync: DavConfig
   documents: WorkDocuments
   ai: AssistantSettings | null
   disabled: boolean
@@ -23,7 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [destination?: SettingsDestination]; saved: [settings: AssistantSettings | null] }>()
 const tabs = {
   local: { name: '本地存储', icon: HardDrive, caption: '此浏览器中的文档与离线备份' },
-  dav: { name: 'WebDAV 同步', icon: Cloud, caption: '连接同一文件夹，在不同电脑上接着编辑' },
+  dav: { name: 'WebDAV 同步', icon: Cloud, caption: '在不同电脑上同步文档和系统配置' },
   ai: { name: 'AI 助手', icon: Sparkles, caption: '配置模型服务和系统提示词' },
 }
 const dialog = ref<HTMLDialogElement>()
@@ -109,9 +111,10 @@ onMounted(() => {
           <button type="button" class="primary" :disabled="busy" @click="close('local')"><FolderOpen :size="15" />管理本地文档</button>
         </footer>
       </template>
-      <DavSettings v-show="tab === 'dav'" :active="tab === 'dav'" :sync="sync" :disabled="busy"
+      <DavSettings v-show="tab === 'dav'" :active="tab === 'dav'" :sync="sync" :config-sync="configSync" :disabled="busy"
         :has-links="!!linked" :can-link="!temporary && status === '已保存'" @navigate="close" @connected="connected" />
-      <AiSettings v-show="tab === 'ai'" :key="aiRevision" :active="tab === 'ai'" :settings="ai" @saved="saved" />
+      <AiSettings v-show="tab === 'ai'" :key="aiRevision" :active="tab === 'ai'" :settings="ai"
+        :cloud="configSync.link.value.automatic" :include-key="configSync.link.value.includeKey" @saved="saved" />
     </section>
   </dialog>
 </template>

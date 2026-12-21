@@ -42,6 +42,11 @@ export class DavDeleteConfirmation extends Error {
 }
 
 const maxListingBytes = 2 * 1024 * 1024
+// A separate resource. Never accept this path from a document name or a DAV href.
+export const DAV_SETTINGS_FILE = 'mermaid-studio.settings.json'
+const settingsTarget = Symbol('settings')
+const maxSettingsBytes = 96 * 1024
+class MissingSettings extends Error {}
 
 // The same normalized account + directory identifies a destination while offline.
 export function davAccount({ base, username }: Pick<DavConnection, 'base' | 'username'>) {
@@ -120,7 +125,7 @@ export function suggestCloudCopy(title: string, entries: DavEntry[], linked: (na
 
 // Treat server hrefs as untrusted. Never send a credential, PUT or DELETE to a
 // URL from DAV XML. Only a decoded, direct child's filename can be reused.
-export function childName(base: string, href: string) {
+export function childName(base: string, href: string, includeSettings = false) {
   if (!href || /[?#\\\u0000-\u001f]|%(?:2f|5c)|(?:^|\/)(?:\.|%2e){1,2}\//i.test(href)) return
   try {
     const directory = new URL(base)
@@ -130,7 +135,7 @@ export function childName(base: string, href: string) {
     const prefix = decodeURIComponent(directory.pathname)
     if (!path.startsWith(prefix)) return
     const name = path.slice(prefix.length)
-    checkName(name)
+    if (!includeSettings || name !== DAV_SETTINGS_FILE) checkName(name)
     return name
   } catch { return }
 }
@@ -181,9 +186,10 @@ async function boundedText(response: Response, limit: number) {
 }
 
 async function request(connection: DavConnection, signal: AbortSignal,
-  method: 'PROPFIND' | 'GET' | 'PUT' | 'DELETE', name = '', body?: string, etag?: string) {
+  method: 'PROPFIND' | 'GET' | 'PUT' | 'DELETE', target: string | typeof settingsTarget = '', body?: string, etag?: string) {
   const { base, username, password } = davConnection(connection)
-  if (method !== 'PROPFIND') checkName(name)
+  const name = target === settingsTarget ? DAV_SETTINGS_FILE : target
+  if (method !== 'PROPFIND' && target !== settingsTarget) checkName(name)
   const headers: Record<string, string> = {}
   if (username) headers.Authorization = 'Basic ' + toBase64(new TextEncoder().encode(username + ':' + password))
   if (method === 'PROPFIND') {
@@ -212,9 +218,11 @@ async function request(connection: DavConnection, signal: AbortSignal,
         combined.throwIfAborted()
         if (reason.trim() === 'Conditional mutation not supported') {
           if (method === 'DELETE' && etag) throw new DavDeleteConfirmation(base, username, name, etag)
+          if (target === settingsTarget) throw new Error('服务器不支持带版本校验的写入，无法安全更新系统配置。')
           if (method === 'PUT') throw new Error('服务器不支持带版本校验的写入。请将本地文档另存为新文件。')
         }
       } else await response.body?.cancel().catch(() => {})
+      if (target === settingsTarget && method === 'GET' && response.status === 404) throw new MissingSettings()
       const text = 'HTTP ' + response.status + ' · ' + message(response.status)
       if (response.status === 401) throw new DavAuthenticationError(text)
       if (response.status === 412) throw new DavRevisionConflict(text)
@@ -224,7 +232,8 @@ async function request(connection: DavConnection, signal: AbortSignal,
       }
       throw new Error(text)
     }
-    const limit = method === 'PROPFIND' ? maxListingBytes : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
+    const limit = target === settingsTarget ? maxSettingsBytes : method === 'PROPFIND' ? maxListingBytes
+      : isLibraryName(name) ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES
     const source = method === 'GET' || method === 'PROPFIND' ? await boundedText(response, limit) : ''
     if ((method === 'PUT' || method === 'DELETE') && response.body) void boundedText(response, 4096).catch(() => {})
     combined.throwIfAborted()
@@ -237,7 +246,7 @@ async function request(connection: DavConnection, signal: AbortSignal,
   }
 }
 
-export async function listDav(connection: DavConnection, signal: AbortSignal): Promise<DavEntry[]> {
+export async function readDavDirectory(connection: DavConnection, signal: AbortSignal) {
   const { base } = davConnection(connection)
   const { source } = await request(connection, signal, 'PROPFIND', '', directoryBody)
   if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('不支持带文档类型声明的目录响应。')
@@ -250,7 +259,7 @@ export async function listDav(connection: DavConnection, signal: AbortSignal): P
   const text = (item: Element, key: string) => elements(item, key)[0]?.textContent?.trim() || ''
   const results = new Map<string, DavEntry>()
   for (const entry of elements(root, 'response')) {
-    const name = childName(base, text(entry, 'href'))
+    const name = childName(base, text(entry, 'href'), true)
     if (!name || elements(entry, 'collection').length) continue
     const properties = elements(entry, 'propstat').filter(p => /^HTTP\/\S+\s+200\b/i.test(text(p, 'status')))
     if (!properties.length) continue
@@ -262,7 +271,36 @@ export async function listDav(connection: DavConnection, signal: AbortSignal): P
       size: /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) ? Number(size) : null,
     })
   }
-  return [...results.values()].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.name.localeCompare(b.name))
+  const settings = results.get(DAV_SETTINGS_FILE)
+  results.delete(DAV_SETTINGS_FILE)
+  const documents = [...results.values()].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.name.localeCompare(b.name))
+  return { documents, settings }
+}
+
+export async function listDav(connection: DavConnection, signal: AbortSignal) {
+  return (await readDavDirectory(connection, signal)).documents
+}
+
+export async function readDavSettings(connection: DavConnection, signal: AbortSignal) {
+  try {
+    const file = await request(connection, signal, 'GET', settingsTarget)
+    if (file.etag) return file
+    // CORS may hide ETag on GET, while PROPFIND still includes it in the XML.
+    const { settings } = await readDavDirectory(connection, signal)
+    if (!settings?.etag) return file
+    const latest = await request(connection, signal, 'GET', settingsTarget)
+    if (latest.source !== file.source) throw new DavRevisionConflict(changed)
+    return { source: file.source, etag: latest.etag || settings.etag }
+  } catch (error) {
+    if (error instanceof MissingSettings) return null
+    throw error
+  }
+}
+
+export async function writeDavSettings(connection: DavConnection, source: string, previousTag: string | null, signal: AbortSignal) {
+  if (previousTag !== null && !strongTag(previousTag)) throw new Error('服务器未提供强 ETag，无法安全覆盖云端配置。')
+  if (new TextEncoder().encode(source).length > maxSettingsBytes) throw new Error('系统配置过大，请精简后重试。')
+  await request(connection, signal, 'PUT', settingsTarget, source, previousTag ?? undefined)
 }
 
 function decodeFile(entry: DavEntry, { source, etag }: { source: string; etag: string }): DavFile {

@@ -8,6 +8,7 @@ import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useWorkDocuments } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
+import { useDavConfig } from './composables/useDavConfig'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
 import type { SettingsEntry, SettingsDestination } from './components/SystemSettings.vue'
 import { AI_SETTINGS_KEY, readAiSettings, type AiSettings } from './utils/aiConnection'
@@ -246,6 +247,7 @@ const documentContent = computed<DocumentContent>(() => ({
 
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const sync = useDavSync(documents, showToast)
+const configSync = useDavConfig(sync.directory, aiSettings, showToast)
 const previousDraft = computed(() => documents.active.value?.revisions?.find(item => item.code.trim()))
 async function undoClear() {
   const doc = documents.active.value
@@ -292,6 +294,7 @@ function closeSettings(destination?: SettingsDestination) {
   if (destination) documentBar.value?.navigate(destination)
   else if (returnToChat) assistant.value?.focusChat()
   void nextTick(sync.afterDialogClose)
+  configSync.resume()
 }
 
 function saveAssistant(settings: AiSettings | null) {
@@ -938,7 +941,7 @@ onBeforeUnmount(() => {
     </header>
     <RestoredDocument v-if="documents.active.value?.restoreHint" :key="documentId" :sync="sync" :documents="documents"
       :doc="documents.active.value" @settings="settingsEntry = 'dav'" />
-    <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :documents="documents" :ai="aiSettings"
+    <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :config-sync="configSync" :documents="documents" :ai="aiSettings"
       :disabled="isExporting" @close="closeSettings" @saved="saveAssistant" />
 
     <SourceDialog v-if="sourceAction" :action="sourceAction" :documents="documents" :source="code"

@@ -17,5 +17,5 @@ export function useAiPrompt() {
     saveSystemPrompt(text)
     current.value = text
   }
-  return { systemPrompt: readonly(current), save }
+  return { systemPrompt: readonly(current), save, refresh }
 }
