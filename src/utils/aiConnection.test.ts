@@ -3,6 +3,7 @@ import {
   AI_SETTINGS_KEY, aiProviders, apiBase, chatCompletion, defaultAiSettings, fetchAiModels,
   preferredModel, readAiSettings, saveAiSettings, validateAiSettings, type ChatMessage,
 } from './aiConnection'
+import { AI_PROMPT_KEY, DEFAULT_SYSTEM_PROMPT, MAX_SYSTEM_PROMPT, readSystemPrompt, saveSystemPrompt } from './aiPrompt'
 
 const endpoint = 'https://api.xiaomimimo.com/v1'
 const settings = { ...defaultAiSettings(), base: endpoint, apiKey: 'unit-test-only', model: 'mimo-v2.6-flash' }
@@ -75,6 +76,43 @@ describe('本地助手配置', () => {
     localStorage.setItem = () => { throw new Error('Quota') }
     expect(() => saveAiSettings({ ...settings, apiKey: 'another-test' })).toThrow(/无法保存/)
     expect(readAiSettings()).toEqual(settings)
+  })
+})
+
+describe('本地系统提示词', () => {
+  it('可以先写提示词再配置模型，不复制密钥或改变标签页凭据版本', () => {
+    const local = memoryStorage('localStorage')
+    const session = memoryStorage('sessionStorage')
+    const rules = '你是绘图助手。\n完成用蓝色，失败用橙色。'
+    expect(readSystemPrompt()).toBe(DEFAULT_SYSTEM_PROMPT)
+    saveSystemPrompt(rules)
+    expect(readAiSettings()).toBeNull()
+    saveAiSettings(settings)
+    expect(readSystemPrompt()).toBe(rules)
+    const before = [local.get(AI_SETTINGS_KEY), ...session]
+    saveSystemPrompt(rules + '保留标题。')
+    expect([local.get(AI_SETTINGS_KEY), ...session]).toEqual(before)
+    expect(local.get(AI_PROMPT_KEY)).not.toContain(settings.apiKey)
+    saveSystemPrompt(DEFAULT_SYSTEM_PROMPT)
+    expect(local.has(AI_PROMPT_KEY)).toBe(false)
+    expect(readSystemPrompt()).toBe(DEFAULT_SYSTEM_PROMPT)
+    expect(readAiSettings()).toEqual(settings)
+  })
+  it('拒绝空白和超长文本，存储受限时保留上一份规则', () => {
+    const local = memoryStorage('localStorage')
+    const full = '图'.repeat(MAX_SYSTEM_PROMPT)
+    for (const bad of ['  \n', full + '图']) {
+      local.set(AI_PROMPT_KEY, bad)
+      expect(readSystemPrompt()).toBe(DEFAULT_SYSTEM_PROMPT)
+      saveSystemPrompt(full)
+      expect(() => saveSystemPrompt(bad)).toThrow()
+      expect(readSystemPrompt()).toBe(full)
+    }
+    localStorage.setItem = () => { throw new Error('Quota') }
+    expect(() => saveSystemPrompt('替代文本')).toThrow(/无法保存/)
+    expect(readSystemPrompt()).toBe(full)
+    localStorage.getItem = () => { throw new Error('SecurityError') }
+    expect(readSystemPrompt()).toBe(DEFAULT_SYSTEM_PROMPT)
   })
 })
 

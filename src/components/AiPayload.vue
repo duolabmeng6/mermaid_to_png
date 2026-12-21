@@ -2,10 +2,11 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Eye, ShieldCheck, X } from '@lucide/vue'
 import { buildChatMessages, type ChatTurn, type DiagramReference } from '../utils/aiDiagram'
+import { DEFAULT_SYSTEM_PROMPT } from '../utils/aiPrompt'
 import { referenceData } from '../utils/aiPrivacy'
 
 const props = defineProps<{
-  host: string; model: string; prompt: string; reference?: DiagramReference; history: ChatTurn[]
+  host: string; model: string; systemPrompt: string; prompt: string; reference?: DiagramReference; history: ChatTurn[]
 }>()
 const emit = defineEmits<{ close: []; send: [includeNotes: boolean] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -15,13 +16,14 @@ const preview = computed(() => {
   try {
     const data = props.reference && referenceData(props.reference.source)
     const canInclude = props.reference?.kind === 'editor' && !!data?.notes.length
-    const messages = buildChatMessages(props.prompt.trim() || '（还未输入问题）', props.reference, props.history, include.value && canInclude)
+    const messages = buildChatMessages(props.prompt.trim() || '（还未输入问题）', props.reference,
+      props.history, include.value && canInclude, props.systemPrompt)
     return { messages, data, canInclude }
   } catch (error) { return { error: (error as Error).message } }
 })
 onMounted(() => dialog.value?.showModal())
 // Consent is valid for this preview of this graph and endpoint only.
-watch([() => props.reference, () => props.host, () => props.model], () => { include.value = false })
+watch([() => props.reference, () => props.host, () => props.model, () => props.systemPrompt], () => { include.value = false })
 function confirm() {
   if (!preview.value.messages || !props.prompt.trim()) return
   dialog.value?.close()
@@ -52,7 +54,10 @@ function confirm() {
           <summary>附带的历史消息 · {{ preview.messages.length - 2 }} 条</summary>
           <div v-for="(m,i) in preview.messages.slice(1,-1)" :key="i"><b>{{ labels[m.role] }}</b><pre>{{ m.content }}</pre></div>
         </details>
-        <details><summary>系统绘图规则</summary><pre>{{ preview.messages[0].content }}</pre></details>
+        <details>
+          <summary>系统绘图规则 · {{ systemPrompt === DEFAULT_SYSTEM_PROMPT ? '默认提示词' : '自定义提示词' }}</summary>
+          <pre>{{ preview.messages[0].content }}</pre>
+        </details>
       </template>
     </section>
     <footer>

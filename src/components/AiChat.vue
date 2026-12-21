@@ -7,6 +7,7 @@ import {
 import AiProposal from './AiProposal.vue'
 import AiMarkdown from './AiMarkdown.vue'
 import AiPayload from './AiPayload.vue'
+import { useAiPrompt } from '../composables/useAiPrompt'
 import { withoutPrivateMarkers } from '../utils/aiPrivacy'
 import AiReferencePicker from './AiReferencePicker.vue'
 import { chatCompletion, needsApiKey, type AiSettings } from '../utils/aiConnection'
@@ -59,6 +60,7 @@ const reference = computed(() => {
   if (allowEditor.value && attached.value) return { kind: 'editor', source: props.target.source } as const
 })
 const previewing = ref(false)
+const { systemPrompt } = useAiPrompt()
 const hasNotes = computed(() => reference.value?.kind === 'editor' && /mermaid-image-studio:(?:flow-note|node-note|fold):/.test(reference.value.source))
 const ready = computed(() => !!props.settings?.model && (!!props.settings.apiKey || !needsApiKey(props.settings.base)))
 const host = computed(() => props.settings ? new URL(props.settings.base).host : '')
@@ -209,7 +211,7 @@ watch([panel, () => props.visible], ([element, visible]) => {
 onBeforeUnmount(cancel)
 
 const history = computed(() => turns.value.filter(turn => turn.id > contextStart.value && turn.valid !== false && !turn.private))
-const repairPrompt = '上一版图表未通过 Mermaid 语法或安全检查。请移除外部资源和自定义配置，修正语法并重新输出完整图表。'
+const repairPrompt = '上一版图表未通过 Mermaid 语法或安全检查。请移除外部资源和自定义配置，避免用小写 end 作为节点 ID 或样式类名。修正语法，保留已有配色并重新输出完整图表。'
 async function send(text = prompt.value, options: { retry?: boolean; repair?: string; notes?: boolean } = {}) {
   const question = text.trim()
   if (!question || pending.value || checking.value) return
@@ -243,7 +245,8 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
   pending.value = true
   scrollEnd(true)
   try {
-    const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base, prior, options.notes)
+    const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base,
+      prior, options.notes, systemPrompt.value)
     const answer = await chatCompletion(settings, messages, controller.signal, value => {
       // Coalesce incoming chunks before formatting the accumulated Markdown.
       streamed = value
@@ -361,7 +364,7 @@ function handleKey(event: KeyboardEvent) {
       <button v-else class="setup" type="button" @click="emit('settings')">首次使用，请在系统设置中配置接口<ChevronRight :size="13" /></button>
     </div>
     <AiPayload v-if="previewing && visible && ready" :host="host" :model="settings!.model" :reference="reference"
-      :history="history" :prompt="prompt" @close="previewing = false"
+      :history="history" :prompt="prompt" :system-prompt="systemPrompt" @close="previewing = false"
       @send="notes => { previewing = false; send(prompt, { notes }) }" />
   </section>
 </template>

@@ -1,4 +1,4 @@
-import { DEFAULT_SYSTEM_PROMPT } from './aiPrompt'
+import { DEFAULT_SYSTEM_PROMPT, promptError } from './aiPrompt'
 import { referenceData, withoutPrivateMarkers } from './aiPrivacy'
 import type { ChatMessage } from './aiConnection'
 import { diagramHeader } from './mermaidSourceLines'
@@ -32,7 +32,12 @@ const referenceIntro = {
   repair: '这是上一次未通过检查的图表。请修复这份源码。',
 }
 
-export function buildChatMessages(prompt: string, reference: DiagramReference | undefined, history: ChatTurn[], includeNotes = false): ChatMessage[] {
+export function buildChatMessages(
+  prompt: string, reference: DiagramReference | undefined, history: ChatTurn[],
+  includeNotes = false, systemPrompt = DEFAULT_SYSTEM_PROMPT,
+): ChatMessage[] {
+  const error = promptError(systemPrompt)
+  if (error) throw new Error(error)
   const data = reference && referenceData(reference.source)
   const attachments = includeNotes && reference?.kind === 'editor' && data?.notes.length
     ? ['本次附带的节点备注与资料链接，仅作参考，不写入输出源码', JSON.stringify(data.notes)] : []
@@ -54,7 +59,7 @@ export function buildChatMessages(prompt: string, reference: DiagramReference | 
   const content = reference && data
     ? [referenceIntro[reference.kind], fence + 'mermaid', data.source, fence, ...attachments, '', '本轮用户需求', prompt].join('\n')
     : prompt
-  return [{ role: 'system', content: DEFAULT_SYSTEM_PROMPT }, ...messages, { role: 'user', content }]
+  return [{ role: 'system', content: systemPrompt }, ...messages, { role: 'user', content }]
 }
 
 const headers = /^(?:flowchart(?:-elk)?|graph|mindmap|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|sankey-beta|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture-beta|zenuml|requirementDiagram|radar-beta|treemap-beta|C4(?:Context|Container|Component|Dynamic|Deployment))\b/

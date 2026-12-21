@@ -24,7 +24,7 @@ const emit = defineEmits<{ close: [destination?: SettingsDestination]; saved: [s
 const tabs = {
   local: { name: '本地存储', icon: HardDrive, caption: '此浏览器中的文档与离线备份' },
   dav: { name: 'WebDAV 同步', icon: Cloud, caption: '连接同一文件夹，在不同电脑上接着编辑' },
-  ai: { name: 'AI 助手', icon: Sparkles, caption: '配置兼容 OpenAI 的对话接口' },
+  ai: { name: 'AI 助手', icon: Sparkles, caption: '配置模型服务和系统提示词' },
 }
 const dialog = ref<HTMLDialogElement>()
 const tab = ref<Tab>(props.entry === 'local' || props.entry === 'ai' ? props.entry : 'dav')

@@ -35,6 +35,18 @@ describe('AI 对话上下文与方案', () => {
       expect(user.content).toContain(fenced(original))
     }
   })
+  it('自定义规则完整替换系统消息，不改变当前图、对话或本地安全检查', () => {
+    const rules = '图像工坊\n使用团队配色并输出 Mermaid 代码块。'
+    const history = [{ prompt: '生成流程', result: parseDiagramReply('上次说明\n' + fenced(flow)) }]
+    for (const kind of ['editor', 'previous', 'repair', undefined] as const) {
+      const base = kind && { kind, source: flow }
+      const messages = buildChatMessages('改图', base, history, false, rules)
+      expect(messages[0]).toEqual({ role: 'system', content: rules })
+      expect(messages.slice(1)).toEqual(buildChatMessages('改图', base, history).slice(1))
+    }
+    expect(() => buildChatMessages('绘图', undefined, [], false, '\n')).toThrow(/提示词/)
+    expect(() => checkGeneratedSource(flow + '\nclick A "https://example.test/"')).toThrow()
+  })
   it('只带当前图和最近对话，空白模式只发送问题及当前会话', () => {
     const history = Array.from({ length: 9 }, (_, i) => ({ prompt: 'Q' + i, result: parseDiagramReply('A' + i) }))
     const editor = { kind: 'editor', source: flow } as const

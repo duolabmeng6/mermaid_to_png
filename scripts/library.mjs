@@ -55,6 +55,7 @@ try {
   const a = await start()
   await a.page.evaluate(() => {
     localStorage.setItem('mermaid-image-studio:assistant:v1', JSON.stringify({ apiKey: 'never-export-test' }))
+    localStorage.setItem('mermaid-image-studio:assistant-prompt:v1', 'never-export-test-prompt')
     sessionStorage.setItem('not-a-document', 'never-export-test')
   })
   const name = a.page.locator('.document-picker input[aria-label="文档名称"]')
