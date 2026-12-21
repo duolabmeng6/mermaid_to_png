@@ -35,6 +35,7 @@ function labelLine(lines: string[], label: string) {
 // One-based line inside the currently rendered block. Never guess between identical labels.
 export function previewSourceLine(source: string, event: MouseEvent, nodeId?: string, target = event.target) {
   if (!(target instanceof Element) || !target.closest('.diagram svg')) return
+  if (/^json\s/i.test(source)) return Number(target.closest('[data-json-line]')?.getAttribute('data-json-line')) || undefined
   const edge = edgeAtPointer(event)
   if (edge) return locateFlowchartEdge(source, edge.edge)
   if (nodeId) {

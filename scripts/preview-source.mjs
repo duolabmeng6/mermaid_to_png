@@ -5,7 +5,7 @@ import { studio } from './studio.mjs'
 await studio(async ({ page, editor, load }) => {
   const samples = await page.evaluate(async () => (await import('/src/data/gallery.ts')).gallery)
   const labels = {
-    er: 'customer_id', markdown: '检查库存', flowchart: '补充需求', sequence: '显示实时预览',
+    json: 'browser', er: 'customer_id', markdown: '检查库存', flowchart: '补充需求', sequence: '显示实时预览',
     class: 'render()', gantt: '页面与编辑器', mindmap: '交通', state: '通过', journey: '比较价格',
     timeline: '原型设计', kanban: '设计评审', swimlane: '签收', event: 'Cart', fish: '交付延迟',
     cynefin: 'Complex', pie: '研发', xy: 'Jan', quadrant: '方案A', radar: 'alpha', sankey: 'Search',

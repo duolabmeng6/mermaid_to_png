@@ -1,3 +1,4 @@
+import { jsonDiagram } from '../utils/jsonDiagram'
 import { onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import mermaid from 'mermaid'
 import { RenderCache } from '../utils/renderCache'
@@ -138,6 +139,9 @@ async function renderDiagram(
   radial?: ReturnType<typeof radialLayout>,
 ): Promise<Template> {
   const selectedPreset = getThemePreset(selectedTheme)
+  const id = nextId()
+  const json = jsonDiagram(source, id, selectedPreset.mermaidTheme.endsWith('dark'))
+  if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
   const appearance = getAppearanceConfig(nodeSizing)
   mermaid.initialize({
     ...appearance,
@@ -174,7 +178,6 @@ async function renderDiagram(
   })
 
   if ('fonts' in document) await document.fonts.ready
-  const id = nextId()
   const { svg } = await mermaid.render(id, source)
   return {
     id,

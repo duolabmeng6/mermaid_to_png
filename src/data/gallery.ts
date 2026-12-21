@@ -3,6 +3,7 @@ import { diagramExamples } from './examples'
 const samples = [
   ["常用","er","ER 图","erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ ITEM : contains\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }"],
   ["常用","markdown","Markdown 多图","# 订单跟踪\n\n## 订单流程\n提交后检查库存。\n\n```mermaid\nflowchart LR\n  A[提交] --> B[检查库存] --> C[发货]\n```\n\n## 订单状态\n\n```mermaid\nstateDiagram-v2\n  待支付 --> 已支付\n  已支付 --> 已发货\n  待支付 --> 已取消\n```"],
+  ["常用", "json", "JSON 结构图", "json\n{\n  \"service\": \"checkout\",\n  \"engine\": \"studio\",\n  \"targets\": [\"browser\", \"node\", \"cli\"],\n  \"deterministic\": true\n}"],
   ["常用","mindmap","思维导图","mindmap\n  root((旅行计划))\n    行程\n      交通\n      住宿\n    预算\n      餐饮\n      门票"],
   ["常用","state","状态图","stateDiagram-v2\n  [*] --> 草稿\n  草稿 --> 审核中\n  审核中 --> 草稿 : 退回\n  审核中 --> 已发布 : 通过\n  已发布 --> [*]"],
   ["计划与流程","journey","用户旅程图","journey\n  section 购物\n    浏览商品: 5: 用户\n    比较价格: 3: 用户\n    提交订单: 4: 用户"],

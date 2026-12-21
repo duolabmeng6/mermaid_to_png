@@ -19,7 +19,7 @@ try {
         const ready = img => img.naturalWidth > 0
         if (document.querySelector('.samples')) result.dialog ??= ms
         if (images.length >= 8 && images.slice(0, 8).every(ready)) result.firstEight ??= ms
-        if (images.length === 39 && images.every(ready)) {
+        if (images.length === 40 && images.every(ready)) {
           return { ...result, all: ms, scripts: performance.getEntriesByType('resource').filter(e => e.name.endsWith('.js')).length }
         }
       }

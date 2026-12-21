@@ -7,13 +7,14 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   await page.goto(process.env.STUDIO_URL || 'http://localhost:5173')
   await page.locator('.render-status.is-valid').waitFor()
-  const ids = await page.evaluate(async () => {
+  const ids = await page.evaluate(async selected => {
     const { gallery } = await import('/src/data/gallery.ts')
     const { extractMermaidBlocks } = await import('/src/utils/extractMermaidBlocks.ts')
     const { renderMermaidDiagram } = await import('/src/composables/useMermaidRenderer.ts')
     const { createSvgBlob } = await import('/src/utils/exportDiagram.ts')
     const results = []
     for (const { id, code } of gallery) {
+      if (selected && id !== selected) continue
       const blocks = extractMermaidBlocks(code)
       if (!blocks.length) throw Error(id)
       const { svg } = await renderMermaidDiagram(blocks[0].code, 'default')
@@ -29,7 +30,7 @@ try {
       results.push(id)
     }
     return results
-  })
+  }, process.argv[2])
   await mkdir('src/assets/examples', { recursive: true })
   for (const id of ids) {
     const sample = page.locator('[data-sample="' + id + '"]')
