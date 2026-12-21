@@ -35,6 +35,8 @@ try {
   const cards = gallery.locator('.samples > button')
   await cards.first().waitFor()
   assert.equal(await cards.count(), 123)
+  assert.equal(await page.locator('.example-count').innerText(), '123')
+  assert.equal(await gallery.getByRole('status').innerText(), '123 个示例')
   await cards.locator('img').evaluateAll(images => images.forEach(img => { img.loading = 'eager' }))
   await page.waitForFunction(() => {
     const images = document.querySelectorAll('.samples img')
@@ -44,6 +46,7 @@ try {
   await click('中文案例', gallery)
   assert.equal(await cards.count(), 83)
   await gallery.getByLabel('搜索示例').fill('在线支付')
+  assert.equal(await gallery.getByRole('status').innerText(), '1 / 123 个示例')
   await click('在线支付时序图', gallery)
   await modal.locator('img').waitFor()
   assert.match(await modal.locator('textarea').inputValue(), /支付平台/)

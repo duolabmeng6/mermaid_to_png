@@ -18,6 +18,11 @@ import type { DiagramExample } from '../types/diagram'
 
 const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
 const browsing = ref(false)
+const exampleCount = ref<number>()
+onMounted(() => {
+  // Preload just the catalog. Images stay in the lazy gallery.
+  void import('../data/gallery').then(({ gallery }) => { exampleCount.value = gallery.length }).catch(() => {})
+})
 const props = defineProps<{
   modelValue: string
   examples: DiagramExample[]
@@ -275,7 +280,7 @@ watch(
     <div id="editor-content" v-show="!collapsed" class="editor-content">
       <div class="example-bar">
         <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="浏览全部图表示例" @click="browsing = true">
-          <LayoutGrid :size="15" /><span>快速示例</span>
+          <LayoutGrid :size="15" /><span>快速示例</span><b v-if="exampleCount" class="example-count">{{ exampleCount }}</b>
         </button>
         <ExampleGallery v-if="browsing" @close="browsing = false" @choose="emit('example', $event)" />
         <div class="example-list" aria-label="Mermaid 示例">
@@ -453,6 +458,7 @@ watch(
   background: var(--surface-soft);
 }
 
+.example-count { background: #dedfff; padding: 1px 5px; border-radius: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .example-label:hover { background: #e3e4ff; }
 .example-label {
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer;

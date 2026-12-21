@@ -10,9 +10,15 @@ const group = ref('全部')
 const query = ref('')
 const groups = ['全部', '中文案例', ...new Set(gallery.map(item => item.group))]
 const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
-const filtered = computed(() => gallery.filter(item =>
-  (group.value === '全部' || item.group === group.value || (group.value === '中文案例' && item.id.startsWith('cn-'))) &&
-  [item.name, item.id, item.code].some(text => normalize(text).includes(normalize(query.value)))))
+const matches = computed(() => {
+  const term = normalize(query.value)
+  return term ? gallery.filter(item => [item.name, item.id, item.code].some(text => normalize(text).includes(term))) : gallery
+})
+const sections = computed(() => groups.map(name => ({
+  name,
+  items: matches.value.filter(item => name === '全部' || (name === '中文案例' ? item.id.startsWith('cn-') : item.group === name)),
+})))
+const filtered = computed(() => sections.value.find(section => section.name === group.value)?.items ?? [])
 // Generated from the real diagrams by scripts/generate-examples.mjs.
 // Online builds load large thumbnails on scroll. The offline build embeds all images.
 const images = import.meta.glob<string>('../assets/examples/*.webp', {
@@ -30,12 +36,12 @@ function choose(item: DiagramExample) {
   <dialog ref="dialog" aria-labelledby="gallery-heading" @close="emit('close')">
     <header>
       <LayoutGrid :size="20" /><h2 id="gallery-heading">快速示例</h2>
-      <small>{{ filtered.length }} 个示例</small>
+      <small role="status">{{ group === '全部' && !query ? '' : filtered.length + ' / ' }}{{ gallery.length }} 个示例</small>
       <label><Search :size="16"/><input v-model="query" type="search" aria-label="搜索示例" placeholder="搜索图表或语法" autofocus /></label>
       <button aria-label="关闭示例库" type="button" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <nav aria-label="示例分类">
-      <button v-for="name in groups" :key="name" type="button" :aria-pressed="group === name" @click="group = name">{{ name }}</button>
+      <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="group = name">{{ name }}<span>{{ items.length }}</span></button>
     </nav>
     <div :key="group + query" class="samples">
       <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name" @click="choose(item)">
@@ -59,6 +65,8 @@ label:focus-within { border-color: var(--primary); }
 input { border: none; outline: none; font: inherit; }
 button { background: transparent; font: 550 13px var(--font-sans); border: none; color: var(--text-secondary); cursor: pointer; padding: 8px 12px; border-radius: 8px; }
 button:hover, button[aria-pressed=true] { color: var(--primary-strong); background: #eeefff; }
+nav button { gap: 5px; padding-inline: 9px; }
+nav span { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
 nav { padding: 0 24px 14px; gap: 4px; flex-wrap: wrap; }
 .samples { height: min(520px, 60dvh); padding: 18px 22px; background: var(--surface-soft); display: grid; grid-template-columns: repeat(auto-fill,minmax(210px,1fr)); align-content: start; gap: 14px; overflow: auto; }
 .samples > button { display: block; min-width: 0; background: white; border-radius: 12px; padding: 0; border: 1px solid var(--border); }
