@@ -59,7 +59,26 @@ await studio(async ({ page, button, node, shot }) => {
   await page.getByLabel('节点名称', { exact: true }).fill('提交报销申请')
   await option.check()
   await shot('opt-in-name')
-  await option.press('Enter')
+  // Rendering the node and committing the title are independent. Hold a
+  // real competing write lock until the node appears to exercise both orders.
+  await page.evaluate(() => {
+    if (!navigator.locks) return
+    return new Promise((ready, reject) => {
+      navigator.locks.request('mermaid-image-studio:documents:v1', () => new Promise(release => {
+        window.releaseTitleLock = release
+        ready()
+      })).catch(reject)
+    })
+  })
+  try {
+    await option.press('Enter')
+    await node('newNode1').waitFor()
+  } finally {
+    await page.evaluate(() => window.releaseTitleLock?.())
+  }
+  await page.locator('.document-bar[aria-busy="false"]').waitFor()
+  assert.equal(await title.inputValue(), '报销流程图')
+  await page.reload()
   await node('newNode1').waitFor()
   assert.equal(await title.inputValue(), '报销流程图')
   await create()
