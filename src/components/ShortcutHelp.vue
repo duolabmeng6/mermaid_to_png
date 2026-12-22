@@ -9,22 +9,37 @@ function showHelp() {
   const guides = guidesPanel.value
   if (!guides) return
   guides.open = true
-  if (native) document.getElementById(id)?.showPopover()
-  else guides.parentElement?.closest('details')?.setAttribute('open', '')
-  guides.querySelector('input')?.focus()
+  if (!native) guides.parentElement?.closest('details')?.setAttribute('open', '')
+  // Let the native trigger open and anchor the popover before moving focus.
+  requestAnimationFrame(() => guides.querySelector('input')?.focus({ preventScroll: true }))
 }
 const query = ref('')
-const guides = [
-  ['报销审批怎么画？', '在空白文档粘贴下面的步骤，右侧自动预览，点「使用这张图」。无需 AI。', '提交申请 → 主管审批 → 财务打款'],
+const guides: [string, string | string[], string?][] = [
+  ['从零画报销审批，驳回后重新提交', [
+    '首页点「画流程图」。已有文档时，点「新建文档」→「空白文档」→「创建并打开」→「画第一个节点」。',
+    '输入「发起差旅报销」并回车。点「下一步」添加「主管审批」。',
+    '选中主管审批，点「添加判断」，输入「通过吗？」并回车。点菱形，再点「生成是/否」。',
+    '双击「通过」改为「财务打款」，把「驳回」改为「驳回并说明原因」。在驳回这边用「下一步」依次添加「补充发票」和「重新提交」。',
+    '点「重新提交」→「连接到…」。确认目标后点「虚线连回」。没有建议时，搜索主管审批并选择它。',
+    '点「查看全图」核对箭头，再点「完成绘图」。这张图有 7 个节点、7 条连线，可以预览并导出 PNG。',
+  ]],
+  ['如何用一行文字生成报销审批图？', '在空白文档粘贴下面的步骤，右侧自动预览，点「使用这张图」。无需 AI。', '提交申请 → 主管审批 → 财务打款'],
   ['怎样把周末计划变成脑图？', '粘贴下面的大纲，保留每一级的缩进，预览后点「使用这张图」。', '周末计划\n  周六\n    爬山\n  周日\n    采购'],
-  ['怎样补一个审核分支？', '选中审批步骤，点「添加判断」。选中新菱形，点「生成是/否」，双击两个结果节点改名。也可以逐条添加「通过分支」「驳回分支」或「自定义分支」。'],
-  ['驳回后怎么回到审批？', '选中驳回节点，点「下一步」添加「重新提交」。选中「重新提交」，点「连接到…」，再点原来的审批节点。要突出回路，把鼠标移到连线上，点「样式」，选择「返回 · 虚线」并应用外观。'],
-  ['导出的 PNG 可以改吗？', '勾选「包含可编辑源码」并下载原文件。到「管理文档」点「导入单份文档」。普通截图不含源码。'],
+  ['怎样补一个审核分支？', '在审批步骤后点「添加判断」。想把当前步骤变成菱形，点「转为判断」。选中菱形可生成是/否，也可以用「自定义分支」填写条件，再新增步骤或连接已有步骤。'],
+  ['驳回后怎么回到审批？', '选中「重新提交」，点「连接到…」。可以直接点击画布上的审批节点，也可以搜索名称。确认推荐的审批节点无误后，点「虚线连回」可画紫色返回线。手动连线后也可在连线「样式」中选择「返回 · 虚线」。'],
+  ['分支漏了条件，怎么补？', '点「完成绘图」，找到对应的起点和终点，点「补充条件」或「修改条件」。也可以双击连线直接编辑。结构检查只能辅助查漏，审批规则还需自己核对。'],
+  ['导出的 PNG 可以改吗？', '勾选「包含可编辑源码」，点「下载可编辑 PNG」。在「管理文档」点「导入单份文档」，选择原图。复制图片和截图不含源码。分享前请检查源码中的注释。'],
   ['换电脑后如何继续？', '在「管理文档」导出全部文档，在另一台电脑导入。需要自动同步时，两台电脑连接同一个 WebDAV 文件夹。'],
   ['如何找回误删的内容？', '编辑后按 Ctrl 或 Cmd 加 Z。也可打开「版本」对比和恢复。整份文档被删时，请到「管理文档」的回收站查看。'],
   ['AI 助手要付费吗？', '手动画图和文字转换可离线使用。AI 助手需配置模型服务，费用由服务商决定。发送前请检查引用的内容。'],
 ]
-const results = computed(() => guides.filter(row => row.join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
+const results = computed(() => {
+  const words = query.value.trim().toLowerCase().split(/\s+/)
+  return guides.filter(row => {
+    const text = row.flat().join(' ').toLowerCase()
+    return words.every(word => text.includes(word))
+  })
+})
 const shortcuts = [
   ['双击节点', '在画布内编辑文字'],
   ['Tab', '创建下级节点并编辑，长按只创建一次'],
@@ -44,7 +59,7 @@ const shortcuts = [
 </script>
 
 <template>
-  <button type="button" class="history-control" @click="showHelp"><CircleHelp :size="15" />帮助</button>
+  <button type="button" class="history-control" :popovertarget="native ? id : undefined" @click="showHelp"><CircleHelp :size="15" />帮助</button>
   <component :is="native ? 'div' : 'details'" class="shortcut-help">
     <button v-if="native" type="button" class="history-control" title="快捷键、新手教程与帮助中心" :popovertarget="id">
       <Keyboard :size="15" aria-hidden="true" />快捷键<ChevronDown :size="13" aria-hidden="true" />
@@ -61,10 +76,14 @@ const shortcuts = [
       </details>
       <details ref="guidesPanel" class="tutorial guides">
         <summary>帮助中心 · 常见问题与中文示例</summary>
-        <input v-model="query" type="search" aria-label="搜索帮助" placeholder="搜索脑图、导出、同步…" />
+        <input v-model="query" type="search" aria-label="搜索帮助" placeholder="搜索报销、驳回、脑图、导出…" />
         <details v-for="[question, answer, sample] in results" :key="question">
           <summary>{{ question }}</summary>
-          <p>{{ answer }}</p><pre v-if="sample">{{ sample }}</pre>
+          <ol v-if="Array.isArray(answer)">
+            <li v-for="line in answer" :key="line">{{ line }}</li>
+          </ol>
+          <p v-else>{{ answer }}</p>
+          <pre v-if="sample">{{ sample }}</pre>
         </details>
         <p v-if="!results.length">没有匹配的问题，请换个关键词。</p>
       </details>
@@ -83,6 +102,10 @@ const shortcuts = [
 .guides input { width:100%; padding:7px; border:1px solid var(--border); border-radius:7px; margin-top:8px }
 .guides details { padding:6px 0; white-space:normal }
 .guides details summary { color:var(--text-primary) }
+.guides details[open] { background: var(--surface); border-radius: 8px; padding: 10px; margin-block: 5px; }
+.guides details[open] summary, .guides li::marker { color: var(--primary-strong); font-weight: 600; }
+.guides li + li { margin-top: 6px; }
+.guides p, .guides ol { color: var(--text-secondary); margin: 8px 0 0; font-size: 13px; }
 .guides pre { background:white; padding:8px; border-radius:6px; white-space:pre-wrap; user-select:all }
 .shortcut-help { position: relative; }
 .shortcut-help__panel {
@@ -96,6 +119,9 @@ const shortcuts = [
   background: var(--surface);
   box-shadow: 0 12px 30px rgb(25 31 58 / 18%);
   font-size: 12px;
+}
+@supports not (position-area: block-end) {
+  [popover] { inset: 56px 16px auto auto; margin: 0; }
 }
 @supports (position-area: block-end) {
   [popover] {
