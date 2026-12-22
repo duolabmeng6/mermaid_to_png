@@ -1,0 +1,137 @@
+{
+  "dagre110": {
+    "bytes": 16031,
+    "nodes": 5,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "layered130": {
+    "bytes": 4779,
+    "nodes": 5,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "elk130": {
+    "bytes": 4787,
+    "nodes": 5,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "dagre111": {
+    "bytes": 16029,
+    "nodes": 4,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "layered131": {
+    "bytes": 4774,
+    "nodes": 4,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "elk131": {
+    "bytes": 4836,
+    "nodes": 4,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "dagre112": {
+    "bytes": 21385,
+    "nodes": 6,
+    "edges": 9,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 2,
+    "sharedPairs": 0
+  },
+  "layered132": {
+    "bytes": 6203,
+    "nodes": 6,
+    "edges": 9,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "elk132": {
+    "bytes": 6464,
+    "nodes": 6,
+    "edges": 9,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "dagre113": {
+    "bytes": 56944,
+    "nodes": 26,
+    "edges": 39,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 11,
+    "sharedPairs": 0
+  },
+  "layered133": {
+    "bytes": 19633,
+    "nodes": 26,
+    "edges": 39,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "elk133": {
+    "bytes": 20156,
+    "nodes": 26,
+    "edges": 39,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "dagre114": {
+    "bytes": 155539,
+    "nodes": 101,
+    "edges": 103,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 34,
+    "sharedPairs": 0
+  },
+  "layered134": {
+    "bytes": 62712,
+    "nodes": 101,
+    "edges": 103,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "elk134": {
+    "bytes": 63951,
+    "nodes": 101,
+    "edges": 103,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 7,
+    "sharedPairs": 0
+  }
+}

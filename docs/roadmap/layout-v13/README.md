@@ -1,0 +1,66 @@
+# Mermaid 13 排版对照试验
+
+本试验比较现有 Mermaid 11.17.2 的 Dagre、Mermaid 13.0.0 原生 `layered` 和 13.0.0 的 ELK 插件。三者均按同一组 [F4 样例](../../../scripts/layout-lab/f4.json)、同一浏览器与字体运行。这里记录的是未应用 Mermaid 13 排序实验补丁时的结果。
+
+| 样例 | 节点 / 连线 | 估计交叉数 Dagre / layered / ELK | 热渲染中位数 ms Dagre / layered / ELK |
+|---|---:|---:|---:|
+|01|5 / 5|0 / 0 / 0|65.5 / 4.4 / 25.8|
+|02|4 / 5|0 / 0 / 0|44.0 / 3.0 / 18.2|
+|03|6 / 9|2 / 1 / 1|74.1 / 5.2 / 75.7|
+|04|26 / 39|11 / 1 / 1|171.0 / 6.8 / 150.5|
+|05|101 / 103|34 / 1 / 7|446.0 / 21.0 / 141.8|
+
+各组的三个引擎输出都保留了输入中的节点数和连线数。几何采样未发现节点框重叠或文字框超出画布。交叉是按路径采样所得的估计，不排除相切、文字遮挡等情况。单轮测试部分时间与兼容性测试重叠，时间只用于初步比较，不代表所有机器的体验。
+
+查看同尺寸截图：[跨组样例 Dagre](dagre112.png)、[layered](layered132.png)、[ELK](elk132.png)；[101 节点 Dagre](dagre114.png)、[layered](layered134.png)、[ELK](elk134.png)。[原始时间](timing.json)和[几何结果](geometry.json)包含全部样例。
+
+## 兼容性发现
+
+- Mermaid 13 移除了项目使用的 `mermaidAPI`，流程图、脑图及其他图的 SVG 结构也发生变化，不能只更新版本号。
+- 原生 `layered` 在多父节点汇合样例中可能改变原有兄弟节点顺序。ELK 在带返回线的节点新增样例中也改变了原先验证过的顺序。升级时必须继续覆盖这些交互。
+- 手绘画风和 ELK 在 Mermaid 13 中需要单独注册插件。是否最终启用，以升级后的完整交互、离线和回归测试为准。
+
+## 测试方法
+
+Linux，Chromium 156.0.8078.79，1440×900，Noto Sans CJK SC。Vite 开发服务直接调用 Mermaid 的 `initialize` 和 `render`，两轮预热后测五次取中位数，冷测每组在三个新页面各运行一次。它测的是引擎和 SVG 生成，不包含完整编辑器交互。ELK 装载器被计数包装，以确认确实调用了 ELK。渲染未开启手绘插件。
+
+几何脚本每条路径按最多 2 个 SVG 坐标单位的间距采样，排除节点框内交点并合并同一对边附近的交点。它不能替代人工检查。图片由浏览器按统一窗口尺寸生成。
+
+## 重现
+
+从仓库根目录创建两个空的隔离目录。`1782d1b` 是本次测试的产品基线。以下操作使用 pnpm，不修改当前仓库的依赖和补丁。
+
+```bash
+lab="$PWD/../mermaid-layout-study"
+mkdir -p "$lab/v11" "$lab/v13"
+git archive 1782d1b | tar -x -C "$lab/v11"
+git archive 1782d1b | tar -x -C "$lab/v13"
+cp -R scripts/layout-v13 "$lab/v11/scripts/"
+cp -R scripts/layout-v13 "$lab/v13/scripts/"
+cp scripts/layout-v13/bench.html "$lab/v11/layout-bench.html"
+cp scripts/layout-v13/bench.html "$lab/v13/layout-bench.html"
+cp scripts/layout-v13/bench11.js "$lab/v11/layout-bench.js"
+cp scripts/layout-v13/bench13.js "$lab/v13/layout-bench.js"
+(cd "$lab/v11" && pnpm install --frozen-lockfile)
+(cd "$lab/v13" && node scripts/layout-v13/prepare.mjs && pnpm install --no-frozen-lockfile)
+```
+
+分别从仓库根目录启动两个开发服务。
+
+```bash
+cd ../mermaid-layout-study/v11 && pnpm dev --host 127.0.0.1 --port 5428 --strictPort
+```
+
+```bash
+cd ../mermaid-layout-study/v13 && pnpm dev --host 127.0.0.1 --port 5429 --strictPort
+```
+
+第三个终端从仓库根目录运行，将 Chromium 路径替换为本机的路径。
+
+```bash
+lab="$PWD/../mermaid-layout-study"
+cd "$lab/v13"
+export STUDIO_EXECUTABLE=/usr/bin/chromium
+node scripts/layout-v13/benchmark.mjs "$lab/results"
+node scripts/layout-v13/measure.mjs "$lab/results"
+```
