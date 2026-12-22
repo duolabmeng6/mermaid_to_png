@@ -64,6 +64,7 @@ import ExportNameField from './ExportNameField.vue'
 import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
+import NodeQuickBar from './NodeQuickBar.vue'
 import NodeColorBar from './NodeColorBar.vue'
 import MindmapOutline from './MindmapOutline.vue'
 import NodeAnnotationDialog from './NodeAnnotationDialog.vue'
@@ -1103,7 +1104,20 @@ function locateShapeSource(id: string) {
   else emit('previewLine', source.slice(0, offset).split(/\r?\n/).length, false)
 }
 
-function openSelectedNodeMenu(event: Event) {
+const quickAnchor = computed(() => {
+  const id = selectedIds.value.at(-1)
+  if (id && previewReady.value && isFlowchart.value && !dragMode.value && !nodeDrag.value &&
+      !isDraggingPreview.value && !editingNode.value && !inlineEditingNode.value && !props.draftNode &&
+      !colorBarOpen.value && (!contextMenu.value || selectedMenuOpen.value)) return findEditableNodeById(id)
+})
+
+function dismissQuickBar() {
+  const anchor = quickAnchor.value
+  clearNodeSelection()
+  anchor?.focus({ preventScroll: true })
+}
+
+function openSelectedNodeMenu(event: Event, shapes = false) {
   if (!canOpenDiagramContextMenu()) return
   const id = selectedNodeIds.values().next().value ?? null
   if ((!id && !isFlowchart.value) || !(event.currentTarget instanceof HTMLElement)) return
@@ -1114,7 +1128,7 @@ function openSelectedNodeMenu(event: Event) {
   }
   const rect = event.currentTarget.getBoundingClientRect()
   const keyboard = !(event instanceof MouseEvent) || !event.detail
-  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget, keyboard)
+  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget, keyboard || shapes || !!event.currentTarget.closest(".node-quick"), shapes)
 }
 
 async function openContextMenu(
@@ -1124,9 +1138,10 @@ async function openContextMenu(
   edge: FlowchartEdge | null,
   invoker: HTMLElement | SVGElement | null,
   enter = true,
+  shapes = false,
 ) {
   const current = { invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
-  shapeMenu.value = false
+  shapeMenu.value = shapes
   contextMenu.value = current
   await nextTick()
   const menu = contextMenuElement.value
@@ -1563,6 +1578,18 @@ function handlePreviewKeydown(event: KeyboardEvent) {
     event.preventDefault()
     toggleColors()
     return
+  }
+
+  if (quickAnchor.value && !contextMenu.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      return dismissQuickBar()
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10') {
+      event.preventDefault()
+      stage.querySelector<HTMLButtonElement>('.node-quick button:enabled')?.focus({ preventScroll: true })
+      return
+    }
   }
 
   if ((event.key === 'Tab' || event.key === 'Enter') && (hasModifier(event) || event.repeat)) return
@@ -2007,6 +2034,9 @@ onBeforeUnmount(() => {
       @keydown="handlePreviewKeydown"
       @scroll.passive="handlePreviewScroll"
     >
+      <NodeQuickBar v-if="quickAnchor" :anchor="quickAnchor" :multiple="selectedIds.length > 1"
+        :can-shape="selectedIds.length === 1 && !!flowchartShapeRange(activeDiagramCode, selectedIds[0])"
+        @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />
       <div
         v-if="svgMarkup"
         class="diagram-viewport"
@@ -2636,6 +2666,8 @@ onBeforeUnmount(() => {
   border-color: #bbb6f6;
   background: #f8f7ff;
 }
+
+.preview-panel:has(dialog[open]) .node-quick { display: none; }
 
 .preview-stage {
   position: relative;

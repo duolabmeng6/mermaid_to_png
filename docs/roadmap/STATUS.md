@@ -5,9 +5,9 @@
 | 卡片 | 依赖 | 交付 | 状态 | 证据或阻塞 |
 |---|---|---|---|---|
 | [00A](tasks/00A.md) | 无 | Chrome 示例栏 | 已验收 | [b022ffc](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50956332347) 三尺寸单、双图及桌面矩阵通过 |
-| [00B](tasks/00B.md) | 无 | Firefox 首节点焦点 | 待远端验证 | [b372776](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957277480) 弹窗关闭后键盘创建，Firefox 五轮、Chromium 通过 |
-| [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 待远端验证 | 四种形状互换，477 项通过。菜单、配色、双击、撤销及导出通过 |
-| [01B](tasks/01B.md) | 01A | 选中节点浮栏 | 待前置 | — |
+| [00B](tasks/00B.md) | 无 | Firefox 首节点焦点 | 已验收 | [b372776](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957277480) Firefox 五轮与桌面矩阵通过 |
+| [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 待远端验证 | [33fd2dd](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957990224) 四种形状互换，477 项、菜单、配色、双击、撤销及导出通过 |
+| [01B](tasks/01B.md) | 01A | 选中节点浮栏 | 待远端验证 | 浮栏与 Alt+F10，三尺寸、全屏、200% 缩放、同名与多选通过。477 项及五组 Chromium 回归通过 |
 | [02A](tasks/02A.md) | 01B | 单条连线外观 | 待前置 | — |
 | [02B](tasks/02B.md) | 02A | 线型与箭头 | 待前置 | — |
 | [02C](tasks/02C.md) | 01B | 手绘风格 | 待前置 | — |
