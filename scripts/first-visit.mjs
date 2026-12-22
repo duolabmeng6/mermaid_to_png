@@ -1,4 +1,4 @@
-import {studio} from './scripts/studio.mjs'
+import {studio} from './studio.mjs'
 import assert from 'node:assert/strict'
 await studio(async({page,button,ready,editor})=>{
  await ready()
