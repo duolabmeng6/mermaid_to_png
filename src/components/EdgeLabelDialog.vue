@@ -74,6 +74,9 @@ function open(value: FlowchartEdge, element: SVGElement, trigger: SVGElement) {
   window.addEventListener('resize', track, options)
   void nextTick(() => {
     if (!panel.value || !anchor) return
+    // Measure the mounted preset rows before the first paint, including wrapped hints.
+    track()
+    if (!anchor || !panel.value) return
     observer.observe(panel.value)
     if (anchor.ownerSVGElement) observer.observe(anchor.ownerSVGElement)
     input.value?.focus()
