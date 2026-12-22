@@ -21,6 +21,7 @@ const doc = props.documents.active.value!
 const original = props.source
 const mode = props.action
 const example = typeof mode === 'object' ? mode : undefined
+const converted = example?.id.startsWith('plain-')
 const history = doc.revisions ?? []
 const selected = ref(0)
 const draft = ref(example?.code ?? '')
@@ -34,16 +35,16 @@ const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
 const title = computed(() => mode === 'clear' ? '清空文档内容' : confirming.value ?
-  (example ? '替换整份文档' : '恢复此版本') : example ? '试用' + example.name + '示例' : '版本历史')
+  (example ? '替换整份文档' : '恢复此版本') : example ? converted ? '转换预览 · ' + example.name : '试用' + example.name + '示例' : '版本历史')
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false })
 onMounted(() => dialog.value?.showModal())
 async function finish(kind: 'copy' | 'pin' | 'replace') {
   if (busy.value) return
   busy.value = true
   try {
-    const reason = kind === 'pin' ? '手动保存' : example ? '替换示例前' : mode === 'clear' ? '清空前' : '恢复版本前'
+    const reason = kind === 'pin' ? '手动保存' : converted ? '文字转换前' : example ? '替换示例前' : mode === 'clear' ? '清空前' : '恢复版本前'
     const ok = kind === 'copy'
-      ? await props.documents.createFromDiagram(candidate.value, example ? example.name + '示例' : doc.title + ' 历史副本')
+      ? await props.documents.createFromDiagram(candidate.value, example ? example.name + (converted ? '' : '示例') : doc.title + ' 历史副本')
       : await props.documents.revise(doc.id, original, reason, kind === 'pin' ? undefined : candidate.value)
     if (!ok) {
       warning.value = props.documents.saved.value ? '原稿已变化，请重新打开后核对。' : props.documents.status.value
