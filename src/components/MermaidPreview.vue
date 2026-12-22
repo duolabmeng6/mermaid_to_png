@@ -224,7 +224,12 @@ function finishDrawing() {
   const graph = flowchartStructure(props.activeDiagramCode)
   checks.value = reviewFlow(graph, new Set(editableNodes.value.keys()), checkedEdges.value)
   paths.value = checks.value.length ? [] : branchPaths(graph)
-  finishPanel.value?.showModal()
+  // Let the dialog focus the first current issue, not a control left over
+  // from the last review.
+  void nextTick(() => {
+    const panel = finishPanel.value
+    if (panel && !panel.open && isDiagramInteractionCurrent()) panel.showModal()
+  })
 }
 function visitIssue(item: Omit<FlowIssue, 'message'>) {
   finishPanel.value?.close()
@@ -2521,14 +2526,16 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
-    <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" @close="paths = []">
+    <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
+      @close="!finishPanel?.open && (paths = [])">
       <div class="flow-check-form">
         <div>
           <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '未发现明显的结构问题' }}</h3>
-          <p>{{ editableNodes.size }} 个节点 · {{ checkedEdges }} 条连线　审批规则请自行核对。</p>
+          <p id="review-summary">{{ editableNodes.size }} 个节点 · {{ checkedEdges }} 条连线　{{ checks.length
+            ? '点击下方提示核对，也可直接导出当前版本。' : '请自行核对业务规则。' }}</p>
         </div>
         <div v-if="checks.length" class="check-list">
-          <button v-for="(item, i) in checks" :key="i" type="button" @click="visitIssue(item)">
+          <button v-for="(item, i) in checks" :key="i" type="button" :autofocus="i === 0" @click="visitIssue(item)">
             <AlertTriangle :size="16" aria-hidden="true" /><span>{{ item.message }}</span>
             <strong v-if="item.condition">{{ item.condition.label ? '修改条件' : '补充条件' }}</strong>
             <strong v-else>{{ item.connect ? '连接到…' : item.id ? '定位' : '返回画布' }}</strong>
@@ -2537,7 +2544,8 @@ onBeforeUnmount(() => {
         <FlowPaths v-else-if="paths.length" :paths="paths" @locate="visitIssue({ id: $event })" />
         <div class="edge-paint">
           <button class="button button--secondary" @click="finishPanel?.close()">继续编辑</button>
-          <button class="button button--primary" :disabled="!canExport" @click="finishPanel?.close(); pngPanel?.open()">预览并导出 PNG</button>
+          <button class="button" :class="checks.length ? 'button--secondary' : 'button--primary'"
+            :disabled="!canExport" @click="finishPanel?.close(); pngPanel?.open()"><FileDown :size="15" />预览并导出 PNG</button>
         </div>
       </div>
     </dialog>
@@ -3587,5 +3595,6 @@ onBeforeUnmount(() => {
 }
 .check-list button:is(:hover, :focus-visible) { background: #eef2ff; border-color: #c7d2fe; outline-offset: -2px; }
 .check-list svg { color: #b45309; }
-.check-list strong { color: var(--primary-strong); }
+.check-list strong { padding: 6px 10px; border-radius: 7px; background: #e8ebff; color: var(--primary-strong); }
+.check-list button:is(:only-child, :hover, :focus-visible) strong { background: var(--primary-strong); color: white; }
 </style>
