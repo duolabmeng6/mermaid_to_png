@@ -69,6 +69,7 @@ function cloudAction() {
   else void save()
 }
 const state = computed(() => {
+  if (props.status.startsWith('示例')) return { kind: 'local' as const, title: props.status }
   if (props.status !== '已保存') return { kind: 'working' as const, title: props.status }
   const storage = stateOf(!link.value && saving.value ? undefined : active.value)
   return props.invalid && storage.kind === 'synced' ? { ...storage, title: '源码已同步' } : storage

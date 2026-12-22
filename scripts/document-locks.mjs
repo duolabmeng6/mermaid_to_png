@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
 import { studio } from './studio.mjs'
@@ -10,6 +11,7 @@ try {
   const tabs = [await context.newPage(), await context.newPage()]
   for (const tab of tabs) {
     await tab.goto(process.env.STUDIO_URL || 'http://localhost:5173')
+    await saveSample(tab)
     await tab.locator('.save-status').filter({ hasText: '已保存' }).waitFor()
     await tab.locator('.diagram svg').first().waitFor()
   }
@@ -74,6 +76,7 @@ try {
     const saved = tab => tab.locator('.save-status').filter({ hasText: '已保存' }).waitFor()
     const editor = tab => tab.locator('.code-input')
     await a.goto(url)
+    await saveSample(a)
     await saved(a)
     await click(a, '新建文档')
     await a.locator('.action-dialog[open]').getByLabel('文档名称').fill('参考图')

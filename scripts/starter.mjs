@@ -1,0 +1,23 @@
+import {studio} from './studio.mjs'
+import assert from 'node:assert/strict'
+await studio(async({page,editor,button,ready})=>{
+ await ready()
+ assert.equal(await page.evaluate(()=>localStorage.getItem('mermaid-image-studio:documents:v1')),null)
+ const before=await editor.inputValue()
+ await button('画流程图').click()
+ const field=page.getByLabel('第一个节点名称')
+ await field.fill('提交申请')
+ await field.press('Escape')
+ assert.equal(await editor.inputValue(),before)
+ await button('画流程图').click()
+ await field.fill('报销申请')
+ await field.press('Enter')
+ await button('展开源码面板').click()
+ await ready()
+ await page.locator('.diagram').getByText('报销申请').first().waitFor()
+ await button('管理文档').click()
+ assert.equal(await page.locator('.doc-info').count(),1)
+ await page.reload()
+ await ready()
+ assert.match(await editor.inputValue(),/报销申请/)
+})

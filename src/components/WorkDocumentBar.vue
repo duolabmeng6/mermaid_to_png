@@ -47,7 +47,7 @@ const { library, active, status, temporary, fileInput, importing, writing, selec
   exportDocument, exportReview, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   restoreDocument, emptyTrash } = documents
 const { connection, canRequest } = sync
-const normalStatus = computed(() => ['已保存', '正在保存…', '正在读取文档…'].includes(status.value))
+const normalStatus = computed(() => ['示例 · 修改后自动保存', '已保存', '正在保存…', '正在读取文档…'].includes(status.value))
 const readyForCloud = computed(() => !!connection.value && canRequest.value && !sync.directory.retrying.value)
 const destination = computed(() => {
   if (temporary.value || !normalStatus.value) return

@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
 import { app, base, calls, files, options, password, pauseNext, server, storeDoc, username, storedDoc } from './dav-fixture.mjs'
@@ -65,6 +66,7 @@ async function anotherTab() {
   tab.setDefaultTimeout(10000)
   tab.on('pageerror', e => errors.push(e.message))
   await tab.goto(app)
+  await saveSample(tab)
   await tab.locator('.save-status').filter({ hasText: '待连接同步' }).waitFor()
   return tab
 }
@@ -81,6 +83,7 @@ async function checkLayout() {
 }
 try {
   await page.goto(app)
+  await saveSample(page)
   await status('已保存到本地')
   await editor.press('Control+s')
   assert.deepEqual(calls, [])

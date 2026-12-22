@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
@@ -19,6 +20,7 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(app)
+  await saveSample(page)
   const badge = page.locator('.save-status')
   const status = text => badge.filter({ hasText: text }).waitFor()
   await status('已保存到本地')

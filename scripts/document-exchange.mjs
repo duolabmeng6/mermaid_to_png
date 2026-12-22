@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
@@ -11,6 +12,7 @@ async function device() {
   page.setDefaultTimeout(14000)
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(app)
+  await saveSample(page)
   const l = selector => page.locator(selector)
   const btn = (name, parent = page) => parent.getByRole('button', { name, exact: true })
   const click = (name, parent) => btn(name, parent).click()

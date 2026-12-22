@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
 import { app, base, calls, options, password, pauseNext, server, storeDoc, username, storedDoc, requests, metaName } from './dav-fixture.mjs'
@@ -20,6 +21,7 @@ async function device() {
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(app)
+  await saveSample(page)
   const badge = page.locator('.save-status')
   await hasText(badge, '已保存到本地')
   const settings = page.locator('.system-settings[open]')

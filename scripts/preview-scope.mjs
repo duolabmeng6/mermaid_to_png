@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { studio } from './studio.mjs'
 
@@ -11,6 +12,7 @@ await studio(async ({ page, editor, button, ready, shot }) => {
     await page.getByRole('option', { name, exact: true }).click()
   }
   const thumbnail = index => page.locator('.thumbnail-card').nth(index).click()
+  await saveSample(page)
   await page.locator('.save-status').filter({ hasText: '已保存到本地' }).waitFor()
   await page.evaluate(({ broken, markdown }) => {
     const key = 'mermaid-image-studio:documents:v1'

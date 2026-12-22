@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -26,6 +27,7 @@ async function start(blockStorage = false) {
   // Loading the bundled file on a cold Windows runner can outlast the
   // interaction timeout. Check app readiness separately, as on the web.
   await page.goto(url, offline ? { waitUntil: 'domcontentloaded', timeout: 30000 } : {})
+  await saveSample(page)
   await page.locator('.render-status.is-valid').waitFor()
   const manager = page.locator('.manager[open]')
   const transfer = page.locator('.library-transfer[open]')

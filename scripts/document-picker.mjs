@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
 
@@ -36,6 +37,7 @@ async function checkPicker(fallback) {
   }
 
   await page.goto(url)
+  await saveSample(page)
   await loaded()
   // Seed a large library in this disposable browser profile. The two similarly
   // named documents deliberately have different IDs and source text.

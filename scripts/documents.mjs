@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import { pick } from './picker.mjs'
 import { launch } from './launch.mjs'
 import * as fc from 'fast-check'
@@ -15,6 +16,7 @@ const initial = async (page) => {
   page.setDefaultTimeout(6000)
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(url)
+  await saveSample(page)
   await page.locator('.code-input').waitFor()
   await page.waitForFunction(() => document.querySelector('.document-title input')?.value)
 }

@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { app, base, password, username } from './dav-fixture.mjs'
 
@@ -55,6 +56,7 @@ export async function syncDevice(browser, errors) {
     await state('已同步')
   }
   await page.goto(app)
+  await saveSample(page)
   await state('已保存到本地')
   return { page, editor, edit, manager, panel, settings, menu, dialog, badge, library, selected, click, state, open, connect, close, save, compare, focus, code }
 }
