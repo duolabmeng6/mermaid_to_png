@@ -45,6 +45,17 @@ const scaleOptions = computed(() => options.value.scales.map(value => ({ value, 
 const paddingOptions = computed(() => options.value.paddings.map(value => ({ value, label: paddingLabels[value] })))
 const highestAvailableScale = computed(() => options.value.scales.at(-1))
 
+const uses = [
+  { name: '微信分享', scale: 2, padding: 16 },
+  { name: 'PPT', scale: 3, padding: 32 },
+  { name: '打印', scale: 4, padding: 64 },
+] as const
+function chooseUse(item: typeof uses[number]) {
+  const safe = getPngOptions(props.dimensions, item.scale, item.padding)
+  scale.value = safe.scale
+  padding.value = safe.padding
+}
+
 function releaseImage() {
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
   imageUrl.value = ''
@@ -146,6 +157,11 @@ watch([scale, padding], () => {
     </header>
     <div class="png-preview-actions">
       <strong>导出设置</strong>
+      <div v-if="highestAvailableScale" class="uses" role="group" aria-label="导出用途">
+        <button v-for="item in uses" :key="item.name" type="button"
+          :aria-pressed="scale === item.scale && padding === item.padding"
+          @click="chooseUse(item)">{{ item.name }}</button>
+      </div>
       <ExportNameField v-model="filename" :suggestion="suggestion" extension="png" />
       <div v-if="highestAvailableScale" class="png-setting">
         <span>清晰度</span>
@@ -248,4 +264,7 @@ img { flex: none; max-width: 100%; max-height: 100%; margin: auto; object-fit: c
 @media (max-height: 800px) {
   .png-preview-actions { gap: 9px; padding-block: 14px; }
 }
+.uses { display:flex; gap:4px }
+.png-preview-actions .uses button { flex:1 0 auto; padding:4px; min-height:30px; cursor:pointer }
+.uses button[aria-pressed=true] { background:#eef0ff; color:var(--primary-strong); border-color:currentColor }
 </style>
