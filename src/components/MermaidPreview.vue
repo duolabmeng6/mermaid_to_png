@@ -1124,6 +1124,25 @@ const quickAnchor = computed(() => {
       !colorBarOpen.value && (!contextMenu.value || selectedMenuOpen.value)) return findEditableNodeById(id)
 })
 
+// Teach once per tab. Storage may be disabled in offline/private browsing.
+const hintKey = 'mermaid-image-studio:node-hint:v1'
+const showNodeHint = ref(false)
+let hintSeen = false
+watch(() => !!quickAnchor.value && selectedIds.value.length === 1, (visible, _, cleanup) => {
+  if (!visible || hintSeen) return
+  hintSeen = true
+  try {
+    if (sessionStorage.getItem(hintKey)) return
+    sessionStorage.setItem(hintKey, '1')
+  } catch { /* Keep the in-memory flag. */ }
+  showNodeHint.value = true
+  const timer = window.setTimeout(() => { showNodeHint.value = false }, 6000)
+  cleanup(() => {
+    window.clearTimeout(timer)
+    showNodeHint.value = false
+  })
+})
+
 function dismissQuickBar() {
   const anchor = quickAnchor.value
   clearNodeSelection()
@@ -2017,7 +2036,11 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <span v-if="outputSizeLabel" class="output-size">
+      <span v-if="showNodeHint && !contextMenu" class="output-size selection-hint" role="status">
+        <span>双击编辑 · Esc 取消</span>
+        <span>Tab 添加子节点</span>
+      </span>
+      <span v-else-if="outputSizeLabel" class="output-size">
         <Sparkles :size="14" />
         PNG {{ outputSizeLabel }}
       </span>
@@ -2757,6 +2780,13 @@ onBeforeUnmount(() => {
   margin-left: auto;
   color: #5756c9;
   white-space: nowrap;
+}
+
+.output-size.selection-hint {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  line-height: 15px;
 }
 
 /* Keep PNG dimensions beside the zoom controls at 1280px, including manual zoom. */
