@@ -72,6 +72,10 @@ await studio(async ({ page, editor, node, button, inline, ready, shot }) => {
   const focused = locator => locator.and(page.locator(':focus')).waitFor()
   await button('新建文档').click()
   await button('创建并打开').click()
+  // Firefox can expose the new canvas while the modal still makes it inert.
+  // Wait for the real creation handoff before sending the keyboard action.
+  await page.locator('dialog[open]').waitFor({ state: 'hidden' })
+  await focused(editor)
   await button('画第一个节点').press('Enter')
   const first = page.getByLabel('节点名称', { exact: true })
   await focused(first)

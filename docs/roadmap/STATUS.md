@@ -4,8 +4,8 @@
 
 | 卡片 | 依赖 | 交付 | 状态 | 证据或阻塞 |
 |---|---|---|---|---|
-| [00A](tasks/00A.md) | 无 | Chrome 示例栏 | 待远端验证 | 双图 1280 列表 172/172 px；三尺寸单、双图与 472 项通过 |
-| [00B](tasks/00B.md) | 无 | Firefox 首节点焦点 | 可开始 | CI 超时，本地预热通过一次 |
+| [00A](tasks/00A.md) | 无 | Chrome 示例栏 | 待远端验证 | [b022ffc](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50956332347) 双图 1280 列表 172/172 px；三尺寸单、双图与 472 项通过 |
+| [00B](tasks/00B.md) | 无 | Firefox 首节点焦点 | 待远端验证 | 等待创建弹窗关闭并核实源码聚焦后再操作。Firefox 连续 5 次及 Chromium 键盘、节点定位通过 |
 | [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 待前置 | — |
 | [01B](tasks/01B.md) | 01A | 选中节点浮栏 | 待前置 | — |
 | [02A](tasks/02A.md) | 01B | 单条连线外观 | 待前置 | — |
