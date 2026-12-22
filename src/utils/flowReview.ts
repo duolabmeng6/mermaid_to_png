@@ -93,3 +93,29 @@ export function suggestedReview(graph: ReturnType<typeof flowchartStructure>, id
     candidate = previous.get(candidate)
   }
 }
+
+export function connectionChoices(
+  origin: string,
+  nodes: readonly { id: string; label: string }[],
+  { edges }: ReturnType<typeof flowchartStructure>,
+) {
+  const exclude = new Set([origin])
+  const previous = new Map<string, string>()
+  for (const { from, to } of edges) {
+    if (from === origin) exclude.add(to)
+    if (!previous.has(to)) previous.set(to, from)
+  }
+  const names = new Map(nodes.map(n => [n.id, n.label || n.id]))
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const name of names.values()) {
+    if (seen.has(name)) repeated.add(name)
+    seen.add(name)
+  }
+  return nodes.filter(n => !exclude.has(n.id)).map(({ id }) => {
+    const name = names.get(id)!
+    const parent = names.get(previous.get(id) ?? '')
+    const hint = repeated.has(name) ? [parent && '上一步 ' + parent, id].filter(Boolean).join(' · ') : ''
+    return { value: id, label: name, hint, search: (name + ' ' + id).toLocaleLowerCase() }
+  })
+}

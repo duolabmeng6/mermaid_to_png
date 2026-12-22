@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { ArrowRight, CornerLeftUp, Search, Waypoints, X } from '@lucide/vue'
 import { isComposingKey } from '../utils/editorInteraction'
-import { suggestedReview } from '../utils/flowReview'
+import { connectionChoices, suggestedReview } from '../utils/flowReview'
 import { flowchartStructure } from '../utils/editFlowchartNode'
 
 const props = defineProps<{
@@ -23,28 +23,7 @@ const suggestion = computed(() => {
   const id = suggestedReview(graph.value, props.from)
   return id && props.nodes.find(n => n.id === id)
 })
-const choices = computed(() => {
-  const { edges } = graph.value
-  const exclude = new Set([props.from])
-  const previous = new Map<string, string>()
-  for (const { from, to } of edges) {
-    if (from === props.from) exclude.add(to)
-    if (!previous.has(to)) previous.set(to, from)
-  }
-  const names = new Map(props.nodes.map(n => [n.id, n.label || n.id]))
-  const seen = new Set<string>()
-  const repeated = new Set<string>()
-  for (const name of names.values()) {
-    if (seen.has(name)) repeated.add(name)
-    seen.add(name)
-  }
-  return props.nodes.filter(n => !exclude.has(n.id)).map(({ id }) => {
-    const name = names.get(id)!
-    const parent = names.get(previous.get(id) ?? '')
-    const hint = repeated.has(name) ? [parent && '上一步 ' + parent, id].filter(Boolean).join(' · ') : ''
-    return { id, name, hint, search: (name + ' ' + id).toLocaleLowerCase() }
-  })
-})
+const choices = computed(() => connectionChoices(props.from, props.nodes, graph.value))
 const matches = computed(() => {
   const value = query.value.trim().toLocaleLowerCase()
   return value ? choices.value.filter(item => item.search.includes(value)) : choices.value
@@ -73,7 +52,7 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Enter') {
     event.preventDefault()
     const item = matches.value[index.value]
-    if (open.value && item) emit('choose', item.id)
+    if (open.value && item) emit('choose', item.value)
     else open.value = true
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -99,9 +78,9 @@ function keydown(event: KeyboardEvent) {
         @click="open = true" @blur="open = false" />
       <div v-show="open" :id="listId" ref="results" class="results" role="listbox" aria-label="可连接的节点"
         @mousedown.prevent>
-        <div v-for="(item, i) of matches.slice(0, 50)" :id="listId + '-' + i" :key="item.id"
-          role="option" :aria-selected="i === index" @pointermove="index = i" @click="emit('choose', item.id)">
-          <span>{{ item.name }}</span><small v-if="item.hint">{{ item.hint }}</small>
+        <div v-for="(item, i) of matches.slice(0, 50)" :id="listId + '-' + i" :key="item.value"
+          role="option" :aria-selected="i === index" @pointermove="index = i" @click="emit('choose', item.value)">
+          <span>{{ item.label }}</span><small v-if="item.hint">{{ item.hint }}</small>
         </div>
         <p v-if="!matches.length" role="status">{{ emptyMessage }}</p>
         <p v-else-if="matches.length > 50" role="status">仅展示前 50 项，请输入更多文字筛选</p>

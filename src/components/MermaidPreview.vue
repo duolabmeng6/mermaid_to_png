@@ -39,6 +39,7 @@ import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
   canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator, routeStyles,
+  insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
   insertDecisionPair, hasFlowchartChildren, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
@@ -68,6 +69,7 @@ import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import CanvasMap from './CanvasMap.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
 import LinkTargets from './LinkTargets.vue'
+import BranchDialog from './BranchDialog.vue'
 import NodeColorBar from './NodeColorBar.vue'
 import MindmapOutline from './MindmapOutline.vue'
 import NodeAnnotationDialog from './NodeAnnotationDialog.vue'
@@ -1169,6 +1171,22 @@ async function changeShape(id: string, shape: FlowchartNodeShape) {
   const source = props.activeDiagramCode
   const next = updateFlowchartNodeShape(source, id, shape)
   if (await props.applyFlowEdit(source, next)) setPendingNodeFocus(id)
+}
+
+const branchFrom = ref<string>()
+async function addBranch(condition: string, name: string, target: string | null) {
+  const from = branchFrom.value
+  if (!from || !isDiagramInteractionCurrent()) return false
+  const source = props.activeDiagramCode
+  const before = findEditableNodeById(from)?.getBoundingClientRect()
+  const created = target ? null : insertFlowchartNode(source, 'rectangle', name, from)
+  const to = target ?? created?.nodeId
+  const connected = target ? insertFlowchartEdge(source, from, target) : created?.source
+  if (!connected || !to) return false
+  const next = labelNewBranch(connected, { fromNodeId: from, toNodeId: to }, condition)
+  if (!await props.applyFlowEdit(source, next, '已添加分支，可撤销。')) return false
+  pendingNode = created ? { id: to, insertion: { parent: from, before } } : { id: from }
+  return true
 }
 
 async function makeDecisionPair() {
@@ -2291,7 +2309,7 @@ onBeforeUnmount(() => {
       <NodeQuickBar v-if="quickAnchor" :anchor="quickAnchor" :multiple="selectedIds.length > 1"
         :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
-        @branch="insertAndFocus('rectangle', '新分支', selectedIds[0], 'child', true)"
+        @branch="branchFrom = selectedIds[0]"
         @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
         :shape="selectedShape" :pair="canMakePair" @pair="makeDecisionPair"
         @named="insertAndFocus('rectangle', '新节点', selectedIds[0], 'child', true, $event)"
@@ -2474,6 +2492,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
+      :apply="addBranch" @close="branchFrom = undefined" />
     <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查">
       <div class="flow-check-form">
         <div>

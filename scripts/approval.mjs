@@ -98,3 +98,44 @@ await studio(async ({ page, button, inline, load, node, ready, editor }) => {
   }
   assert.equal(await editor.inputValue(), initial)
 })
+
+await studio(async ({ page, node, button, load, ready, editor }) => {
+  const source = 'flowchart TD\n A{审批} -->|通过| B[打款]\n C[补充材料]'
+  await load(source)
+  const dialog = page.getByRole('dialog', { name: '自定义分支' })
+  const condition = dialog.getByLabel('分支条件')
+  const next = dialog.getByLabel('下一步名称')
+  const create = async () => {
+    await node('A').click()
+    await button('自定义分支').click()
+    await dialog.waitFor()
+  }
+  await create()
+  await condition.fill('超过 5000 元')
+  await condition.press('Enter')
+  await next.fill('财务经理复核')
+  await next.press('Escape')
+  assert.equal(await editor.inputValue(), source)
+  await create()
+  await condition.fill('超过 5000 元')
+  await next.fill('财务经理复核')
+  await next.press('Enter')
+  await dialog.waitFor({ state: 'hidden' })
+  await ready()
+  const first = await editor.inputValue()
+  assert.match(first, /A -->\|"超过 5000 元"\| newNode1\["财务经理复核"\]/)
+  await create()
+  await condition.fill('缺少发票')
+  await button('连接已有步骤').click()
+  await dialog.getByRole('combobox', { name: '已有步骤' }).click()
+  await page.getByRole('option', { name: '补充材料' }).click()
+  await button('添加分支').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await ready()
+  assert.match(await editor.inputValue(), /A -->\|"缺少发票"\| C/)
+  for (const prior of [first, source]) {
+    await button('撤销上一步操作').click()
+    await ready()
+    assert.equal(await editor.inputValue(), prior)
+  }
+})
