@@ -2247,7 +2247,7 @@ onBeforeUnmount(() => {
     </div>
 
     <dialog ref="paintDialog" class="node-edit-dialog" aria-label="连线外观" @close="paintTarget = undefined">
-      <form class="node-edit-form" @submit.prevent="saveEdgePaint()">
+      <form v-if="paintTarget" class="node-edit-form" @submit.prevent="saveEdgePaint()">
         <h3>连线外观</h3>
         <template v-if="paintState">
           <template v-if="originalOperator">

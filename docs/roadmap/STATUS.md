@@ -6,10 +6,10 @@
 |---|---|---|---|---|
 | [00A](tasks/00A.md) | 无 | Chrome 示例栏 | 已验收 | [b022ffc](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50956332347) 三尺寸单、双图及桌面矩阵通过 |
 | [00B](tasks/00B.md) | 无 | Firefox 首节点焦点 | 已验收 | [b372776](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957277480) Firefox 五轮与桌面矩阵通过 |
-| [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 待远端验证 | [33fd2dd](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957990224) 四种形状互换，477 项、菜单、配色、双击、撤销及导出通过 |
+| [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 待远端验证 | [33fd2dd](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957990224) Chrome 字体安装取消，等待后续矩阵覆盖。四形状与导出通过 |
 | [01B](tasks/01B.md) | 01A | 选中节点浮栏 | 待远端验证 | [2365e90](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50959510909) 三尺寸、全屏、缩放、五组回归通过。Chrome 脑图导出刷新超时，本地复测通过，已重跑 |
-| [02A](tasks/02A.md) | 01B | 单条连线外观 | 待远端验证 | [d4a03a7](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50960651143) 479 项、F2 平行线、撤销重做、刷新、恢复、SVG 和 PNG 通过 |
-| [02B](tasks/02B.md) | 02A | 线型与箭头 | 待远端验证 | 九种组合实测。480 项、标签、目标、分组、双图隔离与撤销通过 |
+| [02A](tasks/02A.md) | 01B | 单条连线外观 | 待远端验证 | [d4a03a7](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50960651143) Chrome 隐藏表单冲突已修复，browser 与 targets 复测通过 |
+| [02B](tasks/02B.md) | 02A | 线型与箭头 | 待远端验证 | [370f7b8](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50961223572) 九种组合实测，480 项、标签、目标、分组、双图隔离与撤销通过 |
 | [02C](tasks/02C.md) | 01B | 手绘风格 | 待前置 | — |
 | [03A](tasks/03A.md) | 02A、02B、02C | 可编辑 SVG 往返 | 待前置 | — |
 | [03B](tasks/03B.md) | 03A | 可编辑 PNG 往返 | 待前置 | — |
