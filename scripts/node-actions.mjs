@@ -42,3 +42,15 @@ await studio(async({page,node,button,load,editor})=>{
  await page.getByText('已连接「重新提交」→「主管审批」').waitFor()
  assert.match(await editor.inputValue(),/C --> A/)
 })
+
+
+await studio(async({node,editor,button,load,page,ready})=>{
+ const initial='flowchart TD\n A[申请] --> B{通过吗}'
+ await load(initial)
+ await node('B').click()
+ await button('生成是/否').click()
+ await page.locator('.diagram .edgeLabel').filter({hasText:'否'}).first().waitFor()
+ await ready()
+ await button('撤销上一步操作').click()
+ assert.equal(await editor.inputValue(),initial)
+})

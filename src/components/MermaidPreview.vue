@@ -38,7 +38,7 @@ import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
   canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator,
-  flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
+  insertDecisionPair, hasFlowchartChildren, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
   isFlowchartSource,
@@ -1175,6 +1175,17 @@ async function changeShape(id: string, shape: FlowchartNodeShape) {
   if (await props.applyFlowEdit(source, next)) setPendingNodeFocus(id)
 }
 
+async function makeDecisionPair() {
+  const id = selectedIds.value[0]
+  if (!id || !isDiagramInteractionCurrent()) return
+  const source = props.activeDiagramCode
+  const next = insertDecisionPair(source, id)
+  if (await props.applyFlowEdit(source, next)) setPendingNodeFocus(id)
+}
+const selectedShape = computed(() => isFlowchart.value && selectedIds.value.length === 1
+  ? flowchartShapeRange(props.activeDiagramCode, selectedIds.value[0])?.shape : undefined)
+const canMakePair = computed(() => selectedShape.value === 'diamond' && !hasFlowchartChildren(props.activeDiagramCode, selectedIds.value[0]))
+
 function locateShapeSource(id: string) {
   closeContextMenu()
   const source = props.activeDiagramCode
@@ -2280,7 +2291,7 @@ onBeforeUnmount(() => {
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="insertAndFocus('rectangle', '新分支', selectedIds[0], 'child', true)"
         @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
-        :shape="isFlowchart && selectedIds.length === 1 ? flowchartShapeRange(activeDiagramCode, selectedIds[0])?.shape : undefined"
+        :shape="selectedShape" :pair="canMakePair" @pair="makeDecisionPair"
         @named="insertAndFocus('rectangle', '新节点', selectedIds[0], 'child', true, $event)"
         @convert="changeShape(selectedIds[0], 'diamond')"
         @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />
@@ -2390,7 +2401,7 @@ onBeforeUnmount(() => {
           <DiagramMenuItem :icon="Pencil" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
           <DiagramMenuItem :icon="Trash2" danger @click="deleteContextEdge">删除这条连线</DiagramMenuItem>
           <p class="diagram-context-menu__hint">
-            {{ contextMenu.edge.fromNodeId }} → {{ contextMenu.edge.toNodeId }}
+            {{ nodeCaption(contextMenu.edge.fromNodeId) }} → {{ nodeCaption(contextMenu.edge.toNodeId) }}
             <template v-if="(contextMenu.edge.parallelCount ?? 1) > 1">
               · 第 {{ (contextMenu.edge.occurrence ?? 0) + 1 }}/{{ contextMenu.edge.parallelCount }} 条同向连线
             </template>

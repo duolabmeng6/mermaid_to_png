@@ -2,8 +2,8 @@
 import { ref, watchEffect } from 'vue'
 import { Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
 
-const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string }>()
-defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
+const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string; pair: boolean }>()
+defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
   const element = bar.value
@@ -76,6 +76,7 @@ watchEffect(cleanup => {
     <button v-if="!multiple && shape !== 'diamond'" type="button" class="add-child"  title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
     <template v-if="!multiple && !mindmap">
       <template v-if="shape === 'diamond'">
+        <button v-if="pair" type="button" title="一键生成是和否两条分支，双击可改名" @click="$emit('pair')"><GitBranch />生成是/否</button>
         <button class="yes" title="添加通过分支" @click="$emit('named', '通过')"><Plus />通过分支</button>
         <button class="no" title="添加驳回分支" @click="$emit('named', '驳回')"><Plus />驳回分支</button>
       </template>
