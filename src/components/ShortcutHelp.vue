@@ -29,6 +29,14 @@ const shortcuts = [
     </button>
     <summary v-else class="history-control" @keydown.esc="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">快捷键</summary>
     <section :id="id" class="shortcut-help__panel" :popover="native ? 'auto' : undefined" aria-label="快捷键说明">
+      <details class="tutorial">
+        <summary>新手教程 · 三步画一张图</summary>
+        <ol>
+          <li>点「新建文档」，选空白文档，创建后点「画第一个节点」，输入「提交申请」。</li>
+          <li>点「＋ 下一步」，输入「主管审批」并回车。双击节点可以改名。</li>
+          <li>点「导出 PNG」查看图片。要带到另一台电脑继续编辑，请勾选「包含可编辑源码」再下载。</li>
+        </ol>
+      </details>
       <strong>画布与编辑器快捷键</strong>
       <dl>
         <template v-for="[keys, action] in shortcuts" :key="keys"><dt><kbd>{{ keys }}</kbd></dt><dd>{{ action }}</dd></template>
@@ -38,6 +46,9 @@ const shortcuts = [
 </template>
 
 <style scoped>
+.tutorial { margin-bottom:12px; padding:10px; border-radius:8px; background:#f2f4ff; line-height:1.7 }
+.tutorial summary { color:var(--primary-strong); cursor:pointer; font-weight:600 }
+.tutorial ol { padding-left:20px; margin-bottom:0 }
 .shortcut-help { position: relative; }
 .shortcut-help__panel {
   width: 452px;
