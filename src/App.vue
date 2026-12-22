@@ -100,8 +100,8 @@ watch([editorCollapsed, sourceOnly], ([canvas, source]) => {
     localStorage.setItem(viewKey, JSON.stringify({ id: documentId.value, mode: canvas ? 'canvas' : source ? 'source' : 'split' }))
   } catch { /* Work normally when storage is unavailable. */ }
 })
-const isExporting = ref(false)
 const exportingType = ref<'svg' | 'zip' | ''>('')
+const isExporting = computed(() => !!exportingType.value)
 const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: number } | null>(null)
@@ -196,10 +196,6 @@ const displayedErrorMessage = computed(() => {
 const issue = computed(() => diagnoseDiagram(displayedErrorMessage.value,
   activeDiagram.value, activeDiagramIndex.value, diagrams.value.length))
 const backgroundColor = computed(() => resolveBackgroundColor(background.value, theme.value))
-const batchProgressLabel = computed(() => {
-  if (exportingType.value !== 'zip' || batchProgress.value.total === 0) return ''
-  return `${batchProgress.value.current}/${batchProgress.value.total}`
-})
 const canUndo = computed(() => Boolean(mermaidEditor.value?.canUndo))
 const canRedo = computed(() => Boolean(mermaidEditor.value?.canRedo))
 
@@ -561,7 +557,6 @@ async function exportAsSvg(name: string, editable = false) {
   const svg = exportImage.value?.exportSvg
   if (!svg || isRendering.value || displayedErrorMessage.value) return
 
-  isExporting.value = true
   exportingType.value = 'svg'
   try {
     const payload = editable ? imagePayload() : undefined
@@ -570,7 +565,6 @@ async function exportAsSvg(name: string, editable = false) {
   } catch (error) {
     showToast(getErrorMessage(error), 'error')
   } finally {
-    isExporting.value = false
     exportingType.value = ''
   }
 }
@@ -607,105 +601,75 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
   const batch = indices.map((i, position) => sources ? { ...blocks[i], code: sources[position] } : blocks[i])
   const revision = loadedRevision.value
   const archiveName = downloadBase(documents.active.value?.title ?? '图表') + (retryFailed ? '-补导.zip' : '.zip')
-  const selectedTheme = theme.value
-  const selectedLayout = layout.value
-  const selectedNodeSizing = { ...nodeSizing.value }
-  const selectedScale = pngScale.value
-  const selectedBackground = backgroundColor.value
-  const selectedPadding = pngPadding.value
+  const palette = theme.value, direction = layout.value, sizing = { ...nodeSizing.value }
+  const scale = pngScale.value, color = backgroundColor.value, padding = pngPadding.value
+  const canvas = document.createElement('canvas')
+  const archive = createZipArchive()
   const failures: BatchFailure[] = []
-  let successCount = 0
-  let totalPngBytes = 0
-  let batchLimitError = ''
-  let archive: ReturnType<typeof createZipArchive> | null = null
-
-  isExporting.value = true
+  let totalBytes = 0
+  let limitError = ''
   exportingType.value = 'zip'
-  batchProgress.value = { current: 0, total: batch.length }
+  batchProgress.value = { current: 1, total: batch.length }
 
-  // Prepare at most one entry ahead. Small canvases may encode together
-  // (up to 32 MB of RGBA pixels). Large canvases keep the sequential path.
-  let activePixels = 0
-  async function encode(diagram: MermaidBlock, previous?: Promise<unknown>) {
+  // Reserve pixels until each snapshot has been written. Never hold more
+  // than 32 MB of small bitmaps or one large bitmap, even on slow downloads.
+  const queue: { pixels: number; result: Promise<Blob | { error: unknown }> }[] = []
+  let reserved = 0, written = 0
+  async function writeNext() {
+    const { pixels, result } = queue.shift()!
+    const index = indices[written++]
+    const { title } = blocks[index]
     try {
-      const { exportSvg, dimensions } = await renderMermaidDiagram(
-        diagram.code, selectedTheme, selectedLayout, selectedNodeSizing, { priority: 'export' },
-      )
-      const { width, height } = calculateCanvasSize(dimensions, selectedScale, selectedPadding)
-      const pixels = width * height
-      if (activePixels && activePixels + pixels > 8_000_000) await previous
-      activePixels += pixels
-      try {
-        return await createPngBlob(exportSvg, selectedScale, selectedBackground, selectedPadding)
-      } finally { activePixels -= pixels }
+      const image = await result
+      if ('error' in image) throw image.error
+      if (totalBytes + image.size > MAX_BATCH_PNG_BYTES) {
+        limitError = '批量 PNG 总大小超过 200 MB，请降低清晰度或分批导出。'
+        for (const skipped of indices.slice(written - 1)) {
+          failures.push({ index: skipped, title: blocks[skipped].title, message: limitError })
+        }
+        return
+      }
+      await archive.addFile(createBatchEntryName(title ?? '', index), image)
+      totalBytes += image.size
     } catch (error) {
-      // A prefetched entry can fail before it reaches the front of the queue.
-      return { error }
+      failures.push({ index, title, message: getErrorMessage(error) })
+    } finally {
+      reserved -= pixels
+      batchProgress.value.current = Math.min(written + 1, batch.length)
     }
   }
   try {
-    let pending = encode(batch[0])
-    for (let index = 0; index < batch.length; index += 1) {
-      const diagram = batch[index]
-      batchProgress.value.current = index + 1
-      const current = pending
-      if (index + 1 < batch.length) pending = encode(batch[index + 1], current)
+    for (const diagram of batch) {
+      if (queue.length === 4) await writeNext()
+      if (limitError) break
       try {
-        const result = await current
-        if ('error' in result) throw result.error
-        const { blob } = result
-        if (totalPngBytes + blob.size > MAX_BATCH_PNG_BYTES) {
-          batchLimitError = '批量 PNG 总大小超过 200 MB，请降低清晰度或分批导出。'
-          for (let skippedIndex = index; skippedIndex < batch.length; skippedIndex += 1) {
-            failures.push({
-              index: indices[skippedIndex],
-              title: batch[skippedIndex].title,
-              message: batchLimitError,
-            })
-          }
-          break
-        }
-        archive ??= createZipArchive()
-        await archive.addFile(createBatchEntryName(diagram.title ?? '', indices[index]), blob)
-        totalPngBytes += blob.size
-        successCount += 1
+        const { exportSvg, dimensions } = await renderMermaidDiagram(diagram.code, palette, direction, sizing, { priority: 'export' })
+        const { width, height } = calculateCanvasSize(dimensions, scale, padding)
+        const pixels = width * height
+        while (!limitError && reserved && reserved + pixels > 8_000_000) await writeNext()
+        if (limitError) break
+        reserved += pixels
+        const result = createPngBlob(exportSvg, scale, color, padding, canvas).then(({ blob }) => blob, error => ({ error }))
+        queue.push({ pixels, result })
       } catch (error) {
-        failures.push({
-          index: indices[index],
-          title: diagram.title,
-          message: getErrorMessage(error),
-        })
+        queue.push({ pixels: 0, result: Promise.resolve({ error }) })
       }
     }
-
+    while (!limitError && queue.length) await writeNext()
     if (revision === loadedRevision.value) batchReport.value = failures.length ? { blocks, failures } : undefined
-    if (!archive || successCount === 0) {
-      throw new Error(
-        batchLimitError || '所有图表都导出失败，请检查 Mermaid 语法或降低 PNG 清晰度。',
-      )
-    }
-
-    if (failures.length > 0) {
-      const report = failures
-        .map(
-          (failure) =>
-            `${failure.index + 1}. ${failure.title ?? `第 ${failure.index + 1} 张图`}\n${failure.message}`,
-        )
-        .join('\n\n')
+    const count = batch.length - failures.length
+    if (!count) throw new Error(limitError || '所有图表都导出失败，请检查 Mermaid 语法或降低 PNG 清晰度。')
+    if (failures.length) {
+      const report = failures.map(({ index, title, message }) =>
+        `${index + 1}. ${title ?? `第 ${index + 1} 张图`}\n${message}`).join('\n\n')
       await archive.addFile('导出失败.txt', report)
     }
-
     await archive.finish(archiveName)
-    showToast(
-      failures.length > 0
-        ? `ZIP 已导出：成功 ${successCount} 张，失败 ${failures.length} 张`
-        : retryFailed ? `已补导 ${successCount} 张 PNG` : `ZIP 已导出：共 ${successCount} 张 PNG`,
-      'success',
-    )
+    showToast(failures.length ? `ZIP 已导出：成功 ${count} 张，失败 ${failures.length} 张`
+      : retryFailed ? `已补导 ${count} 张 PNG` : `ZIP 已导出：共 ${count} 张 PNG`, 'success')
   } catch (error) {
     showToast(getErrorMessage(error), 'error')
   } finally {
-    isExporting.value = false
     exportingType.value = ''
     batchProgress.value = { current: 0, total: 0 }
   }
@@ -1192,7 +1156,7 @@ onBeforeUnmount(() => {
           :exporting-type="exportingType"
           :background-color="backgroundColor"
           :diagram-count="diagrams.length"
-          :batch-progress-label="batchProgressLabel"
+          :batch-progress="batchProgress"
           @export-svg="exportAsSvg"
           @export-zip="exportAllAsZip"
           :edit-preview-text="editPreviewText"

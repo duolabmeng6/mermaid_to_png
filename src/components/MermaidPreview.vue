@@ -179,7 +179,7 @@ const props = defineProps<{
   exportingType: 'svg' | 'zip' | ''
   backgroundColor: string
   diagramCount: number
-  batchProgressLabel: string
+  batchProgress: { current: number; total: number }
 }>()
 
 const exportScope = defineModel<'full' | 'visible'>('exportScope', { required: true })
@@ -2169,7 +2169,7 @@ onBeforeUnmount(() => {
         >
           <LoaderCircle v-if="exportingType === 'zip'" class="spinning" :size="16" />
           <FileArchive v-else :size="16" />
-          {{ exportingType === 'zip' && batchProgressLabel ? `打包 ${batchProgressLabel}` : '全部 ZIP' }}
+          {{ exportingType === 'zip' ? `打包 ${batchProgress.current}/${batchProgress.total}` : '全部 ZIP' }}
         </button>
       </div>
     </header>

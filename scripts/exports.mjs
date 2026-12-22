@@ -171,6 +171,30 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     endOnFailure: true,
   })
   console.log('Reopened PNG, isolated DOM IDs and shared ZIP bytes OK')
+  // A cold batch reuses its drawing surface. Equal-size transparent
+  // images must not retain pixels from another entry, and simultaneous
+  // requests for the same diagram must share one encoding.
+  const shapes = ['圆形', '菱形', '圆形', '矩形', '宽矩形']
+  const syntax = ['A((甲))', 'A{乙}', 'A((甲))', 'A[甲]', 'A[较长的内容]']
+  const mixed = (prefix) => syntax.map((shape, i) =>
+    block(shapes[i], 'flowchart TB\n' + shape + ' --> B[结束]\n%% ' + prefix)).join('')
+  await load(mixed('单张'))
+  await pick(background, 'transparent')
+  const standalone = []
+  for (let i = 0; i < syntax.length; i++) {
+    await cards.nth(i).click()
+    await ready()
+    await png.click()
+    standalone.push(await download(link))
+    await close()
+  }
+  await load(mixed('批量'))
+  await page.locator('.thumbnail-svg').nth(4).waitFor()
+  const before = await page.evaluate(() => window.encodes)
+  const cold = unzipSync(await download(zip))
+  assert.equal(await page.evaluate(() => window.encodes) - before, new Set(syntax).size)
+  assert.deepEqual(Object.values(cold).map(bytes => Buffer.from(bytes)), standalone)
+  console.log('Cold transparent batch matches standalone PNGs and coalesces duplicate diagrams')
   const items = fc.array(
     fc.record({ count: fc.integer({ min: 2, max: 6 }), dir: directions, bad: fc.boolean() }),
     { minLength: 3, maxLength: 7 },

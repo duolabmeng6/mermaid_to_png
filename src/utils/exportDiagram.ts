@@ -134,58 +134,68 @@ export function downloadSvg(svgSource: string, backgroundColor: string, base: st
 
 const pngCache = new RenderCache<{ blob: Blob; size: CanvasSize }>(16 * 1024 * 1024)
 
+const encoding = new Map<string, Promise<Blob>>()
+
 export async function createPngBlob(
-  svgSource: string,
-  scale: PngScale,
-  backgroundColor: string,
-  padding: PngPadding = 0,
-): Promise<{ blob: Blob; size: CanvasSize }> {
+  svgSource: string, scale: PngScale, backgroundColor: string, padding: PngPadding = 0,
+  canvas?: HTMLCanvasElement,
+) {
   const key = `${scale}:${padding}:${backgroundColor}\0${svgSource}`
   const cached = pngCache.get(key)
   if (cached) return { blob: cached.blob, size: { ...cached.size } }
   const { source, dimensions } = normalizeSvg(svgSource, 'transparent')
   const canvasSize = calculateCanvasSize(dimensions, scale, padding)
-  const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
-  const objectUrl = URL.createObjectURL(svgBlob)
-
+  const pending = encoding.get(key)
+  if (pending) return { blob: await pending, size: canvasSize }
+  const task = encode()
+  encoding.set(key, task)
   try {
-    const image = await loadImage(objectUrl)
-    const canvas = document.createElement('canvas')
-    canvas.width = canvasSize.width
-    canvas.height = canvasSize.height
-
-    const opaque = /^#[0-9a-f]{6}$/i.test(backgroundColor)
-    const context = canvas.getContext('2d', { alpha: !opaque })
-    if (!context) throw new Error('浏览器无法创建图片画布。')
-
-    if (backgroundColor !== 'transparent') {
-      context.fillStyle = backgroundColor
-      context.fillRect(0, 0, canvas.width, canvas.height)
-    }
-
-    context.imageSmoothingEnabled = true
-    context.imageSmoothingQuality = 'high'
-    const scaledPadding = padding * scale
-    context.drawImage(
-      image,
-      scaledPadding,
-      scaledPadding,
-      dimensions.width * scale,
-      dimensions.height * scale,
-    )
-
-    const blob = await canvasToBlob(canvas)
+    const blob = await task
     pngCache.set(key, { blob, size: canvasSize }, blob.size)
     return { blob, size: { ...canvasSize } }
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'SecurityError') {
-      throw new Error('图表包含浏览器不允许导出的外部资源，请移除远程图片或字体后重试。')
+  } finally { encoding.delete(key) }
+
+  async function encode() {
+    const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
+    const objectUrl = URL.createObjectURL(svgBlob)
+
+    try {
+      const image = await loadImage(objectUrl)
+      // toBlob snapshots the bitmap synchronously. One batch can reuse a
+      // canvas immediately, including when encodes finish out of order.
+      canvas ??= document.createElement('canvas')
+      if (canvas.width !== canvasSize.width) canvas.width = canvasSize.width
+      if (canvas.height !== canvasSize.height) canvas.height = canvasSize.height
+
+      const opaque = /^#[0-9a-f]{6}$/i.test(backgroundColor)
+      const context = canvas.getContext('2d', { alpha: !opaque })
+      if (!context) throw new Error('浏览器无法创建图片画布。')
+
+      if (!opaque) context.clearRect(0, 0, canvas.width, canvas.height)
+      if (backgroundColor !== 'transparent') {
+        context.fillStyle = backgroundColor
+        context.fillRect(0, 0, canvas.width, canvas.height)
+      }
+
+      context.imageSmoothingQuality = 'high'
+      const inset = padding * scale
+      context.drawImage(image, inset, inset, dimensions.width * scale, dimensions.height * scale)
+      return await canvasToBlob(canvas)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'SecurityError') {
+        // Reset the origin-clean flag for the next image in this batch.
+        if (canvas) canvas.width = 0
+        throw new Error('图表包含浏览器不允许导出的外部资源，请移除远程图片或字体后重试。')
+      }
+      throw error
+    } finally {
+      URL.revokeObjectURL(objectUrl)
     }
-    throw error
-  } finally {
-    URL.revokeObjectURL(objectUrl)
   }
 }
+
+// Entries are immutable. Do not keep bytes alive after their PNG is evicted.
+const zipBytes = new WeakMap<Blob, Uint8Array>()
 
 export function createZipArchive() {
   const chunks: Uint8Array<ArrayBuffer>[] = []
@@ -202,10 +212,9 @@ export function createZipArchive() {
 
   return {
     async addFile(fileName: string, content: Blob | string) {
-      const data =
-        typeof content === 'string'
-          ? new TextEncoder().encode(content)
-          : new Uint8Array(await content.arrayBuffer())
+      const data = typeof content === 'string' ? new TextEncoder().encode(content)
+        : zipBytes.get(content) ?? new Uint8Array(await content.arrayBuffer())
+      if (typeof content !== 'string') zipBytes.set(content, data)
       const entry = new ZipPassThrough(fileName)
       archive.add(entry)
       entry.push(data, true)
