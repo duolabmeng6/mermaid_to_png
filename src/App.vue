@@ -19,7 +19,8 @@ import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearance'
-import { readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
+import WelcomeCard from "./components/WelcomeCard.vue"
+import { LIBRARY_KEY, BACKUP_KEY, readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
 import BatchNotice from './components/BatchNotice.vue'
@@ -246,6 +247,19 @@ const documentContent = computed<DocumentContent>(() => ({
     background: background.value, pngScale: pngScale.value, pngPadding: pngPadding.value },
 }))
 
+function isFirstVisit() {
+  try {
+    return [LIBRARY_KEY, BACKUP_KEY, CODE_STORAGE_KEY, SETTINGS_STORAGE_KEY].every(key => localStorage.getItem(key) === null)
+  } catch { return false }
+}
+const welcome = ref(isFirstVisit())
+watch(code, () => { welcome.value = false })
+async function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
+  const title = { flowchart: '我的流程图', mindmap: '我的思维导图', blank: '未命名文档' }[kind]
+  if (!await documents.newDocument(title, kind)) return
+  welcome.value = false
+  if (kind === 'blank') locateSource(1)
+}
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const sync = useDavSync(documents, showToast)
 const configSync = useDavConfig(sync.directory, aiSettings, showToast)
@@ -1040,7 +1054,11 @@ onBeforeUnmount(() => {
           @example="openSourceAction"
           @versions="openSourceAction('history')"
           @clear="openSourceAction('clear')"
-        />
+        >
+          <WelcomeCard v-if="welcome && code === defaultDiagramCode" :disabled="isExporting" :configured="!!aiSettings"
+            @start="startWelcome" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
+            @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
+        </MermaidEditor>
 
         <MermaidThumbnailList
           v-if="diagrams.length > 1"

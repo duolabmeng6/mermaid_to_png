@@ -64,7 +64,7 @@ const createInCloud = ref(false)
 // or folder, however, always requires a new choice.
 watch([() => destination.value?.base, () => destination.value?.username], () => { createInCloud.value = false })
 const syncAction = ref<'bind' | 'compare' | 'unlink' | 'tabs'>()
-defineExpose({ navigate, askAiCopy })
+defineExpose({ importFile: () => chooseFile(false), navigate, askAiCopy })
 const picker = ref<InstanceType<typeof DocumentPicker>>()
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)

@@ -100,7 +100,7 @@ function restoreSession(session: EditorHistory) {
   history.redo.push(...session.redo)
   restoreSelection(session.current, false)
 }
-defineExpose({ canUndo, canRedo, navigateHistory, locateLine, resetHistory, saveSession, restoreSession })
+defineExpose({ openGallery: () => { browsing.value = true }, canUndo, canRedo, navigateHistory, locateLine, resetHistory, saveSession, restoreSession })
 
 const lineCount = computed(() => countBreaks(editorValue.value) + 1)
 
@@ -330,6 +330,7 @@ watch(
         />
       </div>
 
+      <slot />
       <div v-if="fenceLine" class="error-card fence-warning" role="status">
         <AlertTriangle :size="17" />
         <div>
