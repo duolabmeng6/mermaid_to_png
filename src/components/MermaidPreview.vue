@@ -2196,6 +2196,10 @@ onBeforeUnmount(() => {
         <button v-if="canInsertFlowchartStep(activeDiagramCode, hoverEdge.target.edge)" @click="runEdgeAction('insert')">＋ 插入步骤</button>
         <button @click="runEdgeAction('style')">样式</button>
       </div>
+      <div v-if="sortMode" class="drawing-notice" role="status">
+        <span class="drag-demo" aria-hidden="true">● ⇢</span>
+        {{ nodeDrag?.targetNode ? '松开移到目标前方，需在同级内排序' : '拖动节点到同级节点前方 · 再点「退出排序模式」结束' }}
+      </div>
       <div v-if="linking" class="drawing-notice">点击要连接的节点 · Esc 取消</div>
       <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
       <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
@@ -3426,4 +3430,9 @@ onBeforeUnmount(() => {
 .drawing-notice { position:absolute; z-index:6; top:8px; left:50%; transform:translateX(-50%); color:white; padding:6px 12px; border-radius:14px; font-size:12px; background:#4846c6; pointer-events:none }
 .is-linking .diagram :deep(g.is-node-editable:not(.is-node-selected)) { outline:2px dashed #6366f1; cursor:crosshair }
 .is-linking .edge-drag-overlay line { stroke-dasharray:6 4 }
+.drag-demo { display:inline-block; margin-right:10px }
+@media (prefers-reduced-motion:no-preference) {
+  .drag-demo { animation:show-drag 1.4s ease-in-out 3 }
+}
+@keyframes show-drag { 50% { transform:translateX(9px) } }
 </style>
