@@ -117,6 +117,12 @@ try {
   assert.equal(await modal.getByLabel('当前源码').textContent(), body().code)
   assert.equal(await modal.locator('pre mark').count(), 2)
   assert.equal(await modal.getByLabel('历史源码').textContent(), source)
+  await click('对比图形')
+  for (const name of ['当前源码预览', '历史源码预览 1', '历史源码预览 2']) {
+    await modal.getByAltText(name, { exact: true }).evaluate(img => img.decode())
+  }
+  await click('返回源码对比')
+  assert.equal(await modal.getByLabel('当前源码').textContent(), body().code)
   await click('恢复此版本…')
   await click('确认恢复')
   await idle()

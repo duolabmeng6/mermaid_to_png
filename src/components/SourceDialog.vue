@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { History, ShieldCheck, X } from '@lucide/vue'
-import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
-import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
-import { scanMermaid } from '../utils/extractMermaidBlocks'
 import { syncPreview } from '../utils/syncPreview'
+import SourceCanvas from './SourceCanvas.vue'
 import SourcePreview from './SourcePreview.vue'
 import { REVISION_LIMIT } from '../utils/workDocuments'
 
@@ -27,50 +25,18 @@ const history = doc.revisions ?? []
 const selected = ref(0)
 const draft = ref(example?.code ?? '')
 const candidate = computed(() => mode === 'clear' ? '' : example ? draft.value : history[selected.value]?.code ?? '')
+const visual = ref(false)
 const comparison = computed(() => [
-  { label: '当前源码', preview: syncPreview(original, candidate.value, 'full') },
-  { label: '历史源码', preview: syncPreview(candidate.value, original, 'full') },
+  { label: '当前源码', code: original, preview: syncPreview(original, candidate.value, 'full') },
+  { label: '历史源码', code: candidate.value, preview: syncPreview(candidate.value, original, 'full') },
 ])
 const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
-const images = ref<string[]>([])
-const error = ref('')
 const title = computed(() => mode === 'clear' ? '清空文档内容' : confirming.value ?
   (example ? '替换整份文档' : '恢复此版本') : example ? '试用' + example.name + '示例' : '版本历史')
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false })
 onMounted(() => dialog.value?.showModal())
-watch(draft, (code, _, cleanup) => {
-  if (!example) return
-  images.value = []
-  error.value = ''
-  if (!code.trim()) return
-  const controller = new AbortController()
-  const { signal } = controller
-  const urls: string[] = []
-  const timer = window.setTimeout(async () => {
-    try {
-      const { theme, layout, nodeSizing, background } = doc.settings
-      const { blocks, open } = scanMermaid(code)
-      if (open) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
-      if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
-      for (const block of blocks) {
-        const result = await renderMermaidDiagram(block.code, theme, layout, nodeSizing, { signal })
-        if (signal.aborted) return
-        urls.push(URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme))))
-      }
-      images.value = urls
-    } catch (e) {
-      if (!signal.aborted) error.value = (e as Error).message || '暂时无法预览'
-    }
-  }, 120)
-  cleanup(() => {
-    window.clearTimeout(timer)
-    controller.abort()
-    urls.forEach(url => URL.revokeObjectURL(url))
-  })
-}, { immediate: true })
-
 async function finish(kind: 'copy' | 'pin' | 'replace') {
   if (busy.value) return
   busy.value = true
@@ -115,13 +81,7 @@ function back() {
       <p class="hint">临时草稿 · 可直接试改。关闭后丢弃，不会改动原稿或上传到云端。</p>
       <div class="columns">
         <textarea v-model="draft" aria-label="试用示例源码" spellcheck="false" />
-        <div class="canvas" :class="{ multiple: images.length > 1 }">
-          <template v-if="images.length">
-            <img v-for="(url, i) in images" :key="url" :src="url" :alt="images.length > 1 ? '示例预览 ' + (i+1) : '示例预览'">
-          </template>
-          <pre v-else-if="error">{{ error }}</pre>
-          <span v-else>{{ draft.trim() ? '正在绘图…' : '输入示例源码' }}</span>
-        </div>
+        <SourceCanvas :code="draft" :settings="doc.settings" label="示例预览" empty="输入示例源码" />
       </div>
     </main>
     <main v-else>
@@ -139,10 +99,14 @@ function back() {
               <span>恢复时会用右侧版本替换当前源码</span>
             </template>
             <span v-else>与当前源码相同</span>
+            <button type="button" class="compare-mode" :aria-pressed="visual" @click="visual = !visual">
+              {{ visual ? '返回源码对比' : '对比图形' }}
+            </button>
           </div>
           <section v-for="side in comparison" :key="side.label">
-            <h3>{{ side.label }}</h3>
-            <SourcePreview :preview="side.preview" :aria-label="side.label" />
+            <h3>{{ side.label }}{{ visual ? '预览 · 使用当前排版' : '' }}</h3>
+            <SourceCanvas v-if="visual" :code="side.code" :settings="doc.settings" :label="side.label + '预览'" empty="此版本为空" />
+            <SourcePreview v-else :preview="side.preview" :aria-label="side.label" />
           </section>
         </div>
       </div>
@@ -174,7 +138,7 @@ p, pre { margin: 0; }
 p + p { margin-top: 14px; }
 .safe { font-size: 13px; color: #067456; background: #edf9f4; padding: 10px; border-radius: 8px; }
 .hint, .entries span { color: var(--text-muted); font-size: 13px; }
-.cloud, .warning, .canvas pre { color: #b44325; }
+.cloud, .warning { color: #b44325; }
 .warning { padding: 0 22px 16px; }
 footer { flex-wrap: wrap; border-top: 1px solid var(--border); justify-content: flex-end; }
 button { border: 1px solid var(--border-strong); font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; color: var(--text-secondary); border-radius: 8px; background: white; cursor: pointer; }
@@ -193,16 +157,13 @@ button:disabled { opacity: .5; cursor: default; }
   gap: 12px;
 }
 .comparison-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.compare-mode { margin-left: auto; padding: 5px 10px; color: var(--primary-strong); background: #f2f3ff; }
 .comparison-note span { color: var(--text-secondary); font-size: 12px; }
 .comparison section { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
 .comparison h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .comparison pre { tab-size: 2; }
 .comparison section:last-child h3 { color: var(--primary-strong); }
-textarea, .canvas, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
-.canvas { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; }
-.canvas.multiple { grid-template-rows: none; grid-auto-rows: minmax(170px, 1fr); gap: 12px; }
-.canvas pre { border: none; }
-.canvas img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+textarea, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-soft); }
 .entries { overflow: auto; padding-right: 6px; }
 .entries button { display: grid; width: 100%; justify-items: start; border-color: transparent; gap: 3px; margin-bottom: 4px; }
