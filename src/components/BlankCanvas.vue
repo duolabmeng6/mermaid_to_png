@@ -5,11 +5,12 @@ import { insertFlowchartNode } from '../utils/editFlowchartNode'
 import { updateMindmapNodeLabel } from '../utils/editMindmapNode'
 import { isComposingKey } from '../utils/editorInteraction'
 
-const props = defineProps<{ aiReady: boolean; fullscreen: boolean; suggestTitle: (step: string) => string | undefined }>()
-const emit = defineEmits<{ start: [source: string, id: string, nameFrom?: string]; assistant: [] }>()
+const props = defineProps<{ aiReady: boolean; fullscreen: boolean; canvasOnly?: boolean; suggestTitle: (step: string) => string | undefined }>()
+const emit = defineEmits<{ start: [source: string, id: string, nameFrom?: string, canvas?: boolean]; assistant: [] }>()
 const kind = ref<'flow' | 'mind'>()
 const label = ref('')
 const useTitle = ref(false)
+const useCanvas = ref(false)
 const suggestion = computed(() => kind.value === 'flow' && props.suggestTitle(label.value))
 const input = ref<HTMLInputElement>()
 let previous: HTMLElement | undefined
@@ -22,16 +23,17 @@ function cancel() {
   kind.value = undefined
   label.value = ''
   useTitle.value = false
+  useCanvas.value = false
   nextTick(() => previous?.focus())
 }
 function create() {
   if (!label.value.trim()) return
   if (kind.value === 'mind') {
     const source = updateMindmapNodeLabel('mindmap\n  root((中心主题))', 0, label.value)
-    if (source) emit('start', source, 'node_0')
+    if (source) emit('start', source, 'node_0', undefined, useCanvas.value)
   } else {
     const first = insertFlowchartNode('flowchart TD', 'rectangle', label.value)
-    if (first) emit('start', first.source, first.nodeId, useTitle.value && suggestion.value ? label.value : undefined)
+    if (first) emit('start', first.source, first.nodeId, useTitle.value && suggestion.value ? label.value : undefined, useCanvas.value)
   }
 }
 function keydown(event: KeyboardEvent) {
@@ -63,10 +65,15 @@ function keydown(event: KeyboardEvent) {
         <button type="button" class="create" :disabled="!label.trim()" @click="create">创建 <ArrowRight :size="15" /></button>
         <button type="button" aria-label="取消创建节点" title="取消（Esc）" @click="cancel"><X :size="16" /></button>
       </div>
-      <label v-if="suggestion" class="suggested-title">
-        <input v-model="useTitle" type="checkbox" />
-        <span :title="suggestion">同时将文档命名为「{{ suggestion }}」</span>
-      </label>
+      <div class="preferences">
+        <label v-if="!canvasOnly && !fullscreen" title="可以随时从左侧展开源码">
+          <input v-model="useCanvas" type="checkbox" />创建后只看画布
+        </label>
+        <label v-if="suggestion">
+          <input v-model="useTitle" type="checkbox" />
+          <span :title="suggestion">同时将文档命名为「{{ suggestion }}」</span>
+        </label>
+      </div>
       <p id="first-node-keys">Enter 创建，Esc 取消。创建后{{ kind === 'flow' ? '点「下一步」继续画。' : '按 Tab 添加下级。' }}</p>
     </div>
   </div>
@@ -85,9 +92,11 @@ button { background: white; color: var(--text-secondary); border: 1px solid var(
 .options button:nth-child(2) svg { color: #0c8a80; }
 .options .assistant svg { color: #8b51bb; }
 button:hover:enabled { background: #f5f6ff; border-color: #a8aafa; color: var(--primary-strong); }
-.suggested-title { display: inline-flex; align-items: center; max-width: min(360px, 100%); gap: 6px; margin: -4px 0 15px; cursor: pointer; font-size: 13px; color: var(--text-secondary); }
-.suggested-title input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--primary-strong); }
-.suggested-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.preferences { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 18px; margin: -4px 0 15px; }
+.preferences:empty { display: none; }
+.preferences label { display: inline-flex; align-items: center; max-width: min(360px, 100%); gap: 6px; cursor: pointer; font-size: 13px; color: var(--text-secondary); }
+.preferences input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--primary-strong); }
+.preferences span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .line { flex-wrap: nowrap; gap: 7px; }
 .line input, .line button { min-height: 40px; padding: 0 11px; border-radius: 9px; }
 .line input { min-width: 0; width: min(254px, 25vw); border: 1px solid var(--border-strong); font: 14px var(--font-sans); }

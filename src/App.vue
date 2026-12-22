@@ -291,10 +291,11 @@ function suggestBlankTitle(firstStep: string) {
       doc.sync || doc.restoreHint || doc.pendingUpload || doc.uploadReceipt) return
   return availableTitle(documents.library.value.documents, flowDocumentTitle(firstStep))
 }
-function startBlankDiagram(source: string, nameFrom?: string) {
+function startBlankDiagram(source: string, nameFrom?: string, canvas?: boolean) {
   if (code.value.trim()) return
   const name = nameFrom && suggestBlankTitle(nameFrom)
   code.value = source
+  if (canvas) editorCollapsed.value = true
   if (name) void documents.rename(documents.library.value.activeId, name)
 }
 const canStart = computed(() => {

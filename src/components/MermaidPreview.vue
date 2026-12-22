@@ -192,7 +192,7 @@ const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
   locateSource: []
-  startDiagram: [source: string, nameFrom?: string]
+  startDiagram: [source: string, nameFrom?: string, canvas?: boolean]
   assistant: []
   exportSvg: [name: string, editable?: boolean]
   exportZip: []
@@ -636,10 +636,10 @@ function schedulePendingNodeFocusRestore() {
   }))
 }
 
-function startDiagram(source: string, id: string, nameFrom?: string) {
+function startDiagram(source: string, id: string, nameFrom?: string, canvas?: boolean) {
   if (props.activeDiagramCode || props.isExporting) return
   setPendingNodeFocus(id)
-  emit('startDiagram', source, nameFrom)
+  emit('startDiagram', source, nameFrom, canvas)
 }
 
 function setPendingNodeFocus(id: string) {
@@ -2400,7 +2400,7 @@ onBeforeUnmount(() => {
         <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
       <BlankCanvas :ai-ready="aiReady" v-else-if="!svgMarkup && !isRendering" :fullscreen="isFullscreen"
-        :suggest-title="suggestBlankTitle" @assistant="emit('assistant')" @start="startDiagram" />
+        :canvas-only="canvasOnly" :suggest-title="suggestBlankTitle" @assistant="emit('assistant')" @start="startDiagram" />
 
       <div v-if="isRendering && !svgMarkup" class="loading-overlay" aria-live="polite">
         <span class="loading-icon"><LoaderCircle class="spinning" :size="22" /></span>
