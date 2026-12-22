@@ -1275,6 +1275,19 @@ const paintChanged = ref(false)
 const originalOperator = computed(() => paintTarget.value && edgeOperator(paintTarget.value.source, paintTarget.value.edge))
 const nextOperator = computed(() => edgeOperators[lineType.value]?.[arrowType.value])
 
+const routeStyles = [
+  { name:'通过', color:'#15803d', dashed:false },
+  { name:'驳回', color:'#dc2626', dashed:false },
+  { name:'返回', color:'#7c3aed', dashed:true },
+]
+function chooseRoute(route: typeof routeStyles[number]) {
+  paint.value = { color:route.color, width:2 }
+  paintChanged.value = true
+  if (originalOperator.value) {
+    lineType.value = route.dashed ? 1 : 0
+    arrowType.value = 1
+  }
+}
 function openEdgePaint(edge: FlowchartEdge) {
   closeContextMenu(true)
   paintTarget.value = { source: props.activeDiagramCode, edge }
@@ -2412,6 +2425,12 @@ onBeforeUnmount(() => {
       <form v-if="paintTarget" class="node-edit-form" @submit.prevent="saveEdgePaint()">
         <h3>连线外观</h3>
         <template v-if="paintState">
+          <div class="edge-types" role="group" aria-label="流程配色">
+            <button v-for="route in routeStyles" :key="route.name" type="button" :style="{color:route.color}"
+              :disabled="route.dashed && !originalOperator" @click="chooseRoute(route)">
+              {{ route.name }}{{ route.dashed ? ' · 虚线' : '' }}
+            </button>
+          </div>
           <template v-if="originalOperator">
             <div class="edge-types" role="group" aria-label="线型">
               <button v-for="(name, i) in ['实线','虚线','粗线']" :key="name" type="button"
@@ -2432,7 +2451,7 @@ onBeforeUnmount(() => {
             <label>线条颜色 <input v-model="paint.color" type="color"></label>
             <label>粗细 <input v-model.number="paint.width" type="range" min="1" max="6"> {{ paint.width }} px</label>
           </div>
-          <div :style="{ borderTop: paint.width + 'px solid ' + paint.color }" />
+          <div :style="{ borderTop: paint.width + (lineType === 1 ? 'px dashed ' : 'px solid ') + paint.color }" />
           <p>仅切换线型或箭头时保留原配色和宽度。恢复原样只移除工坊的颜色与粗细。</p>
         </template>
         <p v-else>无法唯一定位连线或确认样式顺序。请在源码中编辑分组、带 ID 的连线或自定义规则。</p>
