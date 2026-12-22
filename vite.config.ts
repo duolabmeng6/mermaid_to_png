@@ -18,7 +18,7 @@ function diagramAssets(): Plugin {
         if (parser && html.includes(chunk.fileName)) throw new Error('Mermaid parser must remain lazy')
         if (elk && (!chunk.isDynamicEntry || html.includes(chunk.fileName))) throw new Error('ELK must remain lazy')
         // Start loading the default chart and its layout during HTML parsing.
-        if (!chunk.isDynamicEntry || !/^(flowDiagram|dagre)-/.test(chunk.name)) continue
+        if (chunk.name !== 'mermaid-default' || html.includes(chunk.fileName)) continue
         tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: '', href: './' + chunk.fileName } })
       }
       return tags
@@ -31,7 +31,20 @@ export default defineConfig(({ mode }) => ({
   build: {
     // Keep the editor entry under budget without changing the standalone HTML.
     rolldownOptions: mode === 'offline' ? {} : {
-      output: { codeSplitting: { groups: [{ name: 'icons', test: /\/@lucide\// }] } },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'icons', test: /\/@lucide\/|vite\/preload-helper\.js$/ },
+            // Merge the static dependencies of the default Mermaid 13 pipeline.
+            // Other diagrams, hand-drawn styling and the ELK worker stay lazy.
+            {
+              name: 'mermaid-default',
+              test: id => /\/(?:mermaid|@mermaid-js\/(?:diagram-flowchart|layout-elk))\/dist\/index\.js$/.test(id)
+                || /\/@mermaid-js\/core\/dist\/(?:layout\/(?:tree\/)?index|theme\/specs\/base)\.js$/.test(id),
+            },
+          ],
+        },
+      },
     },
     chunkSizeWarningLimit: 670,
     // Keep the original quick picks in one chunk and defer the large case collection.

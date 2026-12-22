@@ -9,6 +9,8 @@ await studio(async ({page, editor, load, ready, button}) => {
   await load(cases[2])
   if (new URL(page.url()).pathname.startsWith('/mermaid_to_png/')) {
     const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name))
+    const preloaded = await page.locator('link[rel="modulepreload"][href*="mermaid-default-"]').count()
+    assert.equal(preloaded, 1, 'Preload the default Mermaid pipeline once')
     assert.ok(!resources.some(url => /\/adapter-[^/]+\.js/.test(url)), 'ELK was loaded before selection')
   }
   await button('图片排版 设置').click()
