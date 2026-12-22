@@ -172,6 +172,7 @@ watch([scale, padding], () => {
       <label class="embed-option"><input v-model="editable" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
       <span v-if="embedDisabled">请切换到完整脑图后再包含源码。</span>
       <span v-else-if="editable">仅下载文件含「{{ diagramTitle }}」的标题、源码和文档出图设置。注释和折叠内容会公开，工坊备注与资料链接会移除。第三方处理可能丢失源码。</span>
+      <span v-else>普通 PNG 适合分享，无法导回编辑。若要继续编辑，请勾选上方选项并下载。</span>
       <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
       <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
         <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}

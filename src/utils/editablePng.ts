@@ -48,7 +48,7 @@ function scan(bytes: Uint8Array) {
 
 export function importPng(bytes: Uint8Array) {
   const { payload } = scan(bytes)
-  if (!payload) throw new Error('PNG 未包含工坊源码包，可能已被其他软件移除。')
+  if (!payload) throw new Error('PNG 未包含工坊源码包。请从原稿导出时勾选「包含可编辑源码」，再下载并导入原文件。')
   return decodeImageDocument(toBase64(payload))
 }
 
