@@ -58,6 +58,21 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await page.setViewportSize(minPC)
   // Selection, multiple selection and the inline editor must not make the
   // settings strip wrap. These include widths at both previous breakpoints.
+  await button('收起源码面板').click()
+  await frame()
+  const finish = button('完成绘图')
+  const top = await finish.boundingBox()
+  const bar = page.locator('.settings-bar')
+  assert.ok((await bar.boundingBox()).height < 52, 'canvas toolbar should fit a single row')
+  const find = page.getByLabel('查找节点', { exact: true })
+  await pick(zoom, '1.25')
+  await find.fill('审批')
+  await frame()
+  assert.deepEqual(await finish.boundingBox(), top)
+  assert.ok((await bar.boundingBox()).height < 52)
+  await find.clear()
+  await button('重新适应窗口').click()
+  await button('展开源码面板').click()
   const source = await editor.inputValue()
   const inline = page.locator('.inline-node-editor')
   await fc.assert(

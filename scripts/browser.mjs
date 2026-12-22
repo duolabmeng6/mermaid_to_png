@@ -322,7 +322,8 @@ try {
   ]
   for (const [width, height] of sizes) {
     await desktop(width, height)
-    assert.equal(await page.locator('.export-actions button:visible').count(), 7)
+    assert.equal(await page.locator('.export-actions button:visible').count(), 8)
+    assert.ok(await page.locator('.preview-header').getByRole('button', {name: '完成绘图'}).isVisible())
     assert.ok(await button('修改导出文件名').isVisible())
     await inspect('flow' + width)
     await click('导出 PNG')

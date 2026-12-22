@@ -278,8 +278,9 @@ watch(
           :title="collapsed ? '展开代码面板' : '收起代码面板'"
           @click="emit('update:collapsed', !collapsed)"
         >
-          <span>{{ collapsed ? '源码编辑' : '画布' }}</span>
-          <ChevronRight v-if="collapsed" :size="17" aria-hidden="true" />
+          <Code2 v-if="collapsed" :size="17" aria-hidden="true" />
+          <span>{{ collapsed ? '源码' : '画布' }}</span>
+          <ChevronRight v-if="collapsed" :size="15" aria-hidden="true" />
           <ChevronLeft v-else :size="17" aria-hidden="true" />
         </button>
       </div>
@@ -412,7 +413,7 @@ watch(
 }
 
 .editor-panel:not(.is-collapsed) .collapse-button { flex-basis:auto; width:auto; padding-inline:7px }
-.is-collapsed .collapse-button { writing-mode:vertical-rl; height:auto; flex-basis:auto; padding-block:4px; padding-inline:8px }
+.is-collapsed .collapse-button { flex-direction: column; width: 36px; height: auto; flex-basis: auto; gap: 5px; padding: 8px 0; font-weight: 550; }
 .collapse-button:is(:hover, :focus-visible):enabled {
   color: var(--primary-strong);
   border-color: #bbb6f6;
