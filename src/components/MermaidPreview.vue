@@ -64,6 +64,7 @@ import ExportNameField from './ExportNameField.vue'
 import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
+import CanvasMap from './CanvasMap.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
 import NodeColorBar from './NodeColorBar.vue'
 import MindmapOutline from './MindmapOutline.vue'
@@ -2091,6 +2092,7 @@ onBeforeUnmount(() => {
     </span>
 
     <div class="preview-body">
+      <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
       <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
         <span><kbd>Enter</kbd> 确认</span>
         <span v-if="!inlineEditingNode.text"><kbd>Shift + Enter</kbd> 换行</span>
