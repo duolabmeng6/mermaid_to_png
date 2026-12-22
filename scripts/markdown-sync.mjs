@@ -50,7 +50,7 @@ try {
     }
   }
   await a.click('上传并关联', a.dialog)
-  await a.dialog.getByText(/412/).waitFor()
+  await a.dialog.getByRole('alert').filter({ hasText: /412/ }).waitFor()
   assert.ok(files.has(meta) && !files.has(name))
   assert.equal((await a.selected()).sync, undefined)
   await a.click('上传并关联', a.dialog)
