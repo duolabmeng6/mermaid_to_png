@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import { ChevronDown, Keyboard } from '@lucide/vue'
+import { CircleHelp, ChevronDown, Keyboard } from '@lucide/vue'
 
 const id = useId()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
+const guidesPanel = ref<HTMLDetailsElement>()
+function showHelp() {
+  const guides = guidesPanel.value
+  if (!guides) return
+  guides.open = true
+  if (native) document.getElementById(id)?.showPopover()
+  else guides.parentElement?.closest('details')?.setAttribute('open', '')
+  guides.querySelector('input')?.focus()
+}
 const query = ref('')
 const guides = [
-  ['报销审批怎么画？', '在空白文档粘贴下面的步骤，点「预览文字流程图」，再选择另存或替换。无需 AI。', '提交申请 → 主管审批 → 财务打款'],
-  ['怎样把周末计划变成脑图？', '粘贴下面的大纲，保留每一级的缩进，点「预览大纲脑图」。', '周末计划\n  周六\n    爬山\n  周日\n    采购'],
-  ['怎样补一个审核分支？', '选择流程节点，点「＋ 下一步」。再次选中同一父节点，添加另一条路径。右键空白处可快速添加独立节点，再通过连接模式连线。'],
+  ['报销审批怎么画？', '在空白文档粘贴下面的步骤，右侧自动预览，点「使用这张图」。无需 AI。', '提交申请 → 主管审批 → 财务打款'],
+  ['怎样把周末计划变成脑图？', '粘贴下面的大纲，保留每一级的缩进，预览后点「使用这张图」。', '周末计划\n  周六\n    爬山\n  周日\n    采购'],
+  ['怎样补一个审核分支？', '选择流程节点，点「添加判断」。选中判断节点，点「添加分支」，可重复添加。右键空白处可快速添加独立节点，再通过连接模式连线。'],
   ['导出的 PNG 可以改吗？', '勾选「包含可编辑源码」并下载原文件。到「管理文档」点「导入单份文档」。普通截图不含源码。'],
   ['换电脑后如何继续？', '在「管理文档」导出全部文档，在另一台电脑导入。需要自动同步时，两台电脑连接同一个 WebDAV 文件夹。'],
   ['如何找回误删的内容？', '编辑后按 Ctrl 或 Cmd 加 Z。也可打开「版本」对比和恢复。整份文档被删时，请到「管理文档」的回收站查看。'],
@@ -34,6 +43,7 @@ const shortcuts = [
 </script>
 
 <template>
+  <button type="button" class="history-control" @click="showHelp"><CircleHelp :size="15" />帮助</button>
   <component :is="native ? 'div' : 'details'" class="shortcut-help">
     <button v-if="native" type="button" class="history-control" title="快捷键、新手教程与帮助中心" :popovertarget="id">
       <Keyboard :size="15" aria-hidden="true" />快捷键<ChevronDown :size="13" aria-hidden="true" />
@@ -48,7 +58,7 @@ const shortcuts = [
           <li>点「导出 PNG」查看图片。要带到另一台电脑继续编辑，请勾选「包含可编辑源码」再下载。</li>
         </ol>
       </details>
-      <details class="tutorial guides">
+      <details ref="guidesPanel" class="tutorial guides">
         <summary>帮助中心 · 常见问题与中文示例</summary>
         <input v-model="query" type="search" aria-label="搜索帮助" placeholder="搜索脑图、导出、同步…" />
         <details v-for="[question, answer, sample] in results" :key="question">
