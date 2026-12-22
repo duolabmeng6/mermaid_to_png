@@ -1124,7 +1124,7 @@ onBeforeUnmount(() => {
           :busy="documents.writing.value || isExporting" :synced="!!sync.link.value"
           @use="useTextDiagram(false)" @copy="useTextDiagram(true)" @edit="locateSource(1)" />
         <MermaidPreview v-else
-          ref="mermaidPreview" :ai-ready="aiReady"
+          ref="mermaidPreview" :canvas-only="editorCollapsed" :ai-ready="aiReady"
           :key="`preview-${documentId}`"
           v-model:theme="theme"
           v-model:layout="layout"

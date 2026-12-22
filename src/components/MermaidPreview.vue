@@ -147,6 +147,7 @@ const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'di
 }))
 
 const props = defineProps<{
+  canvasOnly?: boolean
   aiReady: boolean
   preview: RenderedMermaidDiagram | null
   activeDiagramCode: string
@@ -208,7 +209,7 @@ const emit = defineEmits<{
 const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
 const {
   locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
-  diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
+  getPaintedDiagramRect, diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
   restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
 } = usePreviewViewport(props, syncInlineNodeEditorPosition)
 const previewPanel = ref<HTMLElement | null>(null)
@@ -384,6 +385,7 @@ function zoomFromMenu(value: number | 'fit' | 'lock') {
       if (found?.source === props.activeDiagramCode) target = findEditableNodeById(found.id)
     }
   }
+  if (value === 'fit') keepEditingScale.value = false
   updatePreviewZoom(value, target)
 }
 function toggleOutlineBranch(id: string) {
@@ -1328,9 +1330,17 @@ function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling') {
   insertAndFocus('rectangle', '新节点', nodeId, relation, true)
 }
 
+const keepEditingScale = ref(true)
+function fitWholeChart() {
+  keepEditingScale.value = false
+  updatePreviewZoom('fit')
+}
 function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false, branchLabel?: string) {
   const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
+  const previous = props.canvasOnly && parent && keepEditingScale.value && previewZoom.value === 'fit' && props.preview
+    ? (getPaintedDiagramRect()?.width ?? 0) / props.preview.dimensions.width : 0
   const id = props.insertNode(shape, label, parent, relation, edit, branchLabel)
+  if (id && previous > 0) previewZoom.value = previous
   draftAnchor = id && locked.value && edit && parent && before ? { parent, before } : undefined
   if (id) pendingNode = { id, insertion: { parent, before, edit } }
   return id
@@ -2101,7 +2111,7 @@ onBeforeUnmount(() => {
           @update:model-value="zoomFromMenu" />
       </div>
 
-      <button class="reset-view-button" type="button" aria-label="重新适应窗口" title="重置缩放和位置，查看整张图" @click="updatePreviewZoom('fit')">
+      <button class="reset-view-button" type="button" aria-label="重新适应窗口" title="重置缩放和位置，查看整张图" @click="fitWholeChart">
         <Scan :size="15" aria-hidden="true" />
       </button>
       <button v-if="previewZoom !== 'fit'" class="reset-view-button" type="button" aria-label="回到左上角"
@@ -2961,7 +2971,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   min-width: 0;
-  padding: 16px;
+  padding: clamp(6px, 1vh, 12px);
 }
 
 .diagram {

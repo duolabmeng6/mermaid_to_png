@@ -11,7 +11,7 @@ type PreviewZoom = 'fit' | number
 
 export const PRESET_PREVIEW_ZOOMS = [0.5, 0.75, 1, 1.25]
 export function usePreviewViewport(
-  props: { preview: { dimensions: DiagramDimensions } | null },
+  props: { canvasOnly?: boolean; preview: { dimensions: DiagramDimensions } | null },
   syncInlineNodeEditorPosition: () => void,
 ) {
   const previewStage = ref<HTMLElement | null>(null)
@@ -70,9 +70,10 @@ export function usePreviewViewport(
 
   const diagramStyle = computed(() => {
     if (!props.preview) return
+    const cap = props.canvasOnly ? 1.25 : 1
     if (previewZoom.value === 'fit') return {
-      maxWidth: `${props.preview.dimensions.width}px`,
-      maxHeight: `${props.preview.dimensions.height}px`,
+      maxWidth: `${props.preview.dimensions.width * cap}px`,
+      maxHeight: `${props.preview.dimensions.height * cap}px`,
     }
 
     return {
@@ -240,7 +241,7 @@ export function usePreviewViewport(
   }
   return {
     locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
-    diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
+    getPaintedDiagramRect, diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
     restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
   }
 }
