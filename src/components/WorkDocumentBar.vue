@@ -103,6 +103,9 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
+const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
+const choosing = ref(false)
+const picked = shallowRef<import('../types/diagram').DiagramExample>()
 const templateId = ref('blank')
 const actions = { match: '这份文档已存在', preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
   clear: '清空本地文档', purge: '永久删除', empty: '清空回收站' }
@@ -332,6 +335,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   actionError.value = ''
   action.value = next
   target.value = document
+  picked.value = undefined
   templateId.value = 'blank'
   createInCloud.value = next === 'create' && !!destination.value && sync.directory.defaults.value.createInCloud
   title.value = document?.title ?? availableTitle(library.value.documents, source ? 'AI 图表' : '未命名文档')
@@ -349,7 +353,7 @@ async function submitAction() {
     return
   }
   if (action.value === 'match') return resolveImport(false)
-  const source = aiSource.value
+  const source = aiSource.value ?? picked.value?.code
   let account: string | undefined
   if (action.value === 'create' && createInCloud.value && destination.value) {
     const selected = destination.value
@@ -601,9 +605,10 @@ async function submitAction() {
           <fieldset v-else-if="action === 'create'">
             <legend>初始内容</legend>
             <label v-for="item in documentTemplates" :key="item.id">
-              <input v-model="templateId" type="radio" name="template" :value="item.id" class="visually-hidden" />
+              <input v-model="templateId" @change="picked = undefined" type="radio" name="template" :value="item.id" class="visually-hidden" />
               <component :is="templateIcons[item.id]" :size="18" aria-hidden="true" />{{ item.name }}
             </label>
+            <button type="button" class="pick-template" @click="choosing = true">{{ picked ? '已选模板 · ' + picked.name + '（更换）' : '浏览全部模板' }}</button>
           </fieldset>
           <label v-if="action === 'create' && destination" class="cloud-choice">
             <input v-model="createInCloud" type="checkbox" :disabled="busy" :aria-label="choiceLabel" />
@@ -640,10 +645,12 @@ async function submitAction() {
         </div>
       </form>
     </dialog>
+    <ExampleGallery v-if="choosing" creating @choose="picked = $event; templateId = 'custom'" @close="choosing = false" />
   </section>
 </template>
 
 <style scoped>
+.pick-template { grid-column:1/-1; color:var(--primary-strong); background:#eff1ff; padding:8px; border:none; border-radius:8px; cursor:pointer }
 .document-bar, button, header, footer, .filters, [role=group], .row-actions, .doc-info, .doc-name, .confirm-buttons {
   display: flex;
   align-items: center;

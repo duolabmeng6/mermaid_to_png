@@ -6,6 +6,7 @@ import { chineseExamples } from '../data/chineseExamples'
 import { gallery } from '../data/gallery'
 import type { DiagramExample } from '../types/diagram'
 
+defineProps<{ creating?: boolean }>()
 const emit = defineEmits<{ close: []; choose: [sample: DiagramExample] }>()
 const dialog = ref<HTMLDialogElement>()
 const group = ref('全部')
@@ -71,7 +72,7 @@ function choose(item: DiagramExample) {
       </button>
       <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="selectGroup('全部'); query = ''">查看全部</button></p>
     </div>
-    <footer>选择示例即可试改源码，原稿会保留。<span v-if="group === '中文案例'"> 可搜索官方英文名。用例图采用流程图表示，YAML 案例转为 JSON。</span></footer>
+    <footer>{{ creating ? '选择模板后返回新建文档，确认创建后才会保存。' : '选择示例即可试改源码，原稿会保留。' }}<span v-if="group === '中文案例'"> 可搜索官方英文名。用例图采用流程图表示，YAML 案例转为 JSON。</span></footer>
   </dialog>
 </template>
 
