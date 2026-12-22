@@ -494,7 +494,7 @@ function* mindmapLines(source: string, subtree = false) {
   }
 }
 
-function findMindmapNodeRanges(source: string): MindmapNodeRange[] {
+export function findMindmapNodeRanges(source: string): MindmapNodeRange[] {
   const nodes: MindmapNodeRange[] = []
   const ancestors: MindmapNodeRange[] = []
   for (const line of mindmapLines(source)) {
@@ -662,9 +662,4 @@ function normalizeMindmapNodeIndex(value: MindmapNodeIdentifier): number | null 
   if (!match) return null
   const index = Number(match[1])
   return Number.isSafeInteger(index) ? index : null
-}
-
-export function mindmapSourceOffset(source: string, id: string) {
-  const index = normalizeMindmapNodeIndex(id)
-  return index === null ? undefined : findMindmapNodeRanges(source)[index]?.lineStart
 }

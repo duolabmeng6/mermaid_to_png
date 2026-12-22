@@ -55,7 +55,7 @@ import {
   getMindmapNodeIndexFromDomId,
   canMoveMindmapNode,
   mindmapSibling,
-  getMindmapNodeStructure,
+  findMindmapNodeRanges,
   getMindmapFoldedCounts,
   readMindmapNodeAnnotation,
   isMindmapSource,
@@ -319,7 +319,7 @@ let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
 let suppressNextDragClick = false
 let preparedDiagramCode = ''
-let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof getMindmapNodeStructure> }> | undefined
+let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof findMindmapNodeRanges> }> | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
 let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean; children?: string[] } } | undefined
@@ -347,7 +347,7 @@ const colorButton = ref<HTMLButtonElement>()
 let styledSource: string | undefined
 const outlineOpen = ref(false)
 const nodeSearch = ref('')
-interface EditableNode { id: string; label: string; element: SVGGElement }
+interface EditableNode { id: string; label: string; offset: number; element: SVGGElement }
 const editableNodes = shallowRef(new Map<string, EditableNode>())
 const searchableNodes = computed(() => Array.from(editableNodes.value.values()))
 const selectedIds = computed(() => [...selectedNodeIds])
@@ -469,10 +469,10 @@ const displayedLayout = computed({
 })
 const mindmapNodeOptions = computed(() => {
   if (!isMindmapDiagram.value) return []
-  return getMindmapNodeStructure(props.activeDiagramCode)
+  return findMindmapNodeRanges(props.activeDiagramCode)
 })
 const fullNodes = computed(() => props.fullCode && props.fullCode !== props.activeDiagramCode
-  ? getMindmapNodeStructure(props.fullCode) : mindmapNodeOptions.value)
+  ? findMindmapNodeRanges(props.fullCode) : mindmapNodeOptions.value)
 const exportOptions = computed(() => [
   { value: 'full' as const, label: '完整脑图 ' + fullNodes.value.length + ' 个节点' },
   { value: 'visible' as const, label: '当前视图 ' + mindmapNodeOptions.value.length + ' 个节点' },
@@ -743,7 +743,8 @@ function handlePreviewClick(event: MouseEvent) {
   if (!dragMode.value && !isFullscreen.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     // When the canvas captured the pointer, the click targets the stage.
     const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
-    const line = previewSourceLine(props.activeDiagramCode, event, node?.dataset.id, hit)
+    const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : undefined
+    const line = previewSourceLine(props.activeDiagramCode, event, offset, hit)
     if (line) emit('previewLine', line, !!node)
   }
   if (!node) {
@@ -805,11 +806,6 @@ function toggleNodeSelection(id: string) {
 function selectNodeForContextMenu(id: string | null) {
   if (!id) clearNodeSelection()
   else if (!selectedNodeIds.has(id)) setNodeSelection(id)
-}
-
-function getMindmapLabel(nodeId: string): string | null {
-  const nodeIndex = getMindmapNodeIndexFromDomId(nodeId)
-  return nodeIndex === null ? null : mindmapNodeOptions.value[nodeIndex]?.label ?? null
 }
 
 function startNodeDrag(event: PointerEvent, sourceNode: SVGGElement, mode: DragMode) {
@@ -1232,7 +1228,7 @@ function followBranch(id: string) {
 function locateShapeSource(id: string) {
   closeContextMenu()
   const source = props.activeDiagramCode
-  const offset = flowchartLabelRanges(source, new Set([id])).get(id)?.start
+  const offset = editableNodes.value.get(id)?.offset
   if (offset === undefined) emit('locateSource')
   else emit('previewLine', source.slice(0, offset).split(/\r?\n/).length, false)
 }
@@ -1595,11 +1591,12 @@ function prepareEditableNodes() {
   const ranges = mindmap ? null : flowchartLabelRanges(props.activeDiagramCode, new Set(ids.keys()))
   for (const { node, nodeId } of candidates) {
     if (!nodeId || !ids.get(nodeId) || node.closest('a') || (!mindmap && !isEditableFlowchartNodeId(nodeId))) continue
-    const label = mindmap
-      ? getMindmapLabel(nodeId)
-      : ranges?.get(nodeId)?.label ?? null
-    if (label === null) continue
-    prepared.set(nodeId, { id: nodeId, label, element: node })
+    // Reuse the parsed location for every click until this SVG is replaced.
+    const range = mindmap ? mindmapNodeOptions.value[getMindmapNodeIndexFromDomId(nodeId) ?? -1] : ranges?.get(nodeId)
+    if (!range) continue
+    const { label } = range
+    const offset = 'lineStart' in range ? range.lineStart : range.start
+    prepared.set(nodeId, { id: nodeId, label, offset, element: node })
     markSelected(node, selectedNodeIds.has(nodeId))
     node.dataset.id = nodeId
     node.classList.add('is-node-editable')

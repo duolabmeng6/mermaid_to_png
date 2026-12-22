@@ -1,5 +1,5 @@
-import { flowchartLabelRanges, locateFlowchartEdge } from './editFlowchartNode'
-import { mindmapSourceOffset } from './editMindmapNode'
+import { locateFlowchartEdge } from './editFlowchartNode'
+import { countBreaks } from './extractMermaidBlocks'
 import { edgeAtPointer } from './previewEdges'
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -33,16 +33,12 @@ function labelLine(lines: string[], label: string) {
 }
 
 // One-based line inside the currently rendered block. Never guess between identical labels.
-export function previewSourceLine(source: string, event: MouseEvent, nodeId?: string, target = event.target) {
+export function previewSourceLine(source: string, event: MouseEvent, nodeOffset?: number, target = event.target) {
   if (!(target instanceof Element) || !target.closest('.diagram svg')) return
   if (/^json\s/i.test(source)) return Number(target.closest('[data-json-line]')?.getAttribute('data-json-line')) || undefined
   const edge = edgeAtPointer(event)
   if (edge) return locateFlowchartEdge(source, edge.edge)
-  if (nodeId) {
-    const offset = /^\s*mindmap\b/m.test(source) ? mindmapSourceOffset(source, nodeId)
-      : flowchartLabelRanges(source, new Set([nodeId])).get(nodeId)?.start
-    if (offset != null) return source.slice(0, offset).split('\n').length
-  }
+  if (nodeOffset !== undefined) return countBreaks(source.slice(0, nodeOffset)) + 1
   const lines = source.split('\n').map(line => /^\s*%%/.test(line) ? '' : clean(line))
   const entity = target.closest('g.node[id*="-entity-"], svg.erDiagram g.node[data-id]')
   if (entity) {
