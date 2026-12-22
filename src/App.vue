@@ -48,6 +48,7 @@ import {
   type FlowchartEdge,
   deleteFlowchartNodes,
   insertFlowchartEdge,
+  getFlowchartNodeLabel,
   insertFlowchartStep,
   locateFlowchartEdge,
   insertFlowchartNode,
@@ -889,10 +890,8 @@ function connectNodes(fromNodeId: string, toNodeId: string) {
   }
 
   if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新拖拽连线。')) return
-  showToast(
-    `连线已建立：${fromNodeId} → ${toNodeId}（箭头指向 ${toNodeId}）；如需回退可右键删除或左侧撤销。`,
-    'success',
-  )
+  const name = (id: string) => getFlowchartNodeLabel(diagram.code, id) || id
+  showToast(`已连接「${name(fromNodeId)}」→「${name(toNodeId)}」`, 'success', true)
 }
 
 function setView(source: string | null) {

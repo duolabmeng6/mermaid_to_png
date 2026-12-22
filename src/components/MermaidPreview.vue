@@ -489,7 +489,21 @@ const outputSizeLabel = computed(() => {
   return `${width} × ${height} px`
 })
 
+const linking = shallowRef<{ id: string; x: number; y: number }>()
+function beginLink(id: string) {
+  const box = findEditableNodeById(id)?.getBoundingClientRect()
+  if (!box || !isDiagramInteractionCurrent()) return
+  hideEdgeTools()
+  linking.value = { id, x: box.right, y: box.bottom }
+  previewStage.value?.focus({preventScroll:true})
+}
+watch([svgMarkup, dragMode, contextMenu], () => { linking.value = undefined })
 const edgeDragLine = computed(() => {
+  const link = linking.value
+  if (link) {
+    const box = findEditableNodeById(link.id)?.getBoundingClientRect()
+    if (box) return { x1: box.left + box.width/2, y1: box.top + box.height/2, x2:link.x, y2:link.y }
+  }
   const drag = nodeDrag.value
   if (!drag?.active || drag.mode !== 'edge') return null
 
@@ -665,6 +679,12 @@ function handlePreviewClick(event: MouseEvent) {
     return
   }
   const node = getEditableNode(event.target)
+  if (linking.value) {
+    const from = linking.value.id
+    linking.value = undefined
+    if (node?.dataset.id && node.dataset.id !== from) emit('connectNodes',from,node.dataset.id)
+    return
+  }
   if (event.button !== 0 || event.defaultPrevented) return
   if (event.target.closest('a, button, input, select, textarea')) return
   if (!dragMode.value && !isFullscreen.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -804,7 +824,14 @@ function handlePreviewPointerUp(event: PointerEvent) {
   const { sourceNodeId, mode, active } = drag
   const targetNodeId = drag.targetNode?.dataset.id
   cancelNodeDrag(event)
-  if (!active) return
+  if (!active) {
+    if (mode === 'edge' && !connectionMode.value) {
+      suppressNextDragClick = true
+      window.setTimeout(() => { suppressNextDragClick = false }, 0)
+      beginLink(sourceNodeId)
+    }
+    return
+  }
   event.preventDefault()
   if (mode === 'edge') {
     if (targetNodeId) emit('connectNodes', sourceNodeId, targetNodeId)
@@ -1122,7 +1149,7 @@ function locateShapeSource(id: string) {
 
 const quickAnchor = computed(() => {
   const id = selectedIds.value.at(-1)
-  if (id && previewReady.value && supportsNodes.value && !dragMode.value && !nodeDrag.value &&
+  if (id && previewReady.value && supportsNodes.value && !linking.value && !dragMode.value && !nodeDrag.value &&
       !isDraggingPreview.value && !editingNode.value && !inlineEditingNode.value && !props.draftNode &&
       !colorBarOpen.value && (!contextMenu.value || selectedMenuOpen.value)) return findEditableNodeById(id)
 })
@@ -1529,6 +1556,10 @@ function runEdgeAction(action: 'insert'|'edit'|'style') {
   else openEdgeLabelEditor(hit)
 }
 function handlePreviewPointerMove(event: PointerEvent) {
+  if (linking.value) {
+    linking.value = {id:linking.value.id, x:event.clientX, y:event.clientY}
+    return
+  }
   revealEdge(event)
   if (updateNodeDrag(event)) return
   const stage = previewStage.value
@@ -1655,6 +1686,11 @@ function releaseTabGuard() {
 }
 
 function handlePreviewKeydown(event: KeyboardEvent) {
+  if (linking.value && event.key === 'Escape') {
+    linking.value = undefined
+    event.preventDefault()
+    return
+  }
   if (isComposingKey(event)) return
   const stage = previewStage.value
   if (!stage) return
@@ -2137,6 +2173,7 @@ onBeforeUnmount(() => {
         <button v-if="canInsertFlowchartStep(activeDiagramCode, hoverEdge.target.edge)" @click="runEdgeAction('insert')">＋ 插入步骤</button>
         <button @click="runEdgeAction('style')">样式</button>
       </div>
+      <div v-if="linking" class="drawing-notice">点击要连接的节点 · Esc 取消</div>
       <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
       <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
         <span><kbd>Enter</kbd> 确认</span>
@@ -2155,7 +2192,7 @@ onBeforeUnmount(() => {
         'is-dragging': isDraggingPreview,
         'is-edge-dragging': nodeDrag?.active && nodeDrag.mode === 'edge',
         'is-sort-dragging': nodeDrag?.active && nodeDrag.mode === 'sort',
-        'is-connect-mode': connectionMode,
+        'is-connect-mode': connectionMode, 'is-linking': !!linking,
         'is-sort-mode': sortMode,
       }"
       :style="backgroundColor === 'transparent' ? undefined : { backgroundColor }"
@@ -2179,7 +2216,7 @@ onBeforeUnmount(() => {
         :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="insertAndFocus('rectangle', '新分支', selectedIds[0], 'child', true)"
-        @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="toggleMode('edge')"
+        @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
         :shape="isFlowchart && selectedIds.length === 1 ? flowchartShapeRange(activeDiagramCode, selectedIds[0])?.shape : undefined"
         @named="insertAndFocus('rectangle', '新节点', selectedIds[0], 'child', true, $event)"
         @convert="changeShape(selectedIds[0], 'diamond')"
@@ -3357,4 +3394,7 @@ onBeforeUnmount(() => {
 .line-tools { position:fixed; z-index:7; display:flex; padding:3px; background:white; border-radius:9px; box-shadow:0 2px 12px #29336530; border:1px solid #dce1f0 }
 .line-tools button { border:none; padding:5px 7px; font-size:12px; border-radius:6px; background:white; color:#4848be; cursor:pointer }
 .line-tools button:hover { background:#eef0ff }
+.drawing-notice { position:absolute; z-index:6; top:8px; left:50%; transform:translateX(-50%); color:white; padding:6px 12px; border-radius:14px; font-size:12px; background:#4846c6; pointer-events:none }
+.is-linking .diagram :deep(g.is-node-editable:not(.is-node-selected)) { outline:2px dashed #6366f1; cursor:crosshair }
+.is-linking .edge-drag-overlay line { stroke-dasharray:6 4 }
 </style>
