@@ -29,9 +29,19 @@ function track() {
   const fontSize = Math.max(12, Math.min(36, font * Math.abs(scale)))
   const width = Math.min(innerWidth - 24, Math.max(180, path ? 0 : rect.width + 28, Math.min(420, label.value.length * fontSize * .6)))
   onRight.value = (middle?.x ?? rect.x + rect.width / 2) >= innerWidth / 2
+  const y = middle?.y ?? rect.y
+  const height = (panel.value?.offsetHeight || 110)
+  const above = y - height - 12
+  const below = y + 12
+  const center = middle?.x ?? rect.x + rect.width / 2
+  const left = Math.max(12, Math.min(innerWidth - width - 12, center - width / 2))
+  const nodes = [...(anchor.ownerSVGElement?.querySelectorAll('g.is-node-editable') ?? [])].map(el => el.getBoundingClientRect())
+  const candidates = [above, below].map(top => Math.max(10, Math.min(innerHeight - height - 10, top)))
+  const cost = (top: number) => nodes.reduce((sum, r) => sum + Math.max(0, Math.min(r.right,left+width)-Math.max(r.left,left)) *
+    Math.max(0, Math.min(r.bottom,top+height)-Math.max(r.top,top)),0)
   position.value = {
     left: `${Math.max(12, Math.min(innerWidth - width - 12, (middle?.x ?? rect.x + rect.width / 2) - width / 2))}px`,
-    top: `${Math.max(12, Math.min(innerHeight - (input.value?.offsetHeight ?? 44) - 35, (middle?.y ?? rect.y) - 8))}px`,
+    top: `${cost(candidates[0]) <= cost(candidates[1]) ? candidates[0] : candidates[1]}px`,
     width: `${width}px`, fontSize: `${fontSize}px`,
   }
 }
@@ -93,6 +103,10 @@ defineExpose({ open, close })
 <template>
   <div v-if="edge" ref="panel" class="edge-inline-editor" :class="{ 'is-editing-right': onRight }" :style="position" @pointerdown.stop @dblclick.stop @keydown="keydown">
     <textarea ref="input" v-model="label" aria-label="连接线文字" maxlength="5000" rows="1" @input="track" />
+    <div class="words" v-if="!error">
+      <button type="button" v-for="word in ['通过','驳回','是','否','同意','拒绝']" :key="word"
+        @click="label = word; save()">{{ word }}</button>
+    </div>
     <div class="hint"><span v-if="error" role="alert">{{ error }}</span><span v-else>Enter 保存 · Shift+Enter 换行 · Esc 取消</span></div>
   </div>
 </template>
@@ -101,4 +115,7 @@ defineExpose({ open, close })
 textarea { field-sizing: content; min-block-size: 40px; max-block-size: 240px; display: block; box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1.5px solid #6366f1; border-radius: 7px; outline: none; background: var(--surface, white); color: var(--text-primary, #172554); font: inherit; line-height: 1.4; text-align: center; resize: none; box-shadow: 0 3px 14px #3730a31a; }
 .hint { margin-top: 5px; font: 11px/1.5 var(--font-sans); text-align: center; color: var(--text-faint); background: var(--surface); border-radius: 4px; }
 [role=alert] { color: #b2384f; }
+.words { display:grid; grid-template-columns:repeat(3,1fr); background:white; padding:4px; gap:3px; border-radius:8px; box-shadow:0 4px 12px #2222 }
+.words button { padding:4px; border:0; background:#f2f4fd; color:#464e80; border-radius:5px; cursor:pointer; font-size:12px }
+.words button:hover { background:#514be0; color:white }
 </style>
