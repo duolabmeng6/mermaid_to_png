@@ -4,6 +4,7 @@ import {
   BACKUP_KEY,
   LIBRARY_KEY,
   createWorkDocument,
+  flowDocumentTitle,
   importWorkDocument,
   parseDocumentContent,
   LibraryConflict,
@@ -273,4 +274,11 @@ it('排版引擎随文档导出与导入保留', () => {
   const restored = importWorkDocument(serializeWorkDocument(original))
   expect(restored.settings.nodeSizing.engine).toBe('elk')
   expect(restored.code).toBe(original.code)
+})
+
+it('names a flow from its first step without splitting a Unicode character', () => {
+  expect(flowDocumentTitle('  ')).toBe('我的流程图')
+  expect(flowDocumentTitle('发起差旅报销')).toBe('报销流程图')
+  expect(flowDocumentTitle('  检查库存 ')).toBe('检查库存流程图')
+  expect(flowDocumentTitle('收'.repeat(31) + '📋资料')).toBe('收'.repeat(31) + '📋流程图')
 })

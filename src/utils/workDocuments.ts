@@ -73,6 +73,13 @@ export function documentTitle(input: string, suffix = '') {
   return (title || '未命名文档') + suffix
 }
 
+export function flowDocumentTitle(firstStep: string) {
+  const step = firstStep.trim()
+  if (!step) return '我的流程图'
+  const topic = step.match(/报销|请假|退款|采购|入职|离职|出差|付款/)?.[0]
+  return (topic || Array.from(step).slice(0, 32).join('')) + '流程图'
+}
+
 export function availableTitle(documents: WorkDocument[], name: string, suffix = '') {
   const occupied = new Set(documents.map(item => item.title))
   let title = documentTitle(name, suffix)
