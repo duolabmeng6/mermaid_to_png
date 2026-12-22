@@ -34,12 +34,13 @@ import type {
 } from '../types/diagram'
 import BlankCanvas from './BlankCanvas.vue'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
-import { reviewFlow, type FlowIssue } from '../utils/flowReview'
+import FlowPaths from './FlowPaths.vue'
+import { branchPaths, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
 import { previewSourceLine } from '../utils/previewSource'
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
-  indexFlowchartNodes,
+  flowchartStructure, indexFlowchartNodes,
   canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator, routeStyles,
   insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
   insertDecisionPair, hasFlowchartChildren, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
@@ -214,15 +215,18 @@ const emit = defineEmits<{
 const finishPanel = ref<HTMLDialogElement>()
 const pngPanel = ref<InstanceType<typeof PngExportPreview>>()
 const checks = ref<FlowIssue[]>([])
+const paths = shallowRef<BranchPath[]>([])
 const checkedEdges = ref(0)
 function finishDrawing() {
   const diagram = diagramElement.value
   if (!diagram || !isDiagramInteractionCurrent()) return
   checkedEdges.value = diagram.querySelectorAll('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight):not(.edge-hit-area)').length
-  checks.value = reviewFlow(props.activeDiagramCode, new Set(editableNodes.value.keys()), checkedEdges.value)
+  const graph = flowchartStructure(props.activeDiagramCode)
+  checks.value = reviewFlow(graph, new Set(editableNodes.value.keys()), checkedEdges.value)
+  paths.value = checks.value.length ? [] : branchPaths(graph)
   finishPanel.value?.showModal()
 }
-function visitIssue(item: FlowIssue) {
+function visitIssue(item: Omit<FlowIssue, 'message'>) {
   finishPanel.value?.close()
   if (!item.id || !isDiagramInteractionCurrent()) return
   dragMode.value = null
@@ -2510,7 +2514,7 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
-    <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查">
+    <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" @close="paths = []">
       <div class="flow-check-form">
         <div>
           <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '未发现明显的结构问题' }}</h3>
@@ -2523,6 +2527,7 @@ onBeforeUnmount(() => {
             <strong v-else>{{ item.connect ? '连接到…' : item.id ? '定位' : '返回画布' }}</strong>
           </button>
         </div>
+        <FlowPaths v-else-if="paths.length" :paths="paths" @locate="visitIssue({ id: $event })" />
         <div class="edge-paint">
           <button class="button button--secondary" @click="finishPanel?.close()">继续编辑</button>
           <button class="button button--primary" :disabled="!canExport" @click="finishPanel?.close(); pngPanel?.open()">预览并导出 PNG</button>

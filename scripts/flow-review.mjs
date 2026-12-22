@@ -26,6 +26,13 @@ await studio(async ({ page, button, load, editor, ready }) => {
   await button('完成绘图').click()
   assert.match(await panel.innerText(), /未发现明显的结构问题/)
   assert.match(await panel.innerText(), /4 个节点 · 4 条连线/)
+  const paths = panel.getByRole('region', { name: '核对分支走向' })
+  const back = paths.locator('.route').filter({ hasText: '驳回' })
+  // This fixture starts at the reviewer, so the first junction is the decision.
+  assert.deepEqual(await back.getByRole('button').allTextContents(), ['重新提交', '主管审批', '通过吗'])
+  await back.getByRole('button', { name: '主管审批' }).click()
+  await panel.waitFor({ state: 'hidden' })
+  await page.locator('.diagram g.is-node-selected').filter({ hasText: '主管审批' }).waitFor()
 })
 
 await studio(async ({ page, button, load, editor, ready }) => {

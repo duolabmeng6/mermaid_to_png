@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { flowchartStructure, insertFlowchartEdge } from './editFlowchartNode'
-import { isResubmission, reviewFlow, suggestedReview } from './flowReview'
+import { branchPaths, isResubmission, reviewFlow, suggestedReview } from './flowReview'
 
 it('flags a missing return without treating valid endings as errors', () => {
   const ids = new Set(['A', 'B', 'C', 'D'])
@@ -62,4 +62,27 @@ it('locates each unlabelled or repeated branch without rewriting a shared operat
   const grouped = reviewFlow('flowchart TD\nA{审批} --> B & C', ids, 2)
   expect(grouped).toHaveLength(2)
   expect(grouped.every(issue => !issue.condition)).toBe(true)
+})
+
+it('traces both expense paths to the actual payout or return without looping past the merge', () => {
+  const source = 'flowchart TD\nS[申请] --> A[主管审批] --> B{通过吗}\nB -->|是| C[付款]\nB -->|否| D[驳回] --> E[补材料] --> F[重新提交] -.-> A'
+  const paths = branchPaths(flowchartStructure(source))
+  expect(paths.map(p => [p.condition, ...p.steps.map(step => step.name)])).toEqual([
+    ['是', '付款'], ['否', '驳回', '补材料', '重新提交', '主管审批'],
+  ])
+  expect(paths.every(p => !p.continues)).toBe(true)
+  const fromReviewer = branchPaths(flowchartStructure(source.replace('S[申请] --> ', '')))
+  expect(fromReviewer[1].steps.map(step => step.id)).toEqual(['D', 'E', 'F', 'A', 'B'])
+  expect(branchPaths(flowchartStructure(source.replace('-.->', '<-->')))).toEqual([])
+  const labelled = branchPaths(flowchartStructure(source.replace('D[驳回] -->', 'D[驳回] -->|可补交|')))
+  expect(labelled[1]).toMatchObject({ steps: [{ id: 'D' }], continues: true })
+})
+
+it('keeps route previews bounded at decisions, cycles and long paths', () => {
+  const source = 'flowchart TD\nA{入口} -->|重试| B --> A\nA -->|处理| ' +
+    Array.from({ length: 100 }, (_, i) => 'N' + i).join(' --> ')
+  const [cycle, long] = branchPaths(flowchartStructure(source))
+  expect(cycle.steps.map(x => x.id)).toEqual(['B', 'A'])
+  expect(long.steps).toHaveLength(8)
+  expect(long.continues).toBe(true)
 })

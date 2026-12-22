@@ -1,5 +1,7 @@
 import { flowchartStructure, type FlowchartEdge } from './editFlowchartNode'
 
+type Graph = ReturnType<typeof flowchartStructure>
+
 export interface FlowIssue {
   id: string
   message: string
@@ -14,8 +16,8 @@ export function isResubmission(name: string) {
   return /^(?:请|员工|申请人|用户|报销人|修改(?:后|并)?|补充材料后|补充后){0,2}(?:重新提交|再次提交|重新送审|再次送审|重新申报|重提)(?:报销单|报销申请|申请|材料|表单|单据|审批)?[。！!]*$/.test(label)
 }
 
-export function reviewFlow(source: string, rendered: ReadonlySet<string>, edgeCount: number): FlowIssue[] {
-  const { labels, edges, partial, decisions } = flowchartStructure(source)
+export function reviewFlow(source: string | Graph, rendered: ReadonlySet<string>, edgeCount: number): FlowIssue[] {
+  const { labels, edges, partial, decisions } = typeof source === 'string' ? flowchartStructure(source) : source
   const issues: FlowIssue[] = []
   if (partial || !labels.size || labels.size !== rendered.size || edges.length !== edgeCount ||
       Array.from(labels.keys()).some(id => !rendered.has(id))) {
@@ -86,8 +88,52 @@ export function reviewFlow(source: string, rendered: ReadonlySet<string>, edgeCo
   return issues
 }
 
+export interface BranchPath {
+  from: string
+  name: string
+  condition: string
+  steps: { id: string; name: string }[]
+  continues: boolean
+}
+
+// Follow actual arrows up to the next decision or merge. Bound each walk
+// individually, even for a cycle with no terminal node.
+export function branchPaths({ partial, labels, edges, decisions }: Graph) {
+  const paths: BranchPath[] = []
+  if (partial || edges.some(({ arrow }) => arrow.startsWith('<') || !arrow.endsWith('>'))) return paths
+  const incoming = new Map<string, number>()
+  const outgoing = new Map<string, Graph['edges']>()
+  for (const edge of edges) {
+    incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1)
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, [])
+    outgoing.get(edge.from)!.push(edge)
+  }
+  for (const [from, branches] of outgoing) {
+    if (branches.length < 2) continue
+    for (const { label, to } of branches) {
+      const steps: BranchPath['steps'] = []
+      const seen = new Set([from])
+      let id = to
+      let continues = false
+      while (true) {
+        steps.push({ id, name: labels.get(id) || id })
+        const next = outgoing.get(id)
+        if (!next?.length || seen.has(id) || decisions.has(id) || incoming.get(id) !== 1 || next.length > 1) break
+        if (next[0].label.trim() || steps.length >= 8) {
+          continues = true
+          break
+        }
+        seen.add(id)
+        id = next[0].to
+      }
+      paths.push({ from, name: labels.get(from) || from, condition: label.trim(), steps, continues })
+    }
+  }
+  return paths
+}
+
 // Follow only a single incoming route. Never guess across a merge or a loop.
-export function suggestedReview(graph: ReturnType<typeof flowchartStructure>, id: string) {
+export function suggestedReview(graph: Graph, id: string) {
   const { labels, edges, partial } = graph
   if (partial || !isResubmission(labels.get(id) ?? '')) return
   const previous = new Map<string, string | null>()
@@ -112,7 +158,7 @@ export function suggestedReview(graph: ReturnType<typeof flowchartStructure>, id
 export function connectionChoices(
   origin: string,
   nodes: readonly { id: string; label: string }[],
-  { edges }: ReturnType<typeof flowchartStructure>,
+  { edges }: Graph,
 ) {
   const exclude = new Set([origin])
   const previous = new Map<string, string>()
