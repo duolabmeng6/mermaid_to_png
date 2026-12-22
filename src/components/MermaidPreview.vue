@@ -2473,7 +2473,7 @@ onBeforeUnmount(() => {
     </div>
 
     <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查">
-      <div class="node-edit-form">
+      <div class="flow-check-form">
         <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '可以导出流程图了' }}</h3>
         <p>检查当前图的孤立节点、判断出口和分支文字。审批规则请自行核对。</p>
         <div v-if="checks.length" class="check-list">
@@ -3341,22 +3341,22 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(2px);
 }
 
-.node-edit-form {
+:is(.node-edit-form, .flow-check-form) {
   display: grid;
   gap: 16px;
   padding: 20px;
 }
 
-.node-edit-form h3,
-.node-edit-form p {
+:is(.node-edit-form, .flow-check-form) h3,
+:is(.node-edit-form, .flow-check-form) p {
   margin: 0;
 }
 
-.node-edit-form h3 {
+:is(.node-edit-form, .flow-check-form) h3 {
   font-size: 18px;
 }
 
-.node-edit-form p {
+:is(.node-edit-form, .flow-check-form) p {
   line-height: 1.65;
   overflow-wrap: anywhere;
   margin-top: 7px;

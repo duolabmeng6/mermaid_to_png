@@ -156,9 +156,11 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     const [x, y] = await point()
     await page.mouse.dblclick(x + 9, y)
     await label.waitFor()
-    const box = await label.boundingBox()
+    // The preset panel sits just above or below the midpoint to keep the wire visible.
+    const box = await page.locator('.edge-inline-editor').boundingBox()
+    const gap = Math.max(box.y - y, y - box.y - box.height)
     assert.ok(
-      Math.abs(box.x + box.width / 2 - x) < 3 && box.y <= y && box.y + box.height >= y,
+      Math.abs(box.x + box.width / 2 - x) < 3 && Math.abs(gap - 12) < 2,
       JSON.stringify({ box, x, y }),
     )
     await dismiss()
@@ -167,7 +169,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     assert.ok((await menu.innerText()).includes('插入独立节点'))
     await dismiss()
     await page.mouse.click(x - 9, y, { button: 'right' })
-    assert.ok((await menu.innerText()).includes('A → B'))
+    assert.ok((await menu.innerText()).includes('源 → 目标'))
     await dismiss()
     await edges.first().press('Shift+F10')
     await menu.getByRole('menuitem').filter({ hasText: '编辑连接线文字' }).click()
