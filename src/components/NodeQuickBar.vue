@@ -58,7 +58,7 @@ watchEffect(cleanup => {
     <button v-if="!multiple && !mindmap" type="button" :disabled="!canShape" @click="$emit('menu', $event, true)"><Shapes />形状</button>
     <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')"><Palette />颜色</button>
     <button v-if="!mindmap" type="button" @click="$emit('appearance')"><SlidersHorizontal />外观</button>
-    <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />子节点</button>
+    <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
     <button type="button" title="更多" aria-label="更多" @click="$emit('menu', $event, false)"><Ellipsis /></button>
   </div>
 </template>

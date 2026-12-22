@@ -7,7 +7,7 @@ defineEmits<{ start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; a
 <template>
   <section aria-label="首次使用" class="welcome">
     <header><strong>今天想画点什么？</strong><button @click="$emit('dismiss')">跳过，直接编辑</button></header>
-    <p>试试右侧示例，双击节点改文字，单击节点后点「＋ 子节点」添加下一步。</p>
+    <p>试试右侧示例，双击节点改文字，单击节点后点「＋ 下一步」继续画。</p>
     <div>
       <button :disabled="disabled" @click="$emit('start', 'flowchart')"><Workflow />画流程图</button>
       <button :disabled="disabled" @click="$emit('start', 'mindmap')"><Network />画思维导图</button>

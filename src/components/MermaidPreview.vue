@@ -2039,7 +2039,7 @@ onBeforeUnmount(() => {
 
       <span v-if="showNodeHint && !contextMenu" class="output-size selection-hint" role="status">
         <span>双击编辑 · Esc 取消</span>
-        <span>Tab 添加子节点</span>
+        <span>Tab {{ isMindmapDiagram ? '添加分支' : '添加下一步' }}</span>
       </span>
       <span v-else-if="outputSizeLabel" class="output-size">
         <Sparkles :size="14" />

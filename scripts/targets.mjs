@@ -354,7 +354,7 @@ await studio(async ({ page, node, inline, editor, load, ready }) => {
   for (const [source, id] of [['flowchart TD\n A[起点] --> B[办理]', 'B'], ['mindmap\n  root\n    办理', 'node_0']]) {
     await load(source)
     await node(id).click()
-    await bar.getByRole('button', { name: '子节点', exact: true }).click()
+    await bar.getByRole('button', { name: id === 'B' ? '下一步' : '添加分支', exact: true }).click()
     await inline.fill('完成校验')
     await inline.press('Enter')
     await ready()
