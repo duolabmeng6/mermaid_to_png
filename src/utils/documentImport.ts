@@ -3,7 +3,7 @@ import {
   availableTitle, createWorkDocument, importWorkDocument, MAX_SOURCE_LENGTH, readSettings, type WorkDocument,
 } from './workDocuments'
 
-export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown,.svg'
+export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown,.svg,.png'
 const textExtension = /\.(?:md|markdown|mmd|mermaid)$/i
 export const isSourceFile = (name: string) => textExtension.test(name)
 

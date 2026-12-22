@@ -1052,7 +1052,7 @@ onBeforeUnmount(() => {
           :active-diagram-code="viewCode"
           :full-code="fullCode"
           :local-view="localView !== undefined"
-          :export-image="exportImage"
+          :export-image="exportImage" :image-payload="imagePayload"
           :export-error="exportError"
           v-model:export-scope="exportScope"
           :download-title="exportTitle"

@@ -84,7 +84,7 @@ const subtitle = computed(() => {
   if (showDav.value) return connection.value?.base ?? '连接自己的 WebDAV 文件夹，跨电脑编辑文档'
   if (showTrash.value) return '这里只保留本地删除的文档，恢复后可重新关联到远端。'
   if (temporary.value) return '浏览器禁用了本地存储，请在离开前导出文档。'
-  return connection.value ? '保留本地副本，已关联的文档会同步至 WebDAV。' : '文档保存在此浏览器。可导入可编辑 SVG、JSON、Markdown 和 Mermaid 源码。'
+  return connection.value ? '保留本地副本，已关联的文档会同步至 WebDAV。' : '文档保存在此浏览器。可导入可编辑 SVG 或 PNG、JSON、Markdown 和 Mermaid 源码。'
 })
 const query = ref('')
 const sort = ref<DocumentSort>('updatedAt')
@@ -447,7 +447,7 @@ async function submitAction() {
               <Trash2 :size="15" />清空回收站
             </button>
             <template v-else-if="!showDav">
-              <button type="button" :disabled="busy" @click="chooseFile(false)" title="支持可编辑 SVG、JSON 文档、Mermaid（.mmd、.mermaid）和 Markdown（.md、.markdown）">
+              <button type="button" :disabled="busy" @click="chooseFile(false)" title="支持可编辑 SVG 或 PNG、JSON 文档、Mermaid（.mmd、.mermaid）和 Markdown（.md、.markdown）">
                 <FileUp :size="15" />导入单份文档
               </button>
               <button type="button" class="primary" :disabled="busy" @click="ask('create')"><Plus :size="16" />新建文档</button>

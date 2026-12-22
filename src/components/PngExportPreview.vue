@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Copy, Download, Image, Scan, Check, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { getPngOptions, createPngBlob } from '../utils/exportDiagram'
+import { saveBlob, getPngOptions, createPngBlob } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 import ExportNameField from './ExportNameField.vue'
 import StudioSelect from './StudioSelect.vue'
@@ -10,6 +10,9 @@ import type { DiagramDimensions, PngPadding, PngScale } from '../types/diagram'
 
 const props = defineProps<{
   suggestion: string
+  diagramTitle: string
+  embedDisabled: boolean
+  imagePayload: () => string
   svg: string; dimensions: DiagramDimensions | null; backgroundColor: string; disabled: boolean
 }>()
 const filename = defineModel<string>('filename', { required: true })
@@ -81,7 +84,26 @@ async function renderPreview() {
     if (current === revision) busy.value = false
   }
 }
+const editable = ref(false)
+const saving = ref(false)
+async function saveEditable() {
+  const blob = previewBlob
+  if (!blob || props.embedDisabled || saving.value || props.disabled) return
+  saving.value = true
+  copyMessage.value = ''
+  try {
+    const data = props.imagePayload()
+    const [{ embedPng }, bytes] = await Promise.all([import('../utils/editablePng'), blob.arrayBuffer()])
+    if (blob !== previewBlob || !dialog.value?.open || !editable.value) return
+    const result = embedPng(new Uint8Array(bytes), data)
+    saveBlob(new Blob([result], { type: 'image/png' }), downloadBase(filename.value, props.suggestion) + '.png')
+  } catch (cause) {
+    copyMessage.value = cause instanceof Error ? cause.message : '无法写入可编辑源码。'
+  } finally { saving.value = false }
+}
+
 async function open() {
+  editable.value = false
   if (props.disabled || busy.value) return
   const next = getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
   scale.value = next.scale
@@ -147,11 +169,17 @@ watch([scale, padding], () => {
         <span v-if="backgroundColor === 'transparent'">透明背景 · 棋盘格仅用于预览</span>
         <span v-else><i :style="{ backgroundColor }" />背景色 {{ backgroundColor }}</span>
       </div>
+      <label class="embed-option"><input v-model="editable" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
+      <span v-if="embedDisabled">请切换到完整脑图后再包含源码。</span>
+      <span v-else-if="editable">仅下载文件含「{{ diagramTitle }}」的标题、源码和文档出图设置。注释和折叠内容会公开，工坊备注与资料链接会移除。第三方处理可能丢失源码。</span>
       <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
       <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
         <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}
       </button>
-      <a v-if="imageUrl" :href="imageUrl" :download="downloadBase(filename, suggestion) + '.png'">
+      <button v-if="imageUrl && editable" class="save-editable" type="button" :disabled="saving || embedDisabled" @click="saveEditable">
+        <Download :size="16" />{{ saving ? '正在打包…' : '下载可编辑 PNG' }}
+      </button>
+      <a v-else-if="imageUrl" :href="imageUrl" :download="downloadBase(filename, suggestion) + '.png'">
         <Download :size="16" aria-hidden="true" />下载这张 PNG
       </a>
     </div>
@@ -205,7 +233,8 @@ h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
 .output-info span, .copy-message, .png-preview-actions > span { margin: 0; font-size: 12px; color: var(--text-muted); }
 .png-preview-actions :is(button, a) { justify-content: center; min-height: 39px; font-size: 13px; }
 dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { background: var(--surface-hover); color: var(--primary-strong); }
-a { color: white; background: var(--primary-strong); border-color: transparent; }
+.embed-option { font-size: 13px; cursor: pointer; }
+a, .save-editable { color: white; background: var(--primary-strong); border-color: transparent; }
 a:hover { background: #403ec3; }
 .preview-tools { grid-area: 3 / 1; justify-content: center; border-top: 1px solid var(--border); }
 .preview-tools button { border: 0; }

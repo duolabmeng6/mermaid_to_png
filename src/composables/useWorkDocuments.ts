@@ -1,3 +1,4 @@
+import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
 import { copyTitle, isSourceFile, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
@@ -376,13 +377,14 @@ export function useWorkDocuments(
         throw new Error(all ? '文档库文件超过 64 MiB。' : '文档超过 31 MiB，请拆分后导入。')
       }
       const bytes = await file.arrayBuffer()
+      const png = !all && /\.png$/i.test(file.name)
       let source: string
-      try { source = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+      try { source = png ? '' : new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
       catch { throw new Error('文件不是有效的 UTF-8 文本，请检查源码或 JSON 编码。') }
       if (all || file.name.toLowerCase().endsWith(LIBRARY_EXTENSION)) return parseLibraryFile(source)
-      const incoming = readDocumentFile(file.name, source)
-      if (/\.svg$/i.test(file.name)) {
-        const { renderMermaidDiagram } = await import('./useMermaidRenderer')
+      const incoming = png ? (await import('../utils/editablePng')).importPng(new Uint8Array(bytes))
+        : readDocumentFile(file.name, source)
+      if (png || /\.svg$/i.test(file.name)) {
         const { theme, layout, nodeSizing } = incoming.settings
         try { await renderMermaidDiagram(incoming.code, theme, layout, nodeSizing) }
         catch { throw new Error('图片中的源码无法渲染，当前文档已保留。') }

@@ -286,7 +286,7 @@ await studio(async ({ page, button, exportSvg }) => {
   const plain = await download(exportSvg)
   assert.doesNotMatch(plain, /mermaid-image-studio-document/)
   await button('修改导出文件名').click()
-  const option = page.getByLabel('包含可编辑源码')
+  const option = page.locator('dialog[open]').getByLabel('包含可编辑源码')
   assert.equal(await option.isChecked(), false)
   await option.check()
   await page.keyboard.press('Escape')
@@ -296,4 +296,31 @@ await studio(async ({ page, button, exportSvg }) => {
   const editable = await download(button('下载 SVG'))
   assert.match(editable, /<metadata id="mermaid-image-studio-document">/)
   assert.equal(editable.replace(/<metadata id="mermaid-image-studio-document">[^<]*<\/metadata>/, ''), plain)
+})
+
+await studio(async ({page, button}) => {
+  const get = async trigger => {
+    const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()])
+    return readFile(await file.path())
+  }
+  await button('导出 PNG').click()
+  const dialog = page.locator('dialog[open]')
+  const option = dialog.getByLabel('包含可编辑源码')
+  const plain = await get(dialog.locator('a[download]'))
+  assert.equal(plain.includes('mermaid-image-studio-document'), false)
+  await option.check()
+  const data = await get(button('下载可编辑 PNG'))
+  assert.deepEqual(dimensions(data), dimensions(plain))
+  assert.equal(await page.evaluate(async ([a,b]) => {
+    async function decode(bytes) {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')
+      ctx.drawImage(image,0,0)
+      return ctx.getImageData(0,0,image.width,image.height).data
+    }
+    const [one,two] = await Promise.all([decode(a),decode(b)])
+    return one.every((value,i) => value === two[i])
+  }, [[...plain],[...data]]), true)
+  await option.uncheck()
+  assert.deepEqual(await get(dialog.locator('a[download]')), plain)
 })

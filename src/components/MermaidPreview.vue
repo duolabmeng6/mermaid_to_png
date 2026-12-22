@@ -150,6 +150,7 @@ const props = defineProps<{
   activeDiagramCode: string
   fullCode: string | null
   localView: boolean
+  imagePayload: () => string
   exportImage: RenderedMermaidDiagram | null
   exportError: string
   diagramTitle: string
@@ -1912,7 +1913,7 @@ onBeforeUnmount(() => {
           aria-label="修改导出文件名" title="修改文件名并下载 SVG" aria-haspopup="dialog" @click="editDownloadName">
           <ChevronDown :size="14" />
         </button>
-        <PngExportPreview v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
+        <PngExportPreview :image-payload="imagePayload" :diagram-title="diagramTitle" :embed-disabled="embedDisabled" v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
           v-model:scale="pngScale" v-model:padding="pngPadding" :background-color="backgroundColor" :disabled="!canExport" />
         <button
           v-if="diagramCount > 1"
