@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
-import { Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
+import { Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
 
-const props = defineProps<{ anchor: SVGElement; multiple: boolean; canShape: boolean }>()
-defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; colors: []; appearance: []; dismiss: [] }>()
+const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; canShape: boolean }>()
+defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
   const element = bar.value
@@ -55,9 +55,10 @@ watchEffect(cleanup => {
 <template>
   <div ref="bar" class="node-quick" role="group" aria-keyshortcuts="Alt+F10" aria-label="节点快捷操作"
     @pointerdown.stop @dblclick.stop @click.stop @keydown.stop @keydown.esc.prevent="$emit('dismiss')">
-    <button v-if="!multiple" type="button" :disabled="!canShape" @click="$emit('menu', $event, true)"><Shapes />形状</button>
-    <button type="button" aria-label="修改选中节点颜色" @click="$emit('colors')"><Palette />颜色</button>
-    <button type="button" @click="$emit('appearance')"><SlidersHorizontal />外观</button>
+    <button v-if="!multiple && !mindmap" type="button" :disabled="!canShape" @click="$emit('menu', $event, true)"><Shapes />形状</button>
+    <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')"><Palette />颜色</button>
+    <button v-if="!mindmap" type="button" @click="$emit('appearance')"><SlidersHorizontal />外观</button>
+    <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />子节点</button>
     <button type="button" @click="$emit('menu', $event, false)"><Ellipsis />更多</button>
   </div>
 </template>
@@ -65,6 +66,7 @@ watchEffect(cleanup => {
 <style scoped>
 .node-quick { position:absolute; z-index:4; display:flex; padding:3px; border:1px solid #dae0f0; border-radius:11px; box-shadow:0 4px 16px #19285024; background:white; white-space:nowrap }
 button { display:flex; align-items:center; gap:4px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 8px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
+.add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }
 button:disabled { opacity:.45; cursor:default }
 svg { width:15px; height:15px }

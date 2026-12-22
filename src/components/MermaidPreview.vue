@@ -1119,7 +1119,7 @@ function locateShapeSource(id: string) {
 
 const quickAnchor = computed(() => {
   const id = selectedIds.value.at(-1)
-  if (id && previewReady.value && isFlowchart.value && !dragMode.value && !nodeDrag.value &&
+  if (id && previewReady.value && supportsNodes.value && !dragMode.value && !nodeDrag.value &&
       !isDraggingPreview.value && !editingNode.value && !inlineEditingNode.value && !props.draftNode &&
       !colorBarOpen.value && (!contextMenu.value || selectedMenuOpen.value)) return findEditableNodeById(id)
 })
@@ -2100,7 +2100,8 @@ onBeforeUnmount(() => {
       @scroll.passive="handlePreviewScroll"
     >
       <NodeQuickBar v-if="quickAnchor" :anchor="quickAnchor" :multiple="selectedIds.length > 1"
-        :can-shape="selectedIds.length === 1 && !!flowchartShapeRange(activeDiagramCode, selectedIds[0])"
+        :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
+        :can-shape="isFlowchart && selectedIds.length === 1 && !!flowchartShapeRange(activeDiagramCode, selectedIds[0])"
         @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />
       <div
         v-if="svgMarkup"

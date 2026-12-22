@@ -348,3 +348,16 @@ await studio(async ({ page, load, editor, ready, button }) => {
   await page.waitForFunction(s => document.querySelector('.code-input').value === s, source)
   assert.equal(await editor.inputValue(), source)
 })
+
+await studio(async ({ page, node, inline, editor, load, ready }) => {
+  const bar = page.getByRole('group', { name: '节点快捷操作' })
+  for (const [source, id] of [['flowchart TD\n A[起点] --> B[办理]', 'B'], ['mindmap\n  root\n    办理', 'node_0']]) {
+    await load(source)
+    await node(id).click()
+    await bar.getByRole('button', { name: '子节点', exact: true }).click()
+    await inline.fill('完成校验')
+    await inline.press('Enter')
+    await ready()
+    assert.match(await editor.inputValue(), /完成校验/)
+  }
+})
