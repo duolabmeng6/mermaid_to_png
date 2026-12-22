@@ -1004,6 +1004,7 @@ function openNodeInspector() {
 }
 
 function openEdgeLabelEditor(target = getEditableEdge(contextMenu.value?.invoker ?? null)) {
+  hideEdgeTools()
   if (!target || !isDiagramInteractionCurrent()) return
   closeContextMenu()
   edgeLabelDialog.value?.open(target.edge, target.anchor, target.element)
@@ -1277,11 +1278,11 @@ function locateContextEdge() {
   if (edge) emit('locateEdge', edge)
 }
 
-function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child') {
+function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child', direct?: FlowchartEdge) {
   const afterNodeId = contextMenu.value?.nodeId ?? null
   if (isMindmapDiagram.value && (!afterNodeId || (relation === 'sibling' && afterNodeId === 'node_0'))) return
   if (afterNodeId) setPendingNodeFocus(afterNodeId)
-  const edge = contextMenu.value?.edge ?? undefined
+  const edge = direct ?? contextMenu.value?.edge ?? undefined
   closeContextMenu()
   const label = edge ? '' : relation === 'child' ? '新节点' : '新同级节点'
   editingNode.value = { mode: 'insert', edge, afterNodeId, shape, label, relation }
@@ -1490,7 +1491,45 @@ function prepareEditableNodes() {
   preparedDiagramCode = props.activeDiagramCode
 }
 
+type HoverEdge = NonNullable<ReturnType<typeof getEditableEdge>>
+const hoverEdge = shallowRef<{target: HoverEdge; left:number; top:number}>()
+let hideActions: number | undefined
+function hideEdgeTools() {
+  clearTimeout(hideActions)
+  hideActions = undefined
+  hoverEdge.value = undefined
+}
+function holdEdgeTools() { clearTimeout(hideActions); hideActions = undefined }
+function leaveEdge() {
+  clearTimeout(hideActions)
+  hideActions = window.setTimeout(hideEdgeTools, 240)
+}
+watch([svgMarkup, dragMode, contextMenu], hideEdgeTools)
+onBeforeUnmount(hideEdgeTools)
+function revealEdge(event: PointerEvent) {
+  if (event.buttons || dragMode.value || !isDiagramInteractionCurrent() || contextMenu.value || inlineEditingNode.value) return
+  const hit = getEditableEdge(event.target)
+  if (!hit) {
+    if (hoverEdge.value && hideActions === undefined) leaveEdge()
+    return
+  }
+  clearTimeout(hideActions)
+  hideActions = undefined
+  if (hit.element === hoverEdge.value?.target.element) return
+  const bounds = previewStage.value!.getBoundingClientRect()
+  hoverEdge.value = { target:hit, left:Math.min(bounds.right-190, Math.max(bounds.left+4,event.clientX-80)),
+    top:event.clientY < bounds.top + 46 ? event.clientY+9 : event.clientY-42 }
+}
+function runEdgeAction(action: 'insert'|'edit'|'style') {
+  const hit = hoverEdge.value?.target
+  hideEdgeTools()
+  if (!hit || !hit.element.isConnected || !isDiagramInteractionCurrent()) return
+  if (action === 'insert') openInsertNodeEditor('rectangle','child',hit.edge)
+  else if (action === 'style') openEdgePaint(hit.edge)
+  else openEdgeLabelEditor(hit)
+}
 function handlePreviewPointerMove(event: PointerEvent) {
+  revealEdge(event)
   if (updateNodeDrag(event)) return
   const stage = previewStage.value
   const drag = previewDragState
@@ -2092,6 +2131,12 @@ onBeforeUnmount(() => {
     </span>
 
     <div class="preview-body">
+      <div v-if="hoverEdge" class="line-tools" :style="{left:hoverEdge.left+'px',top:hoverEdge.top+'px'}"
+        @pointerenter="holdEdgeTools" @pointerleave="leaveEdge" @pointerdown.stop>
+        <button @click="runEdgeAction('edit')">文字</button>
+        <button v-if="canInsertFlowchartStep(activeDiagramCode, hoverEdge.target.edge)" @click="runEdgeAction('insert')">＋ 插入步骤</button>
+        <button @click="runEdgeAction('style')">样式</button>
+      </div>
       <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
       <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
         <span><kbd>Enter</kbd> 确认</span>
@@ -2120,7 +2165,7 @@ onBeforeUnmount(() => {
       tabindex="0"
       @wheel="handlePreviewWheel"
       @pointerdown="handlePreviewPointerDown"
-      @pointermove="handlePreviewPointerMove"
+      @pointermove="handlePreviewPointerMove" @pointerleave="leaveEdge" @scroll="hideEdgeTools"
       @pointerup="handlePreviewPointerUp"
       @pointercancel="handlePreviewPointerCancel"
       @lostpointercapture="handlePreviewPointerCancel"
@@ -3309,4 +3354,7 @@ onBeforeUnmount(() => {
 .diagram :deep(.node-labels ~ .links path) { pointer-events: none; }
 .diagram :deep(.is-edge-label-editable) { cursor: text; pointer-events: all; }
 .diagram :deep(.is-edge-label-editable:hover) { filter: brightness(.88); }
+.line-tools { position:fixed; z-index:7; display:flex; padding:3px; background:white; border-radius:9px; box-shadow:0 2px 12px #29336530; border:1px solid #dce1f0 }
+.line-tools button { border:none; padding:5px 7px; font-size:12px; border-radius:6px; background:white; color:#4848be; cursor:pointer }
+.line-tools button:hover { background:#eef0ff }
 </style>
