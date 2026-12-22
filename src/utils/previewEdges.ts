@@ -4,6 +4,7 @@ interface EdgeTarget {
   edge: FlowchartEdge
   element: SVGElement
   anchor: SVGElement
+  wire: SVGPathElement
 }
 
 // All three SVG targets share the same source occurrence. Replacing a diagram
@@ -47,7 +48,7 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
       path.classList.add('is-edge-editable')
       path.after(hit)
       const label = labels.get(path.dataset.id ?? '') ?? labels.get(path.id)
-      const target = { edge, element: hit, anchor: label ?? path }
+      const target = { edge, element: hit, wire: hit, anchor: label ?? path }
       targets.set(path, target)
       targets.set(hit, target)
       if (!label) continue

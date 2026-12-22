@@ -229,7 +229,6 @@ function visitIssue(item: FlowIssue) {
   if (item.condition && diagramElement.value) {
     const target = findEditableEdge(diagramElement.value, item.condition.edge)
     if (target && getFlowchartEdgeLabel(props.activeDiagramCode, target.edge)?.trim() === item.condition.label) {
-      clearNodeSelection()
       target.anchor.scrollIntoView({ block: 'center', inline: 'center' })
       openEdgeLabelEditor(target)
       return
@@ -1078,7 +1077,8 @@ function openEdgeLabelEditor(target = getEditableEdge(contextMenu.value?.invoker
   hideEdgeTools()
   if (!target || !isDiagramInteractionCurrent()) return
   closeContextMenu()
-  edgeLabelDialog.value?.open(target.edge, target.anchor, target.element)
+  clearNodeSelection()
+  edgeLabelDialog.value?.open(target.edge, target.anchor, target.element, target.wire)
 }
 
 function handlePreviewDoubleClick(event: MouseEvent) {
@@ -3253,7 +3253,7 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-.diagram :deep(path.edge-hit-area:is(:hover, :focus-visible)) {
+.diagram :deep(path.edge-hit-area:is(:hover, :focus-visible, .is-editing-edge)) {
   stroke: rgb(99 102 241 / 22%);
 }
 

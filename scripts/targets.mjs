@@ -156,14 +156,18 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     const [x, y] = await point()
     await page.mouse.dblclick(x + 9, y)
     await label.waitFor()
-    // The preset panel sits just above or below the midpoint to keep the wire visible.
+    // Both endpoints and the selected wire should remain visible. In a
+    // vertical chart the editor sits just beside the wider endpoint.
     const box = await page.locator('.edge-inline-editor').boundingBox()
-    const gap = Math.max(box.y - y, y - box.y - box.height)
-    assert.ok(
-      Math.abs(box.x + box.width / 2 - x) < 3 && Math.abs(gap - 12) < 2,
-      JSON.stringify({ box, x, y }),
-    )
+    const [source, target] = await Promise.all([node('A').boundingBox(), node('B').boundingBox()])
+    const gap = Math.max(box.x - Math.max(source.x + source.width, target.x + target.width),
+      Math.min(source.x, target.x) - box.x - box.width)
+    assert.ok(Math.abs(gap - 12) < 2 && Math.abs(box.y + box.height / 2 - y) < 3,
+      JSON.stringify({ box, x, y, source, target }))
+    assert.ok(box.x >= 0 && box.x + box.width <= 1280)
+    assert.equal(await page.locator('path.edge-hit-area.is-editing-edge').count(), 1)
     await dismiss()
+    assert.equal(await page.locator('path.edge-hit-area.is-editing-edge').count(), 0)
     await focus(edges.first())
     await page.mouse.click(x + 12, y, { button: 'right' })
     assert.ok((await menu.innerText()).includes('插入独立节点'))

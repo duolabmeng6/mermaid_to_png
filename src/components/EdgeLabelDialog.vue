@@ -12,7 +12,7 @@ const edge = ref<FlowchartEdge | null>(null)
 const position = ref({ left: '0px', top: '0px', width: '180px', fontSize: '16px' })
 let originalSource = ''
 let anchor: SVGElement | null = null
-let originalOpacity = ''
+let wire: SVGPathElement | null = null
 let invoker: SVGElement | null = null
 let listeners: AbortController | undefined
 const observer = new ResizeObserver(track)
@@ -26,44 +26,64 @@ function track() {
   const font = text ? parseFloat(getComputedStyle(text).fontSize) : 16
   const scale = anchor instanceof SVGGraphicsElement ? anchor.getScreenCTM()?.a ?? 1 : 1
   const fontSize = Math.max(12, Math.min(36, font * Math.abs(scale)))
-  const width = Math.min(innerWidth - 24, Math.max(180, path ? 0 : rect.width + 28, Math.min(420, label.value.length * fontSize * .6)))
-  const y = middle?.y ?? rect.y
-  const height = (panel.value?.offsetHeight || 110)
-  const above = y - height - 12
-  const below = y + 12
-  const center = middle?.x ?? rect.x + rect.width / 2
-  const left = Math.max(12, Math.min(innerWidth - width - 12, center - width / 2))
-  const nodes = [...(anchor.ownerSVGElement?.querySelectorAll('g.is-node-editable') ?? [])].map(el => el.getBoundingClientRect())
-  const candidates = [above, below].map(top => Math.max(10, Math.min(innerHeight - height - 10, top)))
-  const cost = (top: number) => nodes.reduce((sum, r) => sum + Math.max(0, Math.min(r.right,left+width)-Math.max(r.left,left)) *
-    Math.max(0, Math.min(r.bottom,top+height)-Math.max(r.top,top)),0)
+  const width = Math.min(innerWidth - 24, Math.max(272, path ? 0 : rect.width + 40, Math.min(420, label.value.length * fontSize * .6)))
+  const height = panel.value?.offsetHeight || 134
+  const x = middle?.x ?? rect.x + rect.width / 2
+  const y = middle?.y ?? rect.y + rect.height / 2
+  const objects = [...(anchor.ownerSVGElement?.querySelectorAll('g.is-node-editable, g.edgeLabel') ?? [])]
+    .map(el => el.getBoundingClientRect())
+  // Keep the two ends readable even when the line between them is shorter
+  // than the editor. Try beside the endpoints as well as beside the line.
+  let left = x, right = x
+  for (const r of objects) {
+    if (r.bottom < y - height || r.top > y + height || r.right < x || r.left > x) continue
+    left = Math.min(left, r.left)
+    right = Math.max(right, r.right)
+  }
+  const pathBox = wire?.getBoundingClientRect()
+  const candidates = [
+    [x - width / 2, y - height - 12], [x - width / 2, y + 12],
+    [x + 12, y - height / 2], [x - width - 12, y - height / 2],
+    [right + 12, y - height / 2], [left - width - 12, y - height / 2],
+    [x + 12, y - height - 12], [x - width - 12, y - height - 12],
+    [x + 12, y + 12], [x - width - 12, y + 12],
+  ]
+  const best = candidates.map(([l, t]) => {
+    const left = Math.max(12, Math.min(innerWidth - width - 12, l))
+    const top = Math.max(10, Math.min(innerHeight - height - 10, t))
+    const coversWire = pathBox && pathBox.right > left && pathBox.left < left + width &&
+      pathBox.bottom > top && pathBox.top < top + height
+    const cost = objects.reduce((sum, r) =>
+      sum + Math.max(0, Math.min(r.right, left + width + 6) - Math.max(r.left, left - 6)) *
+        Math.max(0, Math.min(r.bottom, top + height + 6) - Math.max(r.top, top - 6)), coversWire ? 1 : 0)
+    return { left, top, cost }
+  }).reduce((a, b) => b.cost < a.cost ? b : a)
   position.value = {
-    left: `${Math.max(12, Math.min(innerWidth - width - 12, (middle?.x ?? rect.x + rect.width / 2) - width / 2))}px`,
-    top: `${cost(candidates[0]) <= cost(candidates[1]) ? candidates[0] : candidates[1]}px`,
-    width: `${width}px`, fontSize: `${fontSize}px`,
+    left: best.left + 'px', top: best.top + 'px', width: width + 'px', fontSize: fontSize + 'px',
   }
 }
 
 function close(restoreFocus = false) {
   observer.disconnect()
   listeners?.abort()
-  if (anchor) anchor.style.opacity = originalOpacity
+  wire?.classList.remove('is-editing-edge')
+  wire = null
   anchor = null
   if (restoreFocus) invoker?.focus({ preventScroll: true })
   invoker = null
   edge.value = null
 }
-function open(value: FlowchartEdge, element: SVGElement, trigger: SVGElement) {
+function open(value: FlowchartEdge, element: SVGElement, trigger: SVGElement, hit: SVGPathElement) {
   close()
   invoker = trigger
   originalSource = props.source
   edge.value = { ...value }
   anchor = element
-  originalOpacity = element.style.opacity
+  wire = hit
+  wire.classList.add('is-editing-edge')
   const text = getFlowchartEdgeLabel(props.source, value)
   label.value = text ?? ''
   error.value = text === null ? '无法定位连线，请在源码中编辑。' : ''
-  if (element.classList.contains('is-edge-label-editable')) element.style.opacity = '0'
   track()
   listeners = new AbortController()
   const options = { capture: true, signal: listeners.signal }
@@ -102,21 +122,39 @@ onBeforeUnmount(close)
 defineExpose({ open, close })
 </script>
 <template>
-  <div v-if="edge" ref="panel" class="edge-inline-editor" :style="position" @pointerdown.stop @dblclick.stop @keydown="keydown">
-    <textarea ref="input" v-model="label" aria-label="连接线文字" maxlength="5000" rows="1" @input="track" />
+  <div v-if="edge" ref="panel" class="edge-inline-editor" role="group" aria-label="编辑连线" :style="position" @pointerdown.stop @dblclick.stop @keydown="keydown">
+    <textarea ref="input" v-model="label" aria-label="连接线文字" placeholder="填写连线文字" maxlength="5000" rows="1" @input="track" />
     <div class="words" v-if="!error">
       <button type="button" v-for="word in ['通过','驳回','是','否','同意','拒绝']" :key="word"
-        @click="label = word; save()">{{ word }}</button>
+        :class="{ chosen: label === word }" @click="label = word; save()">{{ word }}</button>
     </div>
-    <div class="hint"><span v-if="error" role="alert">{{ error }}</span><span v-else>Enter 保存 · Shift+Enter 换行 · Esc 取消</span></div>
+    <div class="actions">
+      <span v-if="error" role="alert">{{ error }}</span>
+      <span v-else>Shift + Enter 换行</span>
+      <button type="button" title="Esc 取消" @click="close(true)">取消</button>
+      <button v-if="!error" class="save" type="button" title="Enter 保存" @click="save">保存</button>
+    </div>
   </div>
 </template>
 <style scoped>
-.edge-inline-editor { position: fixed; z-index: 1000; }
-textarea { field-sizing: content; min-block-size: 40px; max-block-size: 240px; display: block; box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1.5px solid #6366f1; border-radius: 7px; outline: none; background: var(--surface, white); color: var(--text-primary, #172554); font: inherit; line-height: 1.4; text-align: center; resize: none; box-shadow: 0 3px 14px #3730a31a; }
-.hint { margin-top: 5px; font: 11px/1.5 var(--font-sans); text-align: center; color: var(--text-faint); background: var(--surface); border-radius: 4px; }
+.edge-inline-editor {
+  position: fixed; z-index: 1000; border: 1px solid var(--border-strong); border-radius: 13px; padding: 9px;
+  background: var(--surface); box-shadow: 0 8px 28px #24346329, 0 1px 3px #24346312;
+}
+textarea {
+  field-sizing: content; min-block-size: 40px; max-block-size: 240px; display: block;
+  box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1.5px solid #6366f1; border-radius: 7px;
+  background: var(--surface); color: var(--text-primary); font: inherit; line-height: 1.4; text-align: center; resize: none;
+}
+textarea:focus { outline: 2px solid #e0e7ff; outline-offset: 0; }
+.words { display: grid; grid-template-columns: repeat(6, 1fr); margin-block: 8px; gap: 4px; }
+.actions { display: flex; align-items: center; gap: 5px; font: 11px/1.5 var(--font-sans); color: var(--text-faint); }
+.actions span { margin-right: auto; }
 [role=alert] { color: #b2384f; }
-.words { display:grid; grid-template-columns:repeat(3,1fr); background:white; padding:4px; gap:3px; border-radius:8px; box-shadow:0 4px 12px #2222 }
-.words button { padding:4px; border:0; background:#f2f4fd; color:#464e80; border-radius:5px; cursor:pointer; font-size:12px }
-.words button:hover { background:#514be0; color:white }
+button { padding: 5px 3px; border: 0; border-radius: 6px; cursor: pointer; font: 500 12px/1.4 var(--font-sans); }
+.words button { background: #f2f4fd; color: #464e80; }
+.actions button { padding-inline: 12px; background: transparent; color: #475575; }
+button:hover { color: #4338ca; background: #e0e7ff; }
+.words .chosen, .actions .save { background: #514be0; color: white; }
+.actions .save:hover { background: #4338ca; }
 </style>
