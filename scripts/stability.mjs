@@ -61,9 +61,9 @@ await studio(async ({ page, load, nodes, node, editor, inline, exportSvg, ready,
   const positions = async () => {
     await frame()
     return nodes.evaluateAll(elements => Object.fromEntries(elements.map(el => {
-      const r = el.getBoundingClientRect()
+      const r = el.getBoundingClientRect(), box = el.getBBox()
       return [el.textContent.trim(), { x: r.left + r.width / 2, y: r.top + r.height / 2,
-        w: r.width, h: r.height, xy: el.getAttribute('transform') }]
+        w: r.width, h: r.height, xy: el.getAttribute('transform') ?? `${box.x},${box.y}` }]
     })))
   }
   const stable = async original => {
@@ -104,10 +104,19 @@ await studio(async ({ page, load, nodes, node, editor, inline, exportSvg, ready,
     if (!i) {
       const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
       const svg = await readFile(await file.path(), 'utf8')
-      const saved = await page.evaluate(markup => Array.from(
-        new DOMParser().parseFromString(markup, 'image/svg+xml').querySelectorAll('g.mindmap-node'),
-        n => n.getAttribute('transform')), svg)
-      assert.deepEqual(saved, await nodes.evaluateAll(all => all.map(n => n.getAttribute('transform'))))
+      // Mermaid 13 uses absolute child coordinates instead of node transforms.
+      // Compare exported and on-screen geometry for either representation.
+      const saved = await page.evaluate(markup => {
+        const geometry = n => [n, ...n.querySelectorAll('*')].map(el =>
+          ['transform', 'x', 'y', 'd', 'cx', 'cy', 'points'].map(name => el.getAttribute(name)))
+        return Array.from(new DOMParser().parseFromString(markup, 'image/svg+xml').querySelectorAll('g.mindmap-node'), geometry)
+      }, svg)
+      const rendered = await nodes.evaluateAll(all => {
+        const geometry = n => [n, ...n.querySelectorAll('*')].map(el =>
+          ['transform', 'x', 'y', 'd', 'cx', 'cy', 'points'].map(name => el.getAttribute(name)))
+        return all.map(geometry)
+      })
+      assert.deepEqual(saved, rendered)
       await node('node_10').focus()
     }
     await page.keyboard.press('Control+z')

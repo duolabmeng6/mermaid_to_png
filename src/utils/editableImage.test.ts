@@ -14,6 +14,13 @@ it('图片仅带图表、标题和允许的出图参数，工坊资料移除', (
   expect(decodeImageDocument(data).code.trim()).toBe(source)
   expect(decodeImageDocument(data).id).not.toBe(decodeImageDocument(data).id)
 })
+it('可编辑图片保留已选排版引擎', () => {
+  const options = readSettings()
+  options.nodeSizing.engine = 'elk'
+  const restored = decodeImageDocument(encodeImageDocument(source, '图表', options))
+  expect(restored.settings.nodeSizing.engine).toBe('elk')
+  expect(restored.code.trim()).toBe(source)
+})
 it('拒绝无法清理、损坏、超限和未知版本', () => {
   expect(() => encodeImageDocument(source+'\n%% mermaid-image-studio:fold:v1 ???','图表',settings)).toThrow()
   expect(() => encodeImageDocument('x'.repeat(MAX_PAYLOAD), '图表', settings)).toThrow()

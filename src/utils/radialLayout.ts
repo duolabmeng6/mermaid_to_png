@@ -3,12 +3,12 @@
 interface Point { x: number; y: number }
 interface Size { width: number; height: number }
 interface Branch extends Size { parent: number; label: string; shape: string }
-export type Position = Branch & Point
-interface Graph {
+export type Position = Branch & Point & { canvasWidth?: number; canvasHeight?: number }
+export interface Graph {
   nodes: Array<Size & { id: string; label: string; shape: string }>
   edges: Array<{ id: string; start: string; end: string }>
 }
-interface Layout {
+export interface Layout {
   nodes: Array<Point & { id: string }>
   edges: Array<{ id: string; startX: number; startY: number; midX: number; midY: number; endX: number; endY: number }>
 }
@@ -52,13 +52,13 @@ function fits(leaf: Position, fixed: Position[], parent: Position) {
   return true
 }
 
-function locate(leaf: Branch, fixed: Position[], parent: Position, prior?: Position) {
+function locate(leaf: Branch, fixed: Position[], parent: Position, prior?: Position, valid?: (point: Point, leaf: Branch) => boolean) {
   if (prior) {
     // A slightly wider label often needs only a few pixels of clearance.
     for (const gap of [0, 4, 8, 12, 16]) {
       for (const [x, y] of [[gap, 0], [-gap, 0], [0, gap], [0, -gap]]) {
         const point = { x: prior.x + x, y: prior.y + y }
-        if (fits({ ...point, ...leaf }, fixed, parent)) return point
+        if ((!valid || valid(point, leaf)) && fits({ ...point, ...leaf }, fixed, parent)) return point
       }
     }
   }
@@ -83,7 +83,7 @@ function locate(leaf: Branch, fixed: Position[], parent: Position, prior?: Posit
         Math.max(0, top - y + leaf.height / 2, y + leaf.height / 2 - bottom)
       // Growing the bounds can rescale every existing label in fit mode.
       const cost = 6 * growth + gap + Math.abs(i) * 4 + (prior ? Math.hypot(prior.x - x, prior.y - y) : 0)
-      if (cost >= score || !fits({ ...leaf, x, y }, fixed, parent)) continue
+      if (cost >= score || (valid && !valid({ x, y }, leaf)) || !fits({ ...leaf, x, y }, fixed, parent)) continue
       best = { x, y }
       score = cost
     }
@@ -93,7 +93,7 @@ function locate(leaf: Branch, fixed: Position[], parent: Position, prior?: Posit
 
 // Reuse only a single added/renamed leaf. Compare the entire tree, including
 // parents after index shifts. Moving branches or changing style gets a fresh layout.
-function reuse(next: Branch[], last: Position[]) {
+function reuse(next: Branch[], last: Position[], valid?: (point: Point, leaf: Branch) => boolean) {
   const shift = next.length - last.length
   if (shift !== 0 && shift !== 1) return
   const same = (a: Branch, b: Branch | undefined, parent: number) => b &&
@@ -109,7 +109,7 @@ function reuse(next: Branch[], last: Position[]) {
   const fixed = shift ? last : last.filter((_, i) => i !== index)
     .map(n => n.parent > index ? { ...n, parent: n.parent - 1 } : n)
   const leaf = next[index]
-  const point = locate(leaf, fixed, fixed[leaf.parent], shift ? undefined : last[index])
+  const point = locate(leaf, fixed, fixed[leaf.parent], shift ? undefined : last[index], valid)
   if (point) return next.map((_, i) => i === index ? point : last[i > index ? i - shift : i])
 }
 
@@ -125,16 +125,26 @@ function connect(data: Graph, points: Point[]): Layout {
 
 export function radialLayout(previous?: Position[]) {
   let positions: Position[] | undefined
-  async function placeBranches(data: Graph, fallback: () => Promise<Layout>) {
-    const branches = measure(data)
-    if (!branches) return fallback()
-    const points = previous && reuse(branches, previous)
-    const result = points ? connect(data, points) : await fallback()
+  function remember(branches: Branch[], result: Layout) {
     if (result.nodes.length === branches.length &&
         result.nodes.every(({ id, x, y }, i) => id === String(i) && Number.isFinite(x + y))) {
       positions = result.nodes.map(({ x, y }, i) => ({ ...branches[i], x, y }))
     }
     return result
   }
-  return { placeBranches, get positions() { return positions } }
+  async function placeBranches(data: Graph, fallback: () => Promise<Layout>) {
+    const branches = measure(data)
+    if (!branches) return fallback()
+    const points = previous && reuse(branches, previous)
+    const result = points ? connect(data, points) : await fallback()
+    return remember(branches, result)
+  }
+  function placeBranchesSync(data: Graph, fallback: () => Layout, valid: (point: Point, leaf: Branch) => boolean) {
+    const branches = measure(data)
+    if (!branches) return fallback()
+    const points = previous && reuse(branches, previous, valid)
+    const acceptable = !!points && points.every((point, i) => valid(point, branches[i]))
+    return remember(branches, acceptable ? connect(data, points!) : fallback())
+  }
+  return { placeBranches, placeBranchesSync, get previous() { return previous }, get positions() { return positions } }
 }

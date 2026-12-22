@@ -15,7 +15,11 @@
 | [03B](tasks/03B.md) | 03A | 可编辑 PNG 往返 | 已验收 | d1e67ad 488 项、六次往返、CRC、像素、缓存和 ZIP 通过，61d585e 矩阵通过 |
 | [04A](tasks/04A.md) | 03B | 编辑时锁定视图 | 已验收 | [b498856](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50967593250) 9c6ac07 锁定不改倍率，独立验证全屏切换。F4-01 宽视口十次 Chromium ≤0.5 px、Firefox 0 px。F4-05 N12 ≤0.4 px |
 | [04B](tasks/04B.md) | 04A | ELK 对照试验 | 已验收 | [隔离报告](layout/README.md) 复杂组交叉 49→9，ELK 分块超限，保留 Dagre。15 项与分组浏览器测试通过 |
-| [04C](tasks/04C.md) | 04B 结论 | 布局决策落地及整体验收 | 本地已验收 | [交付报告](ACCEPTANCE.md) 488 项、构建、F4 五组比较、F1 双格式离线导回通过。最终 CI 见交付回执 |
+| [04C](tasks/04C.md) | 04B 结论 | 布局决策落地及整体验收 | 已验收 | [交付报告](ACCEPTANCE.md) 488 项、构建、F4 五组比较、F1 双格式离线导回通过；[桌面矩阵](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50969015606)通过 |
+
+## 后续：Mermaid 13 布局升级
+
+[三种引擎对照](layout-v13/README.md)已完成；现有流程图默认使用新版标准（layered），可在「图片排版 设置」切换 ELK。保留文档设置、源码优先级和离线版，使用方法与边界见[升级说明](layout-v13/UPGRADE.md)。Mermaid 11 时的 04B/04C 结论保留为历史记录。
 
 每卡提交时在证据列写最短测试摘要和结论。提交标题带卡号，方便用 `git log --oneline --grep=00A` 查询。推送后补记上张卡的提交短号、CI 链接或失败信息，可随下一张卡一起入库，末卡由交付报告记录。报告通过前以实际 CI 为准。M0 两项可分别修复，第一项不因另一项的已知失败被重复返工。
 

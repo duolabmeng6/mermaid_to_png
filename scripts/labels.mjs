@@ -48,7 +48,7 @@ await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg 
       const svg = await readFile(await download.path(), 'utf8')
       const labels = await page.evaluate((svg) => {
         const root = new DOMParser().parseFromString(svg, 'image/svg+xml')
-        return Array.from(root.querySelectorAll('g.node, g.rough-node, g.edgeLabel'), (el) =>
+        return Array.from(root.querySelectorAll('g.node, g.rough-node, g.mindmap-node, g.edgeLabel'), (el) =>
           el.textContent.trim(),
         )
       }, svg)
@@ -124,7 +124,7 @@ await studio(async ({ page, load, editor, ready, button }) => {
   const next = source.replace('-->|驳回|', '-.->|驳回|')
   await page.waitForFunction(s => document.querySelector('.code-input').value === s, next)
   await ready()
-  assert.ok(await edge.evaluate(p => parseFloat(getComputedStyle(p).strokeDasharray) > 0 && p.style.strokeWidth === '3px'))
+  assert.ok(await edge.evaluate(p => parseFloat(getComputedStyle(p).strokeDasharray) > 0 && getComputedStyle(p).strokeWidth === '3px'))
   await page.getByTitle('撤销（Cmd/Ctrl+Z）').click()
   await ready()
   assert.equal(await editor.inputValue(), source)

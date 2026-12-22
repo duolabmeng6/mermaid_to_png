@@ -41,6 +41,20 @@ describe('在原放射状布局中寻找空位', () => {
     expect(renamed.positions?.map(center)).toEqual(scene.positions?.map(center))
   })
 
+  it('同步布局会跳过不满足边界的候选位置，保持已有分支不动', () => {
+    const next = insert(initial, 3, branch('新', 1))
+    const empty = vi.fn(() => ({ nodes: [], edges: [] }))
+    const unconstrained = radialLayout(initial)
+    unconstrained.placeBranchesSync(graph(next), empty, () => true)
+    const first = unconstrained.positions![3]
+    const constrained = radialLayout(initial)
+    constrained.placeBranchesSync(graph(next), empty, (point, leaf) => leaf.label !== '新' ||
+      Math.hypot(point.x - first.x, point.y - first.y) > 1)
+    expect(empty).not.toHaveBeenCalled()
+    expect(constrained.positions?.filter(n => n.label !== '新').map(center)).toEqual(initial.map(center))
+    expect(center(constrained.positions![3])).not.toEqual(center(first))
+  })
+
   it('父级发生变化、无法确认的位置、密集或过大的图均回到引擎排版', async () => {
     const scene = radialLayout(initial)
     const busy = vi.fn(fallback)

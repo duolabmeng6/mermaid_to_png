@@ -328,11 +328,12 @@ await studio(async ({ page, load, editor, ready, button }) => {
   await button('应用外观').click()
   await page.waitForFunction(() => document.querySelector('.code-input').value.includes('linkStyle 2 '))
   await ready()
-  const strokes = await page.locator('.diagram path.flowchart-link').evaluateAll(paths =>
-    Object.fromEntries(paths.map(p => [p.dataset.id, [p.style.stroke, p.style.strokeWidth]])))
+  const strokes = await page.locator('.diagram path.flowchart-link, .diagram g.edge.flowchart-link > path[data-id]').evaluateAll(paths =>
+    Object.fromEntries(paths.map(p => [p.dataset.id, [getComputedStyle(p).stroke, getComputedStyle(p).strokeWidth]])))
   assert.deepEqual(strokes.L_A_B_0, ['rgb(24, 120, 84)', '2px'])
   assert.deepEqual(strokes.L_A_B_2, ['rgb(239, 68, 68)', '3px'])
-  assert.equal(strokes.L_B_A_0[0], '')
+  assert.ok(strokes.L_B_A_0 && strokes.L_S_A_0)
+  assert.deepEqual(strokes.L_B_A_0, strokes.L_S_A_0)
   const painted = await editor.inputValue()
   for (const [action, expected] of [['撤销（Cmd/Ctrl+Z）', source], ['重做（Cmd/Ctrl+Shift+Z）', painted]]) {
     await page.getByTitle(action).click()

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocked = vi.hoisted(() => ({
   initialize: vi.fn(),
   render: vi.fn(),
+  registerLayoutLoaders: vi.fn(),
+  registerPlugins: vi.fn().mockResolvedValue(undefined),
   mermaidAPI: { defaultConfig: { secure: ['secure', 'securityLevel', 'maxEdges'] } },
 }))
 vi.mock('mermaid', () => ({ default: mocked }))
@@ -21,6 +23,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('渲染入口与原生配置集成', () => {
+  it('ELK 没有实际加载时明确报错，不伪装成成功', async () => {
+    mocked.render.mockResolvedValueOnce({ svg: '<svg/>', warnings: [{ code: 'ELK_NOT_INSTALLED' }] })
+    await expect(renderMermaidDiagram('flowchart LR\nMissing --> Loader', 'default', 'source',
+      readDiagramAppearance({ engine: 'elk' }))).rejects.toThrow('ELK 排版加载失败')
+  })
+  it('流程图在标准与 ELK 之间切换并使用各自的缓存', async () => {
+    const code = 'flowchart LR\n A --> B\n B --> C'
+    await renderMermaidDiagram(code, 'default', 'source', readDiagramAppearance(null))
+    expect(mocked.initialize.mock.lastCall![0].layout).toBe('studio-layered')
+    await renderMermaidDiagram(code, 'default', 'source', readDiagramAppearance({ engine: 'elk' }))
+    expect(mocked.initialize.mock.lastCall![0].layout).toBe('elk')
+    await renderMermaidDiagram(code, 'default', 'source', readDiagramAppearance(null))
+    expect(mocked.render).toHaveBeenCalledTimes(2)
+  })
   it('每个任务使用提交时的参数快照，不被之后的微调改变', async () => {
     const settings = readDiagramAppearance({ width: 280, fontSize: 18 })
     const pending = renderMermaidDiagram('flowchart TD\n A --> B', 'default', 'horizontal', settings)
@@ -30,7 +46,6 @@ describe('渲染入口与原生配置集成', () => {
       expect.objectContaining({
         securityLevel: 'strict',
         secure: expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels']),
-        htmlLabels: false,
         flowchart: expect.objectContaining({ wrappingWidth: 280 }),
         themeVariables: expect.objectContaining({ fontSize: '18px' }),
       }),
@@ -122,23 +137,19 @@ describe('SVG 缓存与并发', () => {
   })
 })
 
-it('手动选择脑图布局保留 Mermaid 的保护配置，跟随源码时不锁定布局', async () => {
+it('脑图布局保留保护配置，源码明确指定时仍按源码', async () => {
   const code = 'mindmap\n 根\n  分支'
   for (const mode of ['tree', 'radial', 'source'] as const) {
     await renderMermaidDiagram(code, 'default', mode)
     const config = mocked.initialize.mock.lastCall![0]
-    expect(config.secure).toEqual(
-      expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels']),
-    )
-    if (mode === 'source') {
-      expect(config.secure).not.toContain('layout')
-      expect(config.layout).toBeUndefined()
-    } else {
-      expect(config.layout).toBe(mode === 'tree' ? 'dagre' : 'cose-bilkent')
-      expect(config.secure).toContain('layout')
-    }
+    expect(config.secure).toEqual(expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels', 'layout']))
+    expect(config.layout).toBe(mode === 'tree' ? 'studio-layered' : 'studio-radial')
     expect(mocked.render.mock.lastCall![1]).toBe(code)
   }
+  const explicit = '---\nconfig:\n  layout: dagre\n---\n' + code
+  await renderMermaidDiagram(explicit, 'default', 'source')
+  expect(mocked.initialize.mock.lastCall![0].secure).not.toContain('layout')
+  expect(mocked.initialize.mock.lastCall![0].layout).toBeUndefined()
   expect(mocked.mermaidAPI.defaultConfig.secure).toEqual(['secure', 'securityLevel', 'maxEdges'])
 })
 

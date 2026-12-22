@@ -1,0 +1,34 @@
+diff --git a/dist/parser/lexer.js b/dist/parser/lexer.js
+index d6d8e225ebcfb203a53f82fcd697739d44d2c00a..47fe2ed338ed502964ca1844594ebbdbbff5ca80 100644
+--- a/dist/parser/lexer.js
++++ b/dist/parser/lexer.js
+@@ -40,10 +40,10 @@ const STATE_NAMES = Object.entries(STATE)
+ const ENTITY = '¶';
+ /** ASCII lower case of `c`, for case-insensitive literals. */
+ const lower = (c) => (c >= 65 && c <= 90 ? c + 32 : c);
+-/** `{TEXTDATA}`: printable ASCII but `"` and `,`. */
+-const isTextData = (c) => c >= 0x20 && c <= 0x7e && c !== DQUOTE && c !== COMMA;
+-/** A character no rule consumes in any state: outside printable ASCII, and not a line break. */
+-const isStall = (c) => (c < 0x20 || c > 0x7e) && c !== LF;
++/** Accept Unicode labels while keeping CSV punctuation and controls separate. */
++const isTextData = (c) => c >= 0x20 && !(c >= 0x7f && c <= 0x9f) && c !== 0xb6 && c !== DQUOTE && c !== COMMA;
++/** Entity placeholders and control characters are still rejected. */
++const isStall = (c) => (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0xb6) && c !== LF;
+ /**
+  * Lex the sankey body `src[from…]`. `view` comes from `sourceView` with core's default
+  * options (every rewrite v12 ran for sankey). With a `probe`, the start condition at the
+diff --git a/dist/parser/parser.js b/dist/parser/parser.js
+index 18ccfac526665f4a2f7efc5fd0186c4e6bff24f2..cc244f6959bf46c6b1e1d6dca4c21ea940c5f123 100644
+--- a/dist/parser/parser.js
++++ b/dist/parser/parser.js
+@@ -72,8 +72,8 @@ const AFTER_QUOTE_HINT = 'only a comma or a line break may follow the closing `"
+ const QUOTE_HINT = 'a `"` may only start a field; inside a quoted field write it as `""`';
+ const EMPTY_FIELD_HINT = 'a field may not be empty';
+ const EMPTY_QUOTES_HINT = 'a quoted field may not be empty';
+-const ASCII_HINT = 'sankey text takes printable ASCII characters only';
+-const ENTITY_HINT = 'sankey text takes printable ASCII characters only, and no `#…;` entities';
++const ASCII_HINT = 'sankey text cannot contain control characters';
++const ENTITY_HINT = 'sankey text does not support `#…;` entities';
+ /** An entity as v12 encoded it: `#name;` or `#123;`. */
+ const ENTITY = /^#\w+;/;
+ /** The keywords of other diagrams' title statements, as a field's first word. */

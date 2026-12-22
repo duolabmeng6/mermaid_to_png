@@ -5,8 +5,9 @@ import { pathToFileURL } from 'node:url'
 import { unzipSync } from 'fflate'
 import { launch } from './launch.mjs'
 
-const offline = process.argv.includes('--offline')
-const url = offline ? pathToFileURL('dist/mermaid-studio.html').href : (process.env.STUDIO_URL || 'http://localhost:5173')
+const servedOffline = process.argv.includes('--offline-served')
+const offline = servedOffline || process.argv.includes('--offline')
+const url = servedOffline ? 'http://127.0.0.1:43119/' : offline ? pathToFileURL('dist/mermaid-studio.html').href : (process.env.STUDIO_URL || 'http://localhost:5173')
 const key = 'mermaid-image-studio:documents:v1'
 const browser = await launch()
 const errors = []
@@ -19,7 +20,9 @@ async function start(blockStorage = false) {
   if (blockStorage) await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError') } })
   })
-  if (offline) page.on('request', r => { if (/^https?:/.test(r.url())) log.push(r.url()) })
+  // Also exercise the bundle where browser policy blocks file:// navigation.
+  if (servedOffline) await page.route(url, async route => route.fulfill({ status: 200, contentType: 'text/html', body: await readFile('dist/mermaid-studio.html') }))
+  if (offline) page.on('request', r => { if (/^https?:/.test(r.url()) && (!servedOffline || r.url() !== url)) log.push(r.url()) })
   // Loading the bundled file on a cold Windows runner can outlast the
   // interaction timeout. Check app readiness separately, as on the web.
   await page.goto(url, offline ? { waitUntil: 'domcontentloaded', timeout: 30000 } : {})
@@ -51,8 +54,35 @@ try {
     const zip = unzipSync(await readFile('dist/mermaid-studio.zip'))
     assert.deepEqual(Object.keys(zip), ['mermaid-studio.html'])
     assert.deepEqual(Buffer.from(zip['mermaid-studio.html']), await readFile('dist/mermaid-studio.html'))
+    const html = Buffer.from(zip['mermaid-studio.html']).toString('utf8')
+    assert.ok(html.includes('Eclipse Public License - v 2.0'))
+    assert.ok(html.includes('Copyright (c) 2019 Preet Shihn'))
   }
   const a = await start()
+  if (offline) {
+    await a.click('图片排版 设置')
+    const layouts = a.page.getByRole('group', { name: '流程图排版引擎' })
+    const before = await a.page.locator('.diagram svg').getAttribute('id')
+    await button(layouts, 'ELK').click()
+    await a.page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, before)
+    await a.page.locator('.render-status.is-valid').waitFor()
+    assert.equal(await button(layouts, 'ELK').getAttribute('aria-pressed'), 'true')
+    assert.ok(await a.page.locator('.diagram g.node[data-id]').count() > 0)
+    const elk = await a.page.locator('.diagram svg').getAttribute('id')
+    await a.click('手绘')
+    await a.page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, elk)
+    await a.page.locator('.render-status.is-valid').waitFor()
+    assert.ok(await a.page.locator('.diagram g.node[data-id] > g > path').count() > 0)
+    const handDrawn = await a.page.locator('.diagram svg').getAttribute('id')
+    await a.click('标准')
+    await a.page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, handDrawn)
+    const reset = await a.page.locator('.diagram svg').getAttribute('id')
+    await button(layouts, '新版标准').click()
+    await a.page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, reset)
+    await a.page.locator('.render-status.is-valid').waitFor()
+    await a.click('图片排版 收起')
+    console.log('Standalone offline ELK, hand-drawn and standard layout OK')
+  }
   await a.page.evaluate(() => {
     localStorage.setItem('mermaid-image-studio:assistant:v1', JSON.stringify({ apiKey: 'never-export-test' }))
     localStorage.setItem('mermaid-image-studio:assistant-prompt:v1', 'never-export-test-prompt')

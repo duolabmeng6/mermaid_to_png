@@ -6,7 +6,7 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 // Mermaid draws ER cells as separate text elements over a shared row background.
 function entityLine(lines: string[], group: Element, y: number) {
-  const name = group.id.split('-entity-').slice(1).join('-entity-').replace(/-\d+$/, '')
+  const name = group.getAttribute('data-id') ?? group.id.split('-entity-').slice(1).join('-entity-').replace(/-\d+$/, '')
   const header = lines.findIndex(line => line.match(/^\s*("[^"]+"|[^\s[{]+)\s*(?:\[.*?\])?\s*\{/)?.[1]?.replaceAll('"', '') === name)
   if (header < 0) return
   const rows = [...group.querySelectorAll('.row-rect-odd, .row-rect-even')]
@@ -44,7 +44,7 @@ export function previewSourceLine(source: string, event: MouseEvent, nodeId?: st
     if (offset != null) return source.slice(0, offset).split('\n').length
   }
   const lines = source.split('\n').map(line => /^\s*%%/.test(line) ? '' : clean(line))
-  const entity = target.closest('g.node[id*="-entity-"]')
+  const entity = target.closest('g.node[id*="-entity-"], svg.erDiagram g.node[data-id]')
   if (entity) {
     const row = entityLine(lines, entity, event.clientY)
     if (row) return row
@@ -53,9 +53,12 @@ export function previewSourceLine(source: string, event: MouseEvent, nodeId?: st
   const direct = target.closest('tspan, text, foreignObject')
   const text = direct ?? group?.querySelector(':scope > text, :scope > .label text')
   if (!text) return
+  if (/^sankey-beta/m.test(source)) {
+    const identity = text.getAttribute('data-id')
+    return labelLine(lines, identity?.startsWith('node:') ? identity.slice(5) : text.textContent?.split('\n')[0].trim() ?? '')
+  }
   const label = clean(text.textContent ?? '')
   if (text.matches('.cynefinDomainLabel')) return labelLine(lines, label.toLowerCase())
-  if (/^sankey-beta/m.test(source)) return labelLine(lines, text.textContent?.split('\n')[0].trim() ?? '')
   const line = labelLine(lines, label)
   if (line) return line
   // Legends and numbered messages include generated values.

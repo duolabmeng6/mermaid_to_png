@@ -12,12 +12,13 @@ const targets = new WeakMap<SVGElement, EdgeTarget>()
 
 export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, boolean>) {
   const labels = new Map<string, SVGGElement>()
-  for (const label of diagram.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id]')) {
+  for (const label of diagram.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id], .edgeLabel[data-id]')) {
     if (label.textContent?.trim()) labels.set(label.dataset.id!, label.closest('g.edgeLabel') ?? label)
   }
   const groups = new Map<string, Array<{ path: SVGPathElement; edge: FlowchartEdge }>>()
-  const paths = diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id]')
+  const paths = diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight)')
   for (const path of paths) {
+    if (!path.dataset.id && !path.id) path.dataset.id = path.parentElement?.dataset.id
     const edge = getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, ids)
     if (!edge) continue
     const pair = edge.fromNodeId + '\0' + edge.toNodeId

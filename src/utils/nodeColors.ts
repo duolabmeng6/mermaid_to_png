@@ -23,12 +23,17 @@ export function sharedNodeAppearance(nodes: SVGGElement[]): NodeStyle {
   for (const node of nodes) {
     // Stadium and asymmetric shapes put the paint on paths inside a group.
     const shape = node.querySelector(':is(:scope, .label-container) > :is(rect, polygon, path, ellipse, circle)')
-    const text = node.querySelector('.label text')
+    const text = node.querySelector('.label text, :scope > text')
     const box = shape && getComputedStyle(shape)
     const label = text && getComputedStyle(text)
+    // Mermaid 13's hand-drawn plugin draws a hatch for the fill and a second
+    // path for the outline, using their stroke colors instead of a filled rect.
+    const rough = !shape ? node.querySelectorAll<SVGPathElement>(':scope > g > path') : []
+    const hatch = rough.length > 1 ? getComputedStyle(rough[0]) : undefined
+    const outline = rough.length > 1 ? getComputedStyle(rough[rough.length - 1]) : undefined
     const current: NodeStyle = {
-      fill: hex(box?.fill), stroke: hex(box?.stroke), color: hex(label?.fill),
-      strokeWidth: box ? parseFloat(box.strokeWidth) : undefined,
+      fill: hex(box?.fill ?? hatch?.stroke), stroke: hex(box?.stroke ?? outline?.stroke), color: hex(label?.fill),
+      strokeWidth: box ? parseFloat(box.strokeWidth) : outline ? parseFloat(outline.strokeWidth) : undefined,
       fontSize: label ? parseFloat(label.fontSize) : undefined,
     }
     if (!common) common = current

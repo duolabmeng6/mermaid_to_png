@@ -128,10 +128,11 @@ await studio(async ({page,load,editor,ready,node,button})=>{
  const theme=page.getByRole('combobox',{name:'图表主题'})
  const values = await choices(theme)
  assert.equal(values.length,17)
+ const hand = async () => await node('A').locator(':scope > g > path').count() >= 2
  for (const value of values) {
    await pick(theme,value)
    await ready()
-   assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
+   assert.equal(await hand(),true)
    assert.equal(await page.locator('.diagram path.edge-hit-area').count(),1)
  }
  await node('B').click()
@@ -141,15 +142,15 @@ await studio(async ({page,load,editor,ready,node,button})=>{
  await page.keyboard.press('Escape')
  await reloadSaved(page, code, 'handDrawn')
  await ready()
- assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
+ assert.equal(await hand(),true)
  await page.locator('[aria-controls=diagram-appearance-panel]').click()
  await button('标准').click()
  await ready()
- assert.notEqual(await node('A').getAttribute('data-look'),'handDrawn')
+ assert.equal(await hand(),false)
  assert.equal(await editor.inputValue(),code)
  await button('撤销排版').click()
  await ready()
- assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
+ assert.equal(await hand(),true)
  console.log('17 themes, rough targets, reload, classic and undo OK')
 })
 await studio(async ({page,editor,load,ready,button})=>{

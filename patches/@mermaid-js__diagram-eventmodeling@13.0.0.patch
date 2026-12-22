@@ -1,0 +1,46 @@
+diff --git a/dist/parser/lexer.js b/dist/parser/lexer.js
+index fd1d88dd704e96655d2329725995f2acaa060f86..c07712e2dfa79f426c75eda2674317e25b1bf633 100644
+--- a/dist/parser/lexer.js
++++ b/dist/parser/lexer.js
+@@ -41,6 +41,10 @@ import { APOSTROPHE, BACKTICK, DASH, DOT, DQUOTE, isBlank, isDigit, isLetter, is
+ import { isBreak, RuleLexer, SKIP, UNSET } from '@mermaid-js/shared/parser/rule';
+ import { KEYWORDS, T } from "./tokens.js";
+ const HEADER = 'eventmodeling';
++// Preserve the Chinese identifiers supported by the previous studio parser.
++const isChinese = c => c >= 0x3400 && c <= 0x9fff;
++const isNameStart = c => isLetter(c) || c === UNDERSCORE || isChinese(c);
++const isNamePart = c => isWord(c) || isChinese(c);
+ /** EM_DATA_INLINE's openers and their closers, by memo index. */
+ const OPENERS = [LBRACE, DQUOTE, APOSTROPHE];
+ const CLOSERS = [RBRACE, DQUOTE, APOSTROPHE];
+@@ -76,7 +80,7 @@ class EventModelingLexer extends RuleLexer {
+     /** The end of the rule that matches at `p` (its kind in {@link kind}), or -1. */
+     scan(p) {
+         const c = this.text.charCodeAt(p);
+-        if (isLetter(c) || c === UNDERSCORE)
++        if (isNameStart(c))
+             return this.word(p);
+         const e = this.symbol(p, c);
+         if (e !== UNSET)
+@@ -138,7 +142,7 @@ class EventModelingLexer extends RuleLexer {
+     word(p) {
+         const { text } = this;
+         let j = p + 1;
+-        while (isWord(text.charCodeAt(j)))
++        while (isNamePart(text.charCodeAt(j)))
+             j++;
+         const word = text.slice(p, j);
+         if (word === HEADER) {
+diff --git a/dist/parser/parser.js b/dist/parser/parser.js
+index 3bd998d67536e65e422a30b04a637edc5e7b7cfa..4773c79991b5fee99c387d5665c3d1b04f9cc8d2 100644
+--- a/dist/parser/parser.js
++++ b/dist/parser/parser.js
+@@ -229,7 +229,7 @@ class EventModelParser extends RuleParser {
+         const shown = text.length > 24 ? `${text.slice(0, 24)}…` : text;
+         const why = /^[\w.]*$/.test(text)
+             ? ''
+-            : '; names are ASCII letters, digits and `_`, and start with a letter or `_`';
++            : '; names use letters, Chinese characters, digits and `_`, and start with a letter, Chinese character or `_`';
+         this.st.diagnostics.error('UNEXPECTED_CHARACTER', `Unexpected character \`${shown}\`${why}.`, where);
+         throw STOP;
+     }

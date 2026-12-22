@@ -81,10 +81,10 @@ export function previewTextEdit(source: string, event: MouseEvent, hit: Element)
   if (!anchor || !anchor.closest('.diagram svg') || anchor.closest('a')) return
   const label = anchor.textContent?.trim()
   if (!label) return
-  const entity = anchor.closest('g.node[id*="-entity-"]')
-  const column = anchor.closest('.label')?.getAttribute('class')?.match(/attribute-(type|name|keys|comment)/)?.[1]
+  const entity = anchor.closest('g.node[id*="-entity-"], svg.erDiagram g.node[data-id]')
+  const column = (anchor.getAttribute('class') ?? anchor.closest('.label')?.getAttribute('class'))?.match(/attribute-(type|name|keys|comment)/)?.[1]
   if (entity && !column) {
-    const id = entity.id.split('-entity-').slice(1).join('-entity-').replace(/-\d+$/, '')
+    const id = entity.getAttribute('data-id') ?? entity.id.split('-entity-').slice(1).join('-entity-').replace(/-\d+$/, '')
     const apply = entityTitle(source, id, label)
     if (apply) return { original: source, anchor, label, apply }
     return

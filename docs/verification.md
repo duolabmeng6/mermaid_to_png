@@ -1,5 +1,7 @@
 # 桌面编辑、性能与回归验证
 
+> 本页记录历史验收，部分版本与计数不再代表当前状态。Mermaid 13 的引擎对照见 [layout-v13 报告](roadmap/layout-v13/README.md)，当前生效的依赖补丁见 `pnpm-workspace.yaml`。旧版 Mermaid 和解析器补丁保留供查阅，不参与新版构建；Dagre 旧补丁仅供历史回归测试。
+
 ## 第二轮交互与数据保护验收
 
 [13 项手工验收](acceptance.md#第二轮交互验收)列出了操作顺序和预期结果。可检查[交接基线以来的改动](https://github.com/duolabmeng6/mermaid_to_png/compare/288a404...main)、[桌面与模型验证](https://github.com/duolabmeng6/mermaid_to_png/actions/workflows/verify.yml?query=branch%3Amain)和[发布任务](https://github.com/duolabmeng6/mermaid_to_png/actions/workflows/deploy-pages.yml?query=branch%3Amain)。

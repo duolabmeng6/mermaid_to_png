@@ -1,0 +1,85 @@
+diff --git a/dist/layout/layered/index.js b/dist/layout/layered/index.js
+index 15e314d5115afd23197174c146cbf603c765a655..16ab2587c437571d9cde3aa4d0e8425dda96f502 100644
+--- a/dist/layout/layered/index.js
++++ b/dist/layout/layered/index.js
+@@ -280,6 +280,7 @@ function loopRoom(c, e, below, round, far, M) {
+ function layeredOptions(graph, tight, scaled, M, hooks) {
+     const routing = graph.routing ?? 'curved';
+     return {
++        studioOrder: graph.__studioKeepSiblingOrder === true,
+         nodeSep: scaled(graph.spacing.node, tight ? TIGHT_NODE : 1),
+         edgeSep: graph.spacing.edge,
+         rankSep: scaled(graph.spacing.rank, tight ? TIGHT_RANK : 1),
+diff --git a/dist/layout/layered/layered.js b/dist/layout/layered/layered.js
+index 0721cdb49debd6c80aba66af504ce8d7964c731c..3986a3bfbec83d999b80de43ee1a71d745edc876 100644
+--- a/dist/layout/layered/layered.js
++++ b/dist/layout/layered/layered.js
+@@ -232,6 +232,60 @@ export function sortLayer(order, s, e, key) {
+ export function layered(nodes, edges, opt) {
+     return scratch(() => layOut(nodes, edges, opt));
+ }
++
++// Preserve the declared order of unambiguous flowchart siblings. Keep each
++// edge's intermediate routing slots with its target and leave competing
++// parents and compound boundaries to the engine's normal crossing reduction.
++function preserveStudioSiblings(g, nodes, edges, firstDummy, span) {
++    const byParent = new Map(), families = new Map(), singletons = new Map();
++    const groupOf = id => g.GRP ? g.GRP[id] : -1;
++    edges.forEach((edge, index) => {
++        const p = edge.tail, child = edge.head;
++        if (edge.reversed || p === child || p >= g.real || child >= g.real ||
++            nodes[p].kind !== Kind.Node || nodes[child].kind !== Kind.Node ||
++            g.RANK[p] >= g.RANK[child]) return;
++        let groups = byParent.get(p);
++        if (!groups) byParent.set(p, groups = new Map());
++        const key = groupOf(child) + ':' + g.RANK[child];
++        let items = groups.get(key);
++        if (!items) groups.set(key, items = []);
++        items.push({ child, index });
++    });
++    for (const [parent, groups] of byParent) for (const items of groups.values()) {
++        const children = [...new Set(items.map(item => item.child))];
++        const owners = children.length > 1 ? families : singletons;
++        for (const child of children) owners.set(child, owners.has(child) ? null : parent);
++    }
++    for (let r = 0; r <= g.maxRank; r++) {
++        const groups = new Map();
++        const add = node => {
++            const key = groupOf(node) + ':' + g.RANK[node];
++            let values = groups.get(key);
++            if (!values) groups.set(key, values = []);
++            if (!values.includes(node)) values.push(node);
++        };
++        for (let at = g.layerStart[r]; at < g.layerStart[r + 1]; at++) {
++            const parent = g.order[at];
++            for (const items of byParent.get(parent)?.values() ?? []) {
++                for (const {child, index} of items) {
++                    const owner = families.has(child) ? families.get(child) : singletons.get(child);
++                    if (owner !== parent) continue;
++                    if (firstDummy[index] >= 0)
++                        for (let j = 0; j < span[index] - 1; j++) add(firstDummy[index] + j);
++                    add(child);
++                }
++            }
++        }
++        for (const values of groups.values()) {
++            if (values.length < 2) continue;
++            const rank = g.RANK[values[0]], set = new Set(values), slots = [];
++            for (let i = g.layerStart[rank]; i < g.layerStart[rank + 1]; i++)
++                if (set.has(g.order[i])) slots.push(i);
++            if (slots.length === values.length) slots.forEach((slot, i) => { g.order[slot] = values[i]; });
++        }
++    }
++}
++
+ function layOut(nodes, edges, opt) {
+     const M = opt.metrics ?? pxProfile.engine;
+     const real = nodes.length;
+@@ -554,6 +608,7 @@ function layOut(nodes, edges, opt) {
+     let declared = 0;
+     if (segments > 0 && maxRank > 0) {
+         [crossings, declared] = reduceCrossings(g, nodes);
++        if (opt.studioOrder) preserveStudioSiblings(g, nodes, edges, firstDummy, span);
+         setPositions();
+     }
+     // The order is final: from here on the neighbour lists are read left to right.

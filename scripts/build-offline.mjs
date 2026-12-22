@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { zipSync } from 'fflate'
 import { build } from 'vite'
 
@@ -23,11 +25,25 @@ if (output.length !== 4 || !script || !style || !page || !icon || script.imports
 }
 const code = script.code.replace(/<\/script/gi, tag => '<\\/' + tag.slice(2)).replace(/\r\n?/g, '\n')
 const digest = createHash('sha256').update(code).digest('base64')
+const localRequire = createRequire(import.meta.url)
+const license = async (name, file = 'LICENSE') =>
+  readFile(join(dirname(localRequire.resolve(name + '/package.json')), file), 'utf8')
+const dependencyLicense = async (owner, name, file) => {
+  const ownerRequire = createRequire(localRequire.resolve(owner + '/package.json'))
+  return readFile(join(dirname(ownerRequire.resolve(name + '/package.json')), file), 'utf8')
+}
+const notices = [
+  'Mermaid 13 and @mermaid-js plugins · MIT\n' + await license('mermaid'),
+  'roughjs 4.6.6 · MIT\n' + await dependencyLicense('@mermaid-js/plugin-hand-drawn', 'roughjs', 'LICENSE'),
+  'elkjs 0.12.0 · EPL-2.0 OR GPL-3.0-or-later · https://github.com/kieler/elkjs\n' +
+    await dependencyLicense('@mermaid-js/layout-elk', 'elkjs', 'LICENSE.md'),
+].join('\n\n').replaceAll('-->', '-- >')
 const html = page.source
   .replace("script-src 'self'", "script-src 'sha256-" + digest + "'")
   .replace('./' + icon.fileName, 'data:image/svg+xml;base64,' + Buffer.from(icon.source).toString('base64'))
   .replace(/<link [^>]*rel="stylesheet"[^>]*>/, () => '<style>' + style.source + '</style>')
   .replace(/<script type="module"[^>]*><\/script>/, () => '<script type="module">' + code + '</script>')
+  .replace('</body>', () => '<!-- Third-party licenses\n' + notices + '\n-->\n</body>')
 if (!html.includes(digest) || !html.includes(code) || !html.includes(style.source) || html.includes(icon.fileName)) {
   throw new Error('Could not inline the application or its content security policy')
 }

@@ -106,7 +106,8 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
           ? new DOMParser().parseFromString(svg, 'image/svg+xml')
           : document.querySelector('.diagram')
         return ['C_E', 'newNode1_newNode3'].map((pair) => {
-          const path = root.querySelector('path[id$="-L_' + pair + '_0"]')
+          const path = root.querySelector('path[id$="-L_' + pair + '_0"]') ??
+            root.querySelector('g.edge[data-id="L_' + pair + '_0"] > path:not(.marker)')
           const length = path.getTotalLength()
           const samples = Array.from(
             { length: 41 },
@@ -196,7 +197,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
         const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
         return ['A', 'B', 'C'].map(
           (id) =>
-            doc.querySelector('[id*="-flowchart-' + id + '-"]').transform.baseVal.consolidate().matrix[axis],
+            (doc.querySelector('[id*="-flowchart-' + id + '-"]') ?? doc.querySelector('g.node[data-id="' + id + '"]')).transform.baseVal.consolidate().matrix[axis],
         )
       },
       { svg: await readFile(await file.path(), 'utf8'), axis: direction === 'LR' ? 'f' : 'e' },
@@ -259,7 +260,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
   }
   const body = 'P[父]\nB[乙]\nA[甲]\nC[丙]\nP --> A\nP --> B\nP --> C'
   for (const [source, vertical] of [
-    ['flowchart TD\nsubgraph S[组]\n' + body + '\nend', true],
+    ['flowchart TD\nsubgraph S[组]\n' + body + '\nend', false],
     ['flowchart LR\nsubgraph S[组]\n' + body + '\nend\nX --> P', true],
     ...['P --> A', 'P --> B', 'P --> C', 'A --> A', 'B --> B', 'C --> C'].map((extra) => [
       'flowchart TD\n' + body + '\n' + extra,
@@ -312,7 +313,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
   ].join('\n')
   const strokes = () =>
     page
-      .locator('.diagram path.flowchart-link')
+      .locator('.diagram path.flowchart-link, .diagram g.edge.flowchart-link > path[data-id]')
       .evaluateAll((paths) =>
         Object.fromEntries(paths.map((path) => [path.dataset.id, getComputedStyle(path).stroke])),
       )

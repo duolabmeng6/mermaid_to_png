@@ -2,16 +2,24 @@
 import { FileDown, FileUp, Undo2, Redo2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { saveBlob } from '../utils/exportDiagram'
-import { sourceLook, appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
+import { sourceEngine, sourceLook, appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
 import { appearancePresets, matchAppearancePreset, parseAppearance, serializeAppearance } from '../data/appearancePresets'
 
 const props = defineProps<{ modelValue: NodeSizing; mindmap: boolean; source: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: NodeSizing] }>()
 const explicitLook = computed(() => sourceLook(props.source))
+const explicitEngine = computed(() => sourceEngine(props.source))
 function setLook(hand: boolean) {
   const settings = { ...props.modelValue }
   if (hand) settings.look = 'handDrawn'
   else delete settings.look
+  message.value = ''
+  commit(settings)
+}
+function setEngine(elk: boolean) {
+  const settings = { ...props.modelValue }
+  if (elk) settings.engine = 'elk'
+  else delete settings.engine
   message.value = ''
   commit(settings)
 }
@@ -23,7 +31,7 @@ const past = ref<NodeSizing[]>([])
 const future = ref<NodeSizing[]>([])
 
 function commit(settings: NodeSizing) {
-  if (settings.look === props.modelValue.look && Object.keys(settings).every(key => settings[key as keyof NodeSizing] === props.modelValue[key as keyof NodeSizing])) return
+  if (settings.look === props.modelValue.look && settings.engine === props.modelValue.engine && Object.keys(settings).every(key => settings[key as keyof NodeSizing] === props.modelValue[key as keyof NodeSizing])) return
   past.value.push({ ...props.modelValue })
   if (past.value.length > 50) past.value.shift()
   future.value = []
@@ -65,7 +73,8 @@ function update(key: keyof NodeSizing, event: Event) {
 
 function applyPreset(settings: NodeSizing) {
   message.value = ''
-  commit(props.modelValue.look ? { ...settings, look: props.modelValue.look } : settings)
+  commit({ ...settings, ...(props.modelValue.look && { look: props.modelValue.look }),
+    ...(props.modelValue.engine && { engine: props.modelValue.engine }) })
 }
 
 function exportSettings() {
@@ -95,6 +104,19 @@ async function importSettings(event: Event) {
 
 <template>
   <section class="appearance-panel" aria-label="图片排版设置">
+    <div v-if="!mindmap" class="appearance-presets" role="group" aria-label="流程图排版引擎">
+      <span>排版引擎</span>
+      <template v-if="explicitEngine">
+        <span v-if="explicitEngine === 'dagre'">源码指定 dagre · 按新版标准兼容</span>
+        <span v-else>由源码指定 · {{ explicitEngine }}，请在源码中修改</span>
+      </template>
+      <template v-else>
+        <button type="button" :aria-pressed="!modelValue.engine" @click="setEngine(false)">新版标准</button>
+        <button type="button" :aria-pressed="modelValue.engine === 'elk'" @click="setEngine(true)">ELK</button>
+        <span v-if="modelValue.engine === 'elk'">部分图在新增节点时可能重新排列；适合试用复杂图。</span>
+        <span v-else>速度快，适合日常流程图。</span>
+      </template>
+    </div>
     <div class="appearance-presets look" role="group" aria-label="流程图画风">
       <span>画风</span>
       <span v-if="mindmap">手绘仅适用于流程图，脑图保持原样。</span>

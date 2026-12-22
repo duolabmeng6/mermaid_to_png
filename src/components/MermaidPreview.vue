@@ -1416,13 +1416,13 @@ function dismissPreviewTransientState() {
 }
 
 function prepareEditableNodes() {
-  const nodes = diagramElement.value?.querySelectorAll<SVGGElement>('g.node[id], g.rough-node[id]') ?? []
+  const nodes = diagramElement.value?.querySelectorAll<SVGGElement>('g.node[id], g.rough-node[id], g.node[data-id], g.mindmap-node[data-id]') ?? []
   const mindmap = isMindmapDiagram.value
-  const candidates = Array.from(nodes, (node) => ({
+  const candidates = Array.from(nodes, (node, index) => ({
     node,
     nodeId: mindmap
-      ? getMindmapNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id)
-      : getFlowchartNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id),
+      ? (node.id ? getMindmapNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id) : `node_${index}`)
+      : (node.dataset.id ?? getFlowchartNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id)),
   }))
   const prepared = new Map<string, EditableNode>()
   const ids = indexFlowchartNodes(candidates.flatMap(({ nodeId }) => nodeId ? [nodeId] : []))
@@ -1780,7 +1780,7 @@ watch(
     const insertion = pendingNode?.insertion
     const parent = insertion?.parent && findEditableNodeById(insertion.parent)
     if (parent && insertion.before && pendingNode) {
-      alignAfterInsert(insertion.before, parent, locked.value && !props.draftNode ? undefined : findEditableNodeById(pendingNode.id))
+      alignAfterInsert(insertion.before, parent, locked.value ? undefined : findEditableNodeById(pendingNode.id))
     } else if (locked.value && lockedAnchor) {
       const node = findEditableNodeById(lockedAnchor.id)
       if (node) alignAfterInsert(lockedAnchor.before, node)

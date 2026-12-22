@@ -12,9 +12,11 @@ function diagramAssets(): Plugin {
       for (const chunk of Object.values(bundle ?? {})) {
         if (chunk.type !== 'chunk') continue
         const parser = chunk.moduleIds.some(id => id.includes('/@mermaid-js/parser/dist/'))
-        const limit = parser && chunk.moduleIds.length === 1 ? 670 : 500
+        const elk = chunk.moduleIds.some(id => id.includes('/elkjs/lib/elk-worker.min.js'))
+        const limit = elk ? 1600 : parser && chunk.moduleIds.length === 1 ? 670 : 500
         if (chunk.code.length > limit * 1000) throw new Error(`${chunk.fileName} exceeds ${limit} kB`)
         if (parser && html.includes(chunk.fileName)) throw new Error('Mermaid parser must remain lazy')
+        if (elk && (!chunk.isDynamicEntry || html.includes(chunk.fileName))) throw new Error('ELK must remain lazy')
         // Start loading the default chart and its layout during HTML parsing.
         if (!chunk.isDynamicEntry || !/^(flowDiagram|dagre)-/.test(chunk.name)) continue
         tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: '', href: './' + chunk.fileName } })

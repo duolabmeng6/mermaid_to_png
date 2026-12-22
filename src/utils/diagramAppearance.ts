@@ -8,8 +8,16 @@ export function sourceLook(source: string) {
   return header.match(/(?:^|[,{\s])["']?look["']?\s*:\s*["']?(classic|handDrawn)\b/m)?.[1]
 }
 
+/** A Mermaid preamble may choose its own engine for this diagram. */
+export function sourceEngine(source: string) {
+  const start = diagramHeader(source)?.start ?? 0
+  const header = source.slice(0, start).replace(/^\s*%%(?!\{).*$/gm, '')
+  return header.match(/(?:^|[,{\s])["']?layout["']?\s*:\s*["']?([\w.-]+)/m)?.[1]
+}
+
 export interface NodeSizing {
   look?: 'handDrawn'
+  engine?: 'elk'
   width: number | null
   padding: number | null
   fontSize: number | null
@@ -33,6 +41,7 @@ export function readDiagramAppearance(value: unknown): NodeSizing {
       Number.isInteger(number) && number >= min && number <= max ? number : null]
   })) as unknown as NodeSizing
   if (source.look === 'handDrawn') settings.look = source.look
+  if (source.engine === 'elk') settings.engine = source.engine
   return settings
 }
 

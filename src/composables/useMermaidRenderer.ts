@@ -1,6 +1,5 @@
 import { jsonDiagram } from '../utils/jsonDiagram'
 import { onMounted, ref, shallowRef, watch, type Ref } from 'vue'
-import mermaid from 'mermaid'
 import { RenderCache } from '../utils/renderCache'
 import { isSmallEdit } from '../utils/editorInteraction'
 import { RenderQueue } from '../utils/renderQueue'
@@ -8,17 +7,40 @@ import { getThemePreset, isDarkMermaidTheme } from '../data/themePresets'
 import type { DiagramDimensions, MermaidTheme } from '../types/diagram'
 import { applyDiagramLayout, type DiagramLayout } from '../utils/applyDiagramLayout'
 import { isFlowchartSource } from '../utils/editFlowchartNode'
-import { sourceLook, getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
+import { sourceEngine, sourceLook, getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
 import { radialLayout, type Position } from '../utils/radialLayout'
+import { radialLayout13 } from '../utils/radialLayout13'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
 const FONT_FAMILY =
   '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif'
 
+let mermaidReady: Promise<typeof import('mermaid').default> | undefined
+let activeMindmap: { source: string; radial: ReturnType<typeof radialLayout> } | undefined
+async function getMermaid() {
+  mermaidReady ??= Promise.all([import('mermaid'), import('@mermaid-js/layout-elk'), import('@mermaid-js/core/layout'), import('@mermaid-js/core/layout/tree')])
+    .then(([module, elk, core, mindmap]) => {
+      const mermaid = module.default
+      mermaid.registerLayoutLoaders(elk.default)
+      const loader = async () => (graph: Parameters<typeof core.layered>[0], context: Parameters<typeof core.layered>[1]) => {
+        const input = { ...graph, __studioKeepSiblingOrder: true }
+        return core.layered(input, context)
+      }
+      mermaid.registerLayoutLoaders([{name: 'studio-layered', loader}, {name: 'dagre', loader}])
+      mermaid.registerLayoutLoaders([{name: 'studio-radial', loader: async () => (graph, context) => {
+        const base = mindmap.tree(graph, context)
+        return activeMindmap ? radialLayout13(graph, base, activeMindmap.source, activeMindmap.radial, activeMindmap.radial.previous) : base
+      }}])
+      return mermaid
+    }).catch(error => { mermaidReady = undefined; throw error })
+  return mermaidReady
+}
+
 const RENDER_DELAY = 100
 let renderSequence = 0
+let handDrawnReady: Promise<unknown> | undefined
 const renderQueue = new RenderQueue()
 
 interface Diagram { svg: string; dimensions: DiagramDimensions; positions?: Position[] }
@@ -54,10 +76,11 @@ export async function renderMermaidDiagram(
     const ready = cached()
     if (ready) return ready
     const mindmap = isMindmapSource(source)
+    const explicit = mindmap ? sourceEngine(source) : undefined
+    const radial = mindmap && (layout === 'radial' || (layout === 'source' && (!explicit || explicit === 'cose-bilkent')))
     const diagram = await renderDiagram(applyDiagramLayout(source, layout), selectedTheme, sizing,
-      mindmap && (layout === 'radial' || layout === 'tree')
-        ? { layoutAlgorithm: layout === 'tree' ? 'dagre' : 'cose-bilkent' }
-        : undefined, mindmap && layout !== 'tree' ? radialLayout(options.positions) : undefined)
+      mindmap && (radial || layout === 'tree') ? { layoutAlgorithm: radial ? 'studio-radial' : 'studio-layered' } : undefined,
+      radial ? radialLayout(options.positions) : undefined)
     fresh = true
     if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120)
     return diagram
@@ -145,17 +168,24 @@ async function renderDiagram(
   const fontFamily = indigo ? 'Arimo, Arial, "Liberation Sans", Helvetica, ' + FONT_FAMILY : FONT_FAMILY
   const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
   if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
+  const mermaid = await getMermaid()
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
   const explicit = flow ? sourceLook(source) : undefined
   const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
+  if (hand) {
+    handDrawnReady ??= import('@mermaid-js/plugin-hand-drawn').then(({ handDrawn }) => mermaid.registerPlugins([handDrawn]))
+      .catch(error => { handDrawnReady = undefined; throw error })
+    await handDrawnReady
+  }
   mermaid.initialize({
+    ...(flow ? { layout: nodeSizing.engine === 'elk' ? 'elk' : 'studio-layered' } : {}),
     ...(hand ? { look: 'handDrawn', handDrawnSeed: 42 } : {}),
     ...appearance,
     ...(mindmapLayout ? { layout: mindmapLayout.layoutAlgorithm } : {}),
     // HTML labels produce foreignObject elements that block PNG export in Chromium.
     secure: [
-      ...(mermaid.mermaidAPI.defaultConfig.secure ?? []),
+      'secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges',
       'htmlLabels',
       ...(mindmapLayout ? ['layout'] : []),
     ],
@@ -164,12 +194,6 @@ async function renderDiagram(
     suppressErrorRendering: true,
     theme: selectedPreset.mermaidTheme,
     fontFamily,
-    htmlLabels: false,
-    // Mermaid 11.17 positions SVG labels at x=0 for centered shapes, but
-    // mindmap styles omit the anchor used by those shapes. Keep this inside
-    // the generated SVG so preview, thumbnails and exports agree.
-    themeCSS: '.mindmap-node > .label[transform^="translate(0,"] text { text-anchor: middle; }' +
-      (indigo ? '.node rect.label-container:is([rx="0"], :not([rx])) { rx: 6px; ry: 6px; }' : ''),
     themeVariables: {
       ...selectedPreset.themeVariables,
       fontFamily,
@@ -179,14 +203,20 @@ async function renderDiagram(
       useMaxWidth: true,
       ...appearance.flowchart,
     },
-    mindmap: { ...appearance.mindmap, ...mindmapLayout, ...(radial && { placeBranches: radial.placeBranches }) },
+    mindmap: { ...appearance.mindmap },
     sequence: {
       useMaxWidth: true,
     },
   })
 
   if ('fonts' in document) await document.fonts.ready
-  const { svg } = await mermaid.render(id, source)
+  activeMindmap = radial ? { source, radial } : undefined
+  let result: Awaited<ReturnType<typeof mermaid.render>>
+  try { result = await mermaid.render(id, source) } finally { activeMindmap = undefined }
+  if (result.warnings?.some(warning => warning.code === 'ELK_NOT_INSTALLED')) {
+    throw new Error('ELK 排版加载失败，请重试或切换到新版标准。')
+  }
+  const { svg } = result
   return {
     id,
     svg,

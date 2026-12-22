@@ -266,3 +266,11 @@ it('旧文档保持标准，手绘排版随文档往返', () => {
   expect(restored.settings.nodeSizing.look).toBe('handDrawn')
   expect(restored.code).toBe(original.code)
 })
+
+it('排版引擎随文档导出与导入保留', () => {
+  const original = createWorkDocument(content, '排版')
+  original.settings.nodeSizing.engine = 'elk'
+  const restored = importWorkDocument(serializeWorkDocument(original))
+  expect(restored.settings.nodeSizing.engine).toBe('elk')
+  expect(restored.code).toBe(original.code)
+})

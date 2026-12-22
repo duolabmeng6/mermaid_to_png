@@ -78,3 +78,10 @@ it('手绘只随配对 JSON 同步，Markdown 保留原文', () => {
   expect(pair.markdown).toBe(code)
   expect(joinDocument(pair.markdown, pair.config).settings.nodeSizing.look).toBe('handDrawn')
 })
+
+it('ELK 排版选择随配对配置往返，Markdown 保留原文', () => {
+  const code = 'flowchart TD\n A --> B'
+  const doc = createWorkDocument({ code, settings: { ...settings, nodeSizing: { ...settings.nodeSizing, engine: 'elk' } } })
+  const pair = splitDocument(serializeWorkDocument(doc))
+  expect(joinDocument(pair.markdown, pair.config).settings.nodeSizing.engine).toBe('elk')
+})

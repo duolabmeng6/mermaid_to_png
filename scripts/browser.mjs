@@ -146,7 +146,7 @@ try {
     await page.locator('.source-dialog').waitFor({ state: 'hidden' })
     await ready()
     const flow = example === '流程图'
-    assert.equal(await page.getByLabel('流程图排版').count(), Number(flow))
+    assert.equal(await page.getByLabel('流程图排版', { exact: true }).count(), Number(flow))
     assert.equal(await button('连接模式').count(), Number(flow))
     assert.equal(await button('排序模式').count(), Number(flow))
     for (const name of ['图表主题', '图片背景', '预览缩放'])
@@ -212,7 +212,7 @@ try {
         assert.equal(await select.getAttribute('value'), previous)
       } else assert.equal(await select.getAttribute('value'), value)
       if (field === '图表主题') {
-        const label = page.locator('.diagram .edgeLabel rect.background').first()
+        const label = page.locator('.diagram .edgeLabel rect.background, .diagram .edgeLabel[data-id] > rect').first()
         const alpha = await label.evaluate(rect => {
           const style = getComputedStyle(rect)
           const ctx = document.createElement('canvas').getContext('2d')
@@ -247,7 +247,7 @@ try {
   for (const layout of ['tree', 'radial', 'source']) {
     await pick(page.getByLabel('脑图布局', { exact: true }), layout)
     await ready()
-    const centered = page.locator('.diagram .mindmap-node > .label[transform^="translate(0,"] text')
+    const centered = page.locator('.diagram .mindmap-node > .label[transform^="translate(0,"] text, .diagram .mindmap-node > text.mindmap-node-label')
     assert.ok(await centered.count())
     assert.equal(await centered.first().evaluate((el) => getComputedStyle(el).textAnchor), 'middle')
   }

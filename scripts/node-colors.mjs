@@ -69,7 +69,7 @@ await studio(async ({ page, button, node, editor, ready, load, shot, exportSvg }
   await click('蓝色配色')
   assert.deepEqual(await selected(), ['H', 'I'])
   assert.equal(await button('蓝色配色').getAttribute('aria-pressed'), 'true')
-  assert.deepEqual(await node('I').locator('rect.label-container').evaluate(el => {
+  assert.deepEqual(await node('I').locator('rect.label-container, :scope > rect').evaluate(el => {
     const style = getComputedStyle(el)
     return [style.fill, style.stroke, style.strokeWidth]
   }), ['rgb(227, 242, 253)', 'rgb(25, 118, 210)', '1.5px'])
@@ -77,7 +77,7 @@ await studio(async ({ page, button, node, editor, ready, load, shot, exportSvg }
 
   // Download the real files to check the new pixels and keep selection UI out of exports.
   const svg = (await download(exportSvg)).toString()
-  assert.match(svg, /fill:\s*#e3f2fd/i)
+  assert.match(svg, /fill(?:\s*:\s*|=")#e3f2fd/i)
   assert.doesNotMatch(svg, /is-node-selected|is-node-editable/)
   await button('导出 PNG').click()
   const png = await download(page.locator('.png-preview-dialog[open] a[download]'))
@@ -119,6 +119,18 @@ await studio(async ({ page, button, node, editor, ready, load, shot, exportSvg }
   await ready()
   assert.equal(await palette.getAttribute('aria-expanded'), 'false')
   assert.deepEqual(await selected(), [])
+  await load('flowchart LR\n A[申请] --> B[完成]')
+  await button('图片排版 设置').click()
+  await button('手绘').click()
+  await ready()
+  await node('A').click()
+  await palette.click()
+  await click('蓝色配色')
+  assert.equal(await button('蓝色配色').getAttribute('aria-pressed'), 'true')
+  await button('自定义').click()
+  assert.equal(await field('填充色').inputValue(), '#E3F2FD')
+  assert.equal(await field('边框色').inputValue(), '#1976D2')
+  await button('取消').click()
   await load('mindmap\n  退款\n    审核')
   assert.equal(await palette.count(), 0)
   console.log('Node colors: native styles, presets, multi-select, undo, PNG/SVG and diagram isolation passed')
