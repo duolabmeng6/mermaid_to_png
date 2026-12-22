@@ -137,7 +137,7 @@ watch([scale, padding], () => {
 </script>
 
 <template>
-  <button class="png-check-button" type="button" :disabled="disabled || busy" @click="open"><Download :size="15" aria-hidden="true" />导出 PNG</button>
+  <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled || busy" @click="open"><Download :size="15" aria-hidden="true" />导出 PNG</button>
   <dialog ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="handleClose">
     <header>
       <Image :size="20" aria-hidden="true" />

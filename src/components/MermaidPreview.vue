@@ -1941,7 +1941,7 @@ onBeforeUnmount(() => {
           class="button button--secondary"
           type="button"
           :disabled="!canExport"
-          :title="'下载 ' + downloadBase(filename, downloadTitle) + '.svg'"
+          :title="'矢量图片，适合放大打印和设计排版 · 下载 ' + downloadBase(filename, downloadTitle) + '.svg'"
           @click="emit('exportSvg', downloadBase(filename, downloadTitle))"
         >
           <LoaderCircle v-if="exportingType === 'svg'" class="spinning" :size="16" />
