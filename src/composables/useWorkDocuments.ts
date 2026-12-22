@@ -50,7 +50,7 @@ export function useWorkDocuments(
   const confirmedInOtherTab = shallowRef<string[]>([])
   const temporaryNotice = '浏览器禁止本地存储，文档只在本页保留。离开前请导出全部文档。'
   let timer: number | undefined
-  let sampleId = ""
+  let sampleId = ''
   let ready = false
   let disposed = false
   let storageConflict = ''
@@ -575,12 +575,14 @@ export function useWorkDocuments(
     if (writing.value || !saved.value) { event.preventDefault(); event.returnValue = '' }
   }
   watch(content, () => {
+    const firstEdit = !!sampleId
     if (!ready || !capture()) return
     if (temporary.value) { status.value = temporaryNotice; return }
     if (storageConflict) { status.value = storageConflict; return }
     status.value = '正在保存…'
     window.clearTimeout(timer)
-    timer = window.setTimeout(flush, 600)
+    if (firstEdit) flush()
+    else timer = window.setTimeout(flush, 600)
   }, { deep: true })
 
   onMounted(() => {

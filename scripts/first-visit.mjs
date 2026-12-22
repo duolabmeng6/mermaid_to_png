@@ -12,6 +12,8 @@ await studio(async({page,button,ready,editor})=>{
  await button('展开源码面板').click()
  await ready()
  assert.match(await editor.inputValue(),/mindmap/)
+ const stored = await page.evaluate(()=>JSON.parse(localStorage.getItem("mermaid-image-studio:documents:v1")))
+ assert.match(stored.documents[0].code,/mindmap/)
  await page.reload();await ready()
  assert.equal(await w.count(),0)
  assert.match(await editor.inputValue(),/mindmap/)
