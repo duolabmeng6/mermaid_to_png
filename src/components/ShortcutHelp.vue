@@ -1,9 +1,20 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { ChevronDown, Keyboard } from '@lucide/vue'
 
 const id = useId()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
+const query = ref('')
+const guides = [
+  ['报销审批怎么画？', '在空白文档粘贴下面的步骤，点「预览文字流程图」，再选择另存或替换。无需 AI。', '提交申请 → 主管审批 → 财务打款'],
+  ['怎样把周末计划变成脑图？', '粘贴下面的大纲，保留每一级的缩进，点「预览大纲脑图」。', '周末计划\n  周六\n    爬山\n  周日\n    采购'],
+  ['怎样补一个审核分支？', '选择流程节点，点「＋ 下一步」。再次选中同一父节点，添加另一条路径。右键空白处可快速添加独立节点，再通过连接模式连线。'],
+  ['导出的 PNG 可以改吗？', '勾选「包含可编辑源码」并下载原文件。到「管理文档」点「导入单份文档」。普通截图不含源码。'],
+  ['换电脑后如何继续？', '在「管理文档」导出全部文档，在另一台电脑导入。需要自动同步时，两台电脑连接同一个 WebDAV 文件夹。'],
+  ['如何找回误删的内容？', '编辑后按 Ctrl 或 Cmd 加 Z。也可打开「版本」对比和恢复。整份文档被删时，请到「管理文档」的回收站查看。'],
+  ['AI 助手要付费吗？', '手动画图和文字转换可离线使用。AI 助手需配置模型服务，费用由服务商决定。发送前请检查引用的内容。'],
+]
+const results = computed(() => guides.filter(row => row.join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
 const shortcuts = [
   ['双击节点', '在画布内编辑文字'],
   ['Tab', '创建下级节点并编辑，长按只创建一次'],
@@ -24,7 +35,7 @@ const shortcuts = [
 
 <template>
   <component :is="native ? 'div' : 'details'" class="shortcut-help">
-    <button v-if="native" type="button" class="history-control" :popovertarget="id">
+    <button v-if="native" type="button" class="history-control" title="快捷键、新手教程与帮助中心" :popovertarget="id">
       <Keyboard :size="15" aria-hidden="true" />快捷键<ChevronDown :size="13" aria-hidden="true" />
     </button>
     <summary v-else class="history-control" @keydown.esc="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">快捷键</summary>
@@ -36,6 +47,15 @@ const shortcuts = [
           <li>点「＋ 下一步」，输入「主管审批」并回车。双击节点可以改名。</li>
           <li>点「导出 PNG」查看图片。要带到另一台电脑继续编辑，请勾选「包含可编辑源码」再下载。</li>
         </ol>
+      </details>
+      <details class="tutorial guides">
+        <summary>帮助中心 · 常见问题与中文示例</summary>
+        <input v-model="query" type="search" aria-label="搜索帮助" placeholder="搜索脑图、导出、同步…" />
+        <details v-for="[question, answer, sample] in results" :key="question">
+          <summary>{{ question }}</summary>
+          <p>{{ answer }}</p><pre v-if="sample">{{ sample }}</pre>
+        </details>
+        <p v-if="!results.length">没有匹配的问题，请换个关键词。</p>
       </details>
       <strong>画布与编辑器快捷键</strong>
       <dl>
@@ -49,6 +69,10 @@ const shortcuts = [
 .tutorial { margin-bottom:12px; padding:10px; border-radius:8px; background:#f2f4ff; line-height:1.7 }
 .tutorial summary { color:var(--primary-strong); cursor:pointer; font-weight:600 }
 .tutorial ol { padding-left:20px; margin-bottom:0 }
+.guides input { width:100%; padding:7px; border:1px solid var(--border); border-radius:7px; margin-top:8px }
+.guides details { padding:6px 0; white-space:normal }
+.guides details summary { color:var(--text-primary) }
+.guides pre { background:white; padding:8px; border-radius:6px; white-space:pre-wrap; user-select:all }
 .shortcut-help { position: relative; }
 .shortcut-help__panel {
   width: 452px;
