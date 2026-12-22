@@ -92,7 +92,7 @@ const isExporting = ref(false)
 const exportingType = ref<'svg' | 'zip' | ''>('')
 const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
-const toast = ref<{ message: string; type: 'success' | 'error' } | null>(null)
+const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: number } | null>(null)
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
 const SystemSettings = defineAsyncComponent(() => import('./components/SystemSettings.vue'))
@@ -232,7 +232,7 @@ function completeFence() {
   updateSource(closeFence(code.value, fence))
   if (diagrams.value.length > before) activeDiagramIndex.value = before
   void locateSource(fence.line)
-  showToast('已在文末补齐结束标记，可撤销。', 'success')
+  showToast('已在文末补齐结束标记，可撤销。', 'success', true)
 }
 
 function selectDiagram(index: number, failure?: string) {
@@ -317,7 +317,7 @@ function restoreDiagram() {
   if (!next) { showToast('图表已经变化，请重新打开。', 'error'); return }
   viewingRecovery.value = false
   updateSource(next)
-  showToast('已恢复这张图，可撤销。', 'success')
+  showToast('已恢复这张图，可撤销。', 'success', true)
 }
 
 function closeSettings(destination?: SettingsDestination) {
@@ -372,7 +372,7 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   }
   if (next === code.value) { showToast('当前图已是此版本', 'success'); return true }
   updateSource(next)
-  showToast('图表已更新，可撤销', 'success')
+  showToast('图表已更新，可撤销', 'success', true)
   return true
 }
 
@@ -668,7 +668,7 @@ function annotateNode(nodeId: string, annotation: NodeAnnotation) {
       ? updateMindmapNodeAnnotation(diagram.code, nodeId, annotation)
       : updateFlowchartNodeAnnotation(diagram.code, nodeId, annotation)
     if (!commitDiagram(diagram, source, '无法定位节点，请重新打开备注。')) return
-    showToast('备注已保存，可撤销。', 'success')
+    showToast('备注已保存，可撤销。', 'success', true)
   } catch (error) { showToast(error instanceof Error ? error.message : '备注保存失败。', 'error') }
 }
 
@@ -678,7 +678,7 @@ function styleNodes(nodeIds: string[], appearance: NodeStyleChange) {
   const updated = updateNodeAppearance(diagram.code, nodeIds, appearance)
   if (updated === diagram.code || !commitDiagram(diagram, updated, '无法修改这些节点，请重新选择后再试。')) return
   const message = appearance === 'resetColors' ? '已恢复原色' : appearance ? '节点外观已更新' : '已移除节点自定义外观'
-  showToast(message + '，可撤销。', 'success')
+  showToast(message + '，可撤销。', 'success', true)
   return updated ?? undefined
 }
 
@@ -723,7 +723,7 @@ function editNodeLabel(nodeId: string, nextLabel: string) {
   const update = isMindmapSource(diagram.code) ? updateMindmapNodeLabel : updateFlowchartNodeLabel
   const next = update(diagram.code, nodeId, nextLabel)
   if (!commitDiagram(diagram, next, '无法定位这个节点，请重新双击或在左侧源码中编辑。')) return false
-  showToast(draft ? '已插入节点，可撤销。' : '节点文字已更新，可撤销。', 'success')
+  showToast(draft ? '已插入节点，可撤销。' : '节点文字已更新，可撤销。', 'success', true)
   return true
 }
 
@@ -759,7 +759,7 @@ function insertNode(
   }
   if (!commitDiagram(diagram, inserted.source, '源码已经变化，请重新选择节点。')) return null
   const kind = sibling ? '同级节点' : afterNodeId ? '子节点' : '独立节点'
-  showToast(`已插入${kind}，可撤销。`, 'success')
+  showToast(`已插入${kind}，可撤销。`, 'success', true)
   return id
 }
 
@@ -774,7 +774,7 @@ function deleteNodes(nodeIds: string[]) {
     : '暂时无法安全删除，请重新选择节点或在左侧源码中编辑。'
   if (!commitDiagram(diagram, next, error)) return
   const related = mindmap ? '子树' : '连线'
-  showToast(`已删除选中的节点及相关${related}，可用一次撤销恢复。`, 'success')
+  showToast(`已删除选中的节点及相关${related}，可用一次撤销恢复。`, 'success', true)
 }
 
 function previewLine(line: number, keepFocus: boolean) {
@@ -797,7 +797,7 @@ function insertStep(edge: FlowchartEdge, label: string) {
     locateEdge(edge)
     return null
   }
-  showToast('已插入步骤，原连线条件保留在前半段。可撤销。', 'success')
+  showToast('已插入步骤，原连线条件保留在前半段。可撤销。', 'success', true)
   return step.nodeId
 }
 
@@ -806,7 +806,7 @@ function editEdgeLabel(edge: FlowchartEdge, label: string) {
   if (!diagram) return
   const updated = updateFlowchartEdgeLabel(diagram.code, edge, label)
   if (!commitDiagram(diagram, updated, '无法安全修改这条连线，请重新打开编辑。')) return
-  showToast('连接线文字已更新，可撤销。', 'success')
+  showToast('连接线文字已更新，可撤销。', 'success', true)
 }
 
 function deleteEdge(fromNodeId: string, toNodeId: string, occurrence = 0) {
@@ -825,7 +825,7 @@ function deleteEdge(fromNodeId: string, toNodeId: string, occurrence = 0) {
   }
 
   if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新打开连线菜单后再试。')) return
-  showToast('连线已删除，可在左侧撤销。', 'success')
+  showToast('连线已删除，可在左侧撤销。', 'success', true)
 }
 
 function moveNode(nodeId: string, newParentNodeId: string) {
@@ -839,7 +839,7 @@ function moveNode(nodeId: string, newParentNodeId: string) {
   }
 
   if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新打开节点菜单后再试。')) return
-  showToast('节点及其子树已移动，可在左侧撤销。', 'success')
+  showToast('节点及其子树已移动，可在左侧撤销。', 'success', true)
 }
 
 function connectNodes(fromNodeId: string, toNodeId: string) {
@@ -877,7 +877,7 @@ function shareView() {
   const next = replaceMermaidBlockCode(code.value, diagram, viewCode.value)
   if (next === null) { showToast('源码已变化，请重新选择分支。', 'error'); return }
   code.value = next
-  showToast('已将当前展开状态写入文档，可撤销。', 'success')
+  showToast('已将当前展开状态写入文档，可撤销。', 'success', true)
 }
 
 function shiftNode(nodeId: string, direction: -1 | 1) {
@@ -901,12 +901,16 @@ function reorderNode(nodeId: string, targetNodeId: string) {
   }
 
   if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新拖拽排序。')) return
-  showToast('节点顺序已调整，可用撤回恢复。', 'success')
+  showToast('节点顺序已调整，可用撤回恢复。', 'success', true)
 }
 
-function showToast(message: string, type: 'success' | 'error') {
+function undoToast() {
+  if (toast.value?.undoVersion === editVersion.value && !draftNode.value) navigateHistory('undo')
+}
+
+function showToast(message: string, type: 'success' | 'error', undoable = false) {
   window.clearTimeout(toastTimer)
-  toast.value = { message, type }
+  toast.value = { message, type, undoVersion: undoable ? editVersion.value : undefined }
   toastTimer = window.setTimeout(() => {
     toast.value = null
   }, 3_200)
@@ -1148,6 +1152,8 @@ onBeforeUnmount(() => {
             <Transition name="toast">
               <div v-if="toast" ref="toastElement" :popover="toastPopover ? 'manual' : undefined" class="toast" :class="'toast--' + toast.type">
                 <span class="toast-dot" />{{ toast.message }}
+                <button v-if="toast.undoVersion === editVersion && canUndo && !draftNode" class="toast-undo"
+                  type="button" @pointerdown.prevent @click="undoToast">立即撤销</button>
               </div>
             </Transition>
           </div>

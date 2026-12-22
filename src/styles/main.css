@@ -403,3 +403,15 @@ button, select, textarea { font-family: inherit; }
     transition: none !important;
   }
 }
+
+.toast-undo {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #eef0ff;
+  color: var(--primary-strong);
+  font: inherit;
+  cursor: pointer;
+}
+.toast-undo:hover { background: #e0e4ff; }
