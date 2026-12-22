@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
-import { Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
+import { Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
 
 const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; canShape: boolean }>()
-defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; colors: []; appearance: []; dismiss: [] }>()
+defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
   const element = bar.value
@@ -59,6 +59,12 @@ watchEffect(cleanup => {
     <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')"><Palette />颜色</button>
     <button v-if="!mindmap" type="button" @click="$emit('appearance')"><SlidersHorizontal />外观</button>
     <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
+    <template v-if="!multiple && !mindmap">
+      <button type="button" @click="$emit('decision')"><Diamond />添加判断</button>
+      <button type="button" title="从当前节点引出新分支" @click="$emit('branch')"><GitBranch />添加分支</button>
+      <button type="button" class="port" title="拖到目标节点建立连线，键盘激活进入连接模式" aria-label="拖动连接节点"
+        @pointerdown.left.prevent="$emit('connect', $event)" @click="!$event.detail && $emit('mode')"><Waypoints /></button>
+    </template>
     <button type="button" title="更多" aria-label="更多" @click="$emit('menu', $event, false)"><Ellipsis /></button>
   </div>
 </template>
@@ -66,6 +72,7 @@ watchEffect(cleanup => {
 <style scoped>
 .node-quick { position:absolute; z-index:4; display:flex; padding:3px; border:1px solid #dae0f0; border-radius:11px; box-shadow:0 4px 16px #19285024; background:white; white-space:nowrap }
 button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
+.port { cursor:crosshair; background:#e5f5ff; color:#15689c; touch-action:none }
 .add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }
 button:disabled { opacity:.45; cursor:default }

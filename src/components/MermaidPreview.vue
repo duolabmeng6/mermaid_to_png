@@ -2130,6 +2130,9 @@ onBeforeUnmount(() => {
     >
       <NodeQuickBar v-if="quickAnchor" :anchor="quickAnchor" :multiple="selectedIds.length > 1"
         :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
+        @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
+        @branch="insertAndFocus('rectangle', '新分支', selectedIds[0], 'child', true)"
+        @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="toggleMode('edge')"
         :can-shape="isFlowchart && selectedIds.length === 1 && !!flowchartShapeRange(activeDiagramCode, selectedIds[0])"
         @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />
       <div
