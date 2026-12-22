@@ -1,6 +1,6 @@
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
-import { studio } from './studio.mjs'
+import { studio, reloadSaved } from './studio.mjs'
 
 await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg, shot }) => {
   const zoom = page.getByLabel('预览缩放', { exact: true })
@@ -339,7 +339,7 @@ await studio(async ({ page, load, editor, ready, button }) => {
     await ready()
     assert.equal(await editor.inputValue(), expected)
   }
-  await page.reload()
+  await reloadSaved(page, painted)
   await ready()
   assert.equal(await editor.inputValue(), painted)
   await open()

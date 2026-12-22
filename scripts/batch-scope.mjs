@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
-import { studio } from './studio.mjs'
+import { studio, reloadSaved } from './studio.mjs'
 
 await studio(async ({ page, editor, nodes, node, ready, button, load, shot }) => {
   page.setDefaultTimeout(15000)
@@ -88,7 +88,7 @@ await studio(async ({ page, editor, nodes, node, ready, button, load, shot }) =>
   await ready()
   await zip(10, full)
   await zip(10, visible, true)
-  await page.reload()
+  await reloadSaved(page, await editor.inputValue())
   await scope.waitFor()
   await ready()
   await zip(10, full)

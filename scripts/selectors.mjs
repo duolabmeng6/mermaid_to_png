@@ -117,7 +117,7 @@ try {
     console.log('Studio selectors · swatches, keyboard, dialogs and fullscreen OK', fallback ? 'fallback' : 'native')
   }
 } finally { await browser.close() }
-import { studio } from './studio.mjs'
+import { studio, reloadSaved } from './studio.mjs'
 await studio(async ({page,load,editor,ready,node,button})=>{
  const code = 'flowchart LR\n A[确认申请材料是否完整并完成后续审核] -.-> B{通过吗}\n style A fill:#ffeded,stroke:#dd4422'
  await load(code)
@@ -138,7 +138,7 @@ await studio(async ({page,load,editor,ready,node,button})=>{
  await page.locator('.diagram path.edge-hit-area').press('Enter')
  await page.getByLabel('连接线文字',{exact:true}).waitFor()
  await page.keyboard.press('Escape')
- await page.reload()
+ await reloadSaved(page, code, 'handDrawn')
  await ready()
  assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
  await page.locator('[aria-controls=diagram-appearance-panel]').click()

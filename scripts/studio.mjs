@@ -36,3 +36,14 @@ export async function studio(test) {
     await browser.close()
   }
 }
+
+// Rendering can finish before the debounced local save. Reload tests verify
+// persistence after save, independently of the unload tests.
+export async function reloadSaved(page, code, look) {
+  await page.waitForFunction(({ code, look }) => {
+    const library = JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1'))
+    const active = library?.documents.find(doc => doc.id === library.activeId)
+    return active?.code === code && (!look || active.settings.nodeSizing.look === look)
+  }, { code, look })
+  await page.reload()
+}
