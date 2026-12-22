@@ -76,7 +76,17 @@ await studio(async ({ page, editor, button, ready, shot }) => {
   await thumbnail(0)
   await ready()
   await thumbnail(1)
-  await isolated('审核图')
+  const checkRecovery = async () => {
+    await page.locator('.stale-preview-notice').waitFor()
+    assert.match(await page.locator('.diagram').textContent(), /可以报销吗/)
+    assert.equal(await editor.inputValue(), markdown)
+    assert.ok(await button('导出 SVG').isDisabled())
+    assert.ok(await button('导出 PNG').isDisabled())
+  }
+  await checkRecovery()
+  await page.reload()
+  await thumbnail(1)
+  await checkRecovery()
   await button('查看上次可用版').click()
   await button('恢复这张图').click()
   await ready()

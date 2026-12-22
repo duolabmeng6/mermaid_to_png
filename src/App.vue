@@ -267,6 +267,21 @@ const recoveryCode = computed(() => {
   const source = lastGood.value || storedRecovery.value?.code
   return issue.value && !localView.value && source && source !== activeDiagramCode.value ? source : ''
 })
+// Render the matching local snapshot separately. It must never become the
+// current export, a new recovery checkpoint, or editable diagram source.
+const recoveredPreview = shallowRef<typeof preview.value>(null)
+const fallbackCode = computed(() => !preview.value && errorMessage.value && !isRendering.value
+  ? recoveryCode.value : '')
+watch([fallbackCode, previewTarget, theme, layout, nodeSizing], ([source, , palette, direction, sizing], _, cleanup) => {
+  recoveredPreview.value = null
+  if (!source) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  const { signal } = controller
+  void renderMermaidDiagram(source, palette, direction, sizing, { signal }).then(result => {
+    if (!signal.aborted) recoveredPreview.value = result
+  }).catch(() => { /* Keep the original error and manual recovery controls. */ })
+})
 watch([issue, isRendering, previewTarget, activeDiagramCode], (_, __, cleanup) => {
   if (isRendering.value || localView.value !== undefined || !activeDiagram.value) return
   lastErrorTarget.value = issue.value ? previewTarget.value : ''
@@ -1048,7 +1063,7 @@ onBeforeUnmount(() => {
           v-model:background="background"
           v-model:png-scale="pngScale"
           v-model:png-padding="pngPadding"
-          :preview="preview"
+          :preview="preview ?? recoveredPreview"
           :active-diagram-code="viewCode"
           :full-code="fullCode"
           :local-view="localView !== undefined"
