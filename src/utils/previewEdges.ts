@@ -65,6 +65,14 @@ export function getEditableEdge(target: EventTarget | null) {
   return targets.get(target.closest<SVGElement>('g.is-edge-label-editable') ?? target)
 }
 
+export function findEditableEdge(diagram: HTMLElement, edge: FlowchartEdge) {
+  for (const hit of diagram.querySelectorAll<SVGPathElement>('path.edge-hit-area')) {
+    const target = targets.get(hit)
+    if (target && target.edge.fromNodeId === edge.fromNodeId && target.edge.toNodeId === edge.toNodeId &&
+        target.edge.occurrence === edge.occurrence) return target
+  }
+}
+
 /** Let the browser hit-test transformed SVG strokes. Only resolve distance if
  * multiple 20px hit areas overlap, e.g. parallel edges on a reduced preview. */
 export function edgeAtPointer(event: MouseEvent) {

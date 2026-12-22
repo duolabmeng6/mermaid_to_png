@@ -252,7 +252,7 @@ function flowchartLines(source: string): FlowLine[] {
 export function flowchartStructure(source: string) {
   const decisions = new Set<string>()
   const labels = new Map<string, string>()
-  const edges: { from: string; to: string; label: string; arrow: string }[] = []
+  const edges: { from: string; to: string; label: string; arrow: string; grouped?: boolean }[] = []
   let partial = false
   for (const line of flowchartLines(source)) {
     for (const { text, groups, links } of line.statements) {
@@ -268,8 +268,9 @@ export function flowchartStructure(source: string) {
       for (const [i, link] of links.entries()) {
         // Compact A & B --> C & D notation can expand quadratically.
         if (edges.length + groups[i].length * groups[i + 1].length > 5000) { partial = true; continue }
+        const grouped = groups[i].length !== 1 || groups[i + 1].length !== 1
         for (const a of groups[i]) for (const b of groups[i + 1]) {
-          edges.push({ from: a.id, to: b.id, label: link.label, arrow: link.arrow })
+          edges.push({ from: a.id, to: b.id, label: link.label, arrow: link.arrow, grouped })
         }
       }
     }

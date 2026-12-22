@@ -36,14 +36,14 @@ import BlankCanvas from './BlankCanvas.vue'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import { reviewFlow, type FlowIssue } from '../utils/flowReview'
 import { previewSourceLine } from '../utils/previewSource'
-import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
+import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
   canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator, routeStyles,
   insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
   insertDecisionPair, hasFlowchartChildren, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
-  getFlowchartNodeIdFromDomId,
+  getFlowchartEdgeLabel, getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
   isFlowchartSource,
   type FlowchartEdge,
@@ -223,8 +223,18 @@ function finishDrawing() {
 }
 function visitIssue(item: FlowIssue) {
   finishPanel.value?.close()
-  if (!item.id) return
+  if (!item.id || !isDiagramInteractionCurrent()) return
   dragMode.value = null
+  linking.value = undefined
+  if (item.condition && diagramElement.value) {
+    const target = findEditableEdge(diagramElement.value, item.condition.edge)
+    if (target && getFlowchartEdgeLabel(props.activeDiagramCode, target.edge)?.trim() === item.condition.label) {
+      clearNodeSelection()
+      target.anchor.scrollIntoView({ block: 'center', inline: 'center' })
+      openEdgeLabelEditor(target)
+      return
+    }
+  }
   locateNode(item.id)
   if (item.connect) void nextTick(() => beginLink(item.id))
 }
@@ -2508,7 +2518,8 @@ onBeforeUnmount(() => {
         <div v-if="checks.length" class="check-list">
           <button v-for="(item, i) in checks" :key="i" type="button" @click="visitIssue(item)">
             <AlertTriangle :size="16" aria-hidden="true" /><span>{{ item.message }}</span>
-            <strong>{{ item.connect ? '连接到…' : item.id ? '定位' : '返回画布' }}</strong>
+            <strong v-if="item.condition">{{ item.condition.label ? '修改条件' : '补充条件' }}</strong>
+            <strong v-else>{{ item.connect ? '连接到…' : item.id ? '定位' : '返回画布' }}</strong>
           </button>
         </div>
         <div class="edge-paint">

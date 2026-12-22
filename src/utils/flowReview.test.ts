@@ -48,3 +48,18 @@ it('suggests a single unambiguous upstream reviewer and creates a styled loop on
   expect(insertFlowchartEdge(after, 'D', 'A', true)).toBeNull()
   expect(insertFlowchartEdge(source, 'D', 'A')).toContain('D --> A')
 })
+
+it('locates each unlabelled or repeated branch without rewriting a shared operator', () => {
+  const ids = new Set(['A', 'B', 'C'])
+  const source = 'flowchart TD\nA{审批} -->|通过| B[财务]\nA --> B\nA -->|通过| C[补材料]'
+  const issues = reviewFlow(source, ids, 3)
+  expect(issues).toMatchObject([
+    { id: 'A', condition: { label: '', edge: { fromNodeId: 'A', toNodeId: 'B', occurrence: 1 } } },
+    { id: 'A', condition: { label: '通过', edge: { fromNodeId: 'A', toNodeId: 'C', occurrence: 0 } } },
+  ])
+  expect(issues[0].message).toContain('「财务」（第 2 条）')
+  expect(issues[1].message).toContain('「补材料」')
+  const grouped = reviewFlow('flowchart TD\nA{审批} --> B & C', ids, 2)
+  expect(grouped).toHaveLength(2)
+  expect(grouped.every(issue => !issue.condition)).toBe(true)
+})

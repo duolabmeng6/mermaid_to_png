@@ -1,9 +1,10 @@
-import { flowchartStructure } from './editFlowchartNode'
+import { flowchartStructure, type FlowchartEdge } from './editFlowchartNode'
 
 export interface FlowIssue {
   id: string
   message: string
   connect?: boolean
+  condition?: { edge: FlowchartEdge; label: string }
 }
 
 // Only flag explicit resubmission actions. A rejection, a question about
@@ -21,16 +22,22 @@ export function reviewFlow(source: string, rendered: ReadonlySet<string>, edgeCo
     return [{ id: '', message: '有部分图形无法识别，请手动检查连线。' }]
   }
   const neighbors = new Map<string, Set<string>>()
-  const conditions = new Map<string, string[]>()
+  const conditions = new Map<string, { to: string; label: string; edge?: FlowchartEdge }[]>()
+  const pairs = new Map<string, number>()
   for (const id of labels.keys()) {
     neighbors.set(id, new Set())
     conditions.set(id, [])
   }
-  for (const { from, to, label, arrow } of edges) {
+  for (const { from, to, label, arrow, grouped } of edges) {
     neighbors.get(from)!.add(to)
     neighbors.get(to)!.add(from)
-    conditions.get(from)!.push(label.trim())
-    if (arrow.startsWith('<')) conditions.get(to)!.push(label.trim())
+    // Keep the same source occurrence as the editor, including parallel links.
+    const key = from + '\0' + to
+    const occurrence = pairs.get(key) ?? 0
+    pairs.set(key, occurrence + 1)
+    const edge = grouped ? undefined : { fromNodeId: from, toNodeId: to, occurrence }
+    conditions.get(from)!.push({ to, label: label.trim(), edge })
+    if (arrow.startsWith('<')) conditions.get(to)!.push({ to: from, label: label.trim(), edge })
   }
 
   // A group can be internally connected but still detached from the main diagram.
@@ -45,10 +52,18 @@ export function reviewFlow(source: string, rendered: ReadonlySet<string>, edgeCo
     }
     if (outgoing.length < 2 && decisions.has(id)) {
       issues.push({ id, message: '「' + name + '」是否还需要另一条分支？' })
-    } else if (outgoing.length > 1 && outgoing.includes('')) {
-      issues.push({ id, message: '「' + name + '」有分支未标注条件' })
-    } else if (decisions.has(id) && new Set(outgoing).size < outgoing.length) {
-      issues.push({ id, message: '「' + name + '」有重复的分支条件，请核对' })
+    } else if (outgoing.length > 1) {
+      const seen = new Set<string>()
+      for (const { to, label, edge } of outgoing) {
+        if (!label || (decisions.has(id) && seen.has(label))) {
+          const count = edge && pairs.get(edge.fromNodeId + '\0' + edge.toNodeId)
+          const ordinal = count && count > 1 ? '（第 ' + ((edge?.occurrence ?? 0) + 1) + ' 条）' : ''
+          const message = '「' + name + '」→「' + labels.get(to) + '」' + ordinal +
+            (label ? '的分支条件「' + label + '」重复' : '未标注条件')
+          issues.push({ id, message, condition: edge && { edge, label } })
+        }
+        seen.add(label)
+      }
     } else if (!outgoing.length && isResubmission(name)) {
       issues.push({ id, message: '「' + name + '」还没有后续步骤，是否需要连回审批？', connect: true })
     }
