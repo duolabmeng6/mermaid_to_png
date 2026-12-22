@@ -19,6 +19,7 @@ import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearance'
+import { needsApiKey } from './utils/aiConnection'
 import WelcomeCard from "./components/WelcomeCard.vue"
 import { LIBRARY_KEY, BACKUP_KEY, readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
@@ -97,6 +98,7 @@ const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
 const SystemSettings = defineAsyncComponent(() => import('./components/SystemSettings.vue'))
 const settingsEntry = ref<SettingsEntry>()
 const aiSettings = shallowRef(readAiSettings())
+const aiReady = computed(() => !!aiSettings.value?.model && (!!aiSettings.value.apiKey || !needsApiKey(aiSettings.value.base)))
 const assistant = ref<InstanceType<typeof AiAssistant>>()
 const documentBar = ref<InstanceType<typeof WorkDocumentBar>>()
 
@@ -1055,7 +1057,7 @@ onBeforeUnmount(() => {
           @versions="openSourceAction('history')"
           @clear="openSourceAction('clear')"
         >
-          <WelcomeCard v-if="welcome && code === defaultDiagramCode" :disabled="isExporting" :configured="!!aiSettings"
+          <WelcomeCard v-if="welcome && code === defaultDiagramCode" :disabled="isExporting" :configured="aiReady"
             @start="startWelcome" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>
@@ -1073,7 +1075,7 @@ onBeforeUnmount(() => {
         />
 
         <MermaidPreview
-          ref="mermaidPreview"
+          ref="mermaidPreview" :ai-ready="aiReady"
           :key="`preview-${documentId}`"
           v-model:theme="theme"
           v-model:layout="layout"

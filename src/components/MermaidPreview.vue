@@ -146,6 +146,7 @@ const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'di
 }))
 
 const props = defineProps<{
+  aiReady: boolean
   preview: RenderedMermaidDiagram | null
   activeDiagramCode: string
   fullCode: string | null
@@ -2183,7 +2184,7 @@ onBeforeUnmount(() => {
         <p>{{ issueHint || '请检查这张图的 Mermaid 源码。' }}</p>
         <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
-      <BlankCanvas v-else-if="!svgMarkup && !isRendering" :fullscreen="isFullscreen"
+      <BlankCanvas :ai-ready="aiReady" v-else-if="!svgMarkup && !isRendering" :fullscreen="isFullscreen"
         @assistant="emit('assistant')" @start="startDiagram" />
 
       <div v-if="isRendering && !svgMarkup" class="loading-overlay" aria-live="polite">

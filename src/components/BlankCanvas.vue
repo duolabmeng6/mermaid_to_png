@@ -5,7 +5,7 @@ import { insertFlowchartNode } from '../utils/editFlowchartNode'
 import { updateMindmapNodeLabel } from '../utils/editMindmapNode'
 import { isComposingKey } from '../utils/editorInteraction'
 
-defineProps<{ fullscreen: boolean }>()
+defineProps<{ aiReady: boolean; fullscreen: boolean }>()
 const emit = defineEmits<{ start: [source: string, id: string]; assistant: [] }>()
 const kind = ref<'flow' | 'mind'>()
 const label = ref('')
@@ -48,7 +48,7 @@ function keydown(event: KeyboardEvent) {
       <div class="options">
         <button type="button" @click="begin($event, 'flow')"><Workflow />画第一个节点</button>
         <button type="button" @click="begin($event, 'mind')"><Network />从脑图开始</button>
-        <button v-if="!fullscreen" type="button" class="assistant" @click="emit('assistant')"><Sparkles />用一句话生成</button>
+        <button v-if="!fullscreen" type="button" aria-label="用一句话生成" class="assistant" @click="emit('assistant')"><Sparkles />用一句话生成<small v-if="!aiReady">需先配置 AI 模型</small></button>
       </div>
       <p>也可以在编辑器直接粘贴 Markdown 或 Mermaid 源码</p>
     </div>
@@ -74,6 +74,7 @@ function keydown(event: KeyboardEvent) {
 button { background: white; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 12px; font: 600 13px var(--font-sans); cursor: pointer; }
 .options button { flex-direction: column; min-width: 120px; min-height: 91px; box-shadow: 0 3px 9px #303e7210; }
 .options svg { color: var(--primary-strong); width: 22px; height: 22px; }
+.assistant small { color:var(--text-muted); font-size:11px }
 .options button:nth-child(2) svg { color: #0c8a80; }
 .options .assistant svg { color: #8b51bb; }
 button:hover:enabled { background: #f5f6ff; border-color: #a8aafa; color: var(--primary-strong); }

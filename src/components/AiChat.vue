@@ -364,7 +364,7 @@ function handleKey(event: KeyboardEvent) {
         :disabled="!!review || pending || checking" @click="previewing = true">
         <Globe :size="12" /><span>{{ host }}</span> · {{ hasNotes ? '默认排除节点资料 · ' : '' }}预览发送内容<ChevronRight :size="12" />
       </button>
-      <button v-else class="setup" type="button" @click="emit('settings')">首次使用，请在系统设置中配置接口<ChevronRight :size="13" /></button>
+      <button v-else class="setup" type="button" @click="emit('settings')">选择模型服务并填写 API Key<ChevronRight :size="13" /></button>
     </div>
     <AiPayload v-if="previewing && visible && ready" :host="host" :model="settings!.model" :reference="reference"
       :history="history" :prompt="prompt" :system-prompt="systemPrompt" @close="previewing = false"
