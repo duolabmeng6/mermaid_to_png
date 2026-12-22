@@ -822,3 +822,27 @@ export function updateEdgePaint(source: string, edge: FlowchartEdge, paint: Edge
   }
   return paint ? source + format(String(index), paint) : source
 }
+
+export const edgeOperators = [
+  ['---', '-->', '<-->'],
+  ['-.-', '-.->', '<-.->'],
+  ['===', '==>', '<==>'],
+]
+
+export function edgeOperator(source: string, edge: FlowchartEdge) {
+  const lines = flowchartLines(source)
+  const match = findLink(lines, edge)
+  if (!match || match.statement.links.length !== 1 ||
+      (edge.occurrence === undefined && matchingLinks(lines, edge).length !== 1)) return null
+  const { link, offset } = match
+  const start = offset + link.start
+  // Inline labels split the operator in two. Leave those and long links intact.
+  if (!edgeOperators.some(row => row.includes(link.arrow)) || !source.startsWith(link.arrow, start)) return null
+  return { start, arrow: link.arrow }
+}
+
+export function updateEdgeOperator(source: string, edge: FlowchartEdge, arrow: string) {
+  const current = edgeOperator(source, edge)
+  if (!current || !edgeOperators.some(row => row.includes(arrow))) return null
+  return source.slice(0, current.start) + arrow + source.slice(current.start + current.arrow.length)
+}

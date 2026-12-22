@@ -105,3 +105,27 @@ await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg 
   }
   console.log('All 14 flowchart shapes retain their delimiters and accept Tab after a rename')
 })
+
+await studio(async ({ page, load, editor, ready, button }) => {
+  const diagram = 'flowchart LR\n S --> A\n A -->|通过| B\n A -->|驳回| B\n B --> A\n B --> E\n linkStyle 1 stroke:green\n linkStyle 2 stroke:red,stroke-width:3px'
+  const source = '~~~mermaid\n' + diagram + '\n~~~\n~~~mermaid\n' + diagram + '\n~~~'
+  await load(source)
+  const edge = page.locator('.diagram path[data-id="L_A_B_2"]')
+  const open = async () => {
+    await page.locator('.diagram path[data-id="L_A_B_2"] + .edge-hit-area').press('Shift+F10')
+    await page.getByRole('menuitem', { name: '连线外观' }).click()
+    await button('虚线').click()
+  }
+  await open()
+  await page.getByRole('dialog').getByText('取消').click()
+  assert.equal(await editor.inputValue(), source)
+  await open()
+  await button('应用外观').click()
+  const next = source.replace('-->|驳回|', '-.->|驳回|')
+  await page.waitForFunction(s => document.querySelector('.code-input').value === s, next)
+  await ready()
+  assert.ok(await edge.evaluate(p => parseFloat(getComputedStyle(p).strokeDasharray) > 0 && p.style.strokeWidth === '3px'))
+  await page.getByTitle('撤销（Cmd/Ctrl+Z）').click()
+  await ready()
+  assert.equal(await editor.inputValue(), source)
+})

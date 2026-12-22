@@ -37,7 +37,7 @@ import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/p
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
-  canInsertFlowchartStep, edgePaintState, updateEdgePaint,
+  canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator,
   flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
@@ -1205,17 +1205,29 @@ const paintTarget = shallowRef<{ source: string; edge: FlowchartEdge }>()
 const paint = ref({ color: '#ef4444', width: 3 })
 const paintState = computed(() => paintTarget.value && edgePaintState(paintTarget.value.source, paintTarget.value.edge))
 
+const lineType = ref(0)
+const arrowType = ref(1)
+const paintChanged = ref(false)
+const originalOperator = computed(() => paintTarget.value && edgeOperator(paintTarget.value.source, paintTarget.value.edge))
+const nextOperator = computed(() => edgeOperators[lineType.value]?.[arrowType.value])
+
 function openEdgePaint(edge: FlowchartEdge) {
   closeContextMenu(true)
   paintTarget.value = { source: props.activeDiagramCode, edge }
   paint.value = { ...paintState.value?.managed?.paint ?? { color: '#ef4444', width: 3 } }
+  paintChanged.value = false
+  const arrow = originalOperator.value?.arrow ?? '-->'
+  lineType.value = edgeOperators.findIndex(row => row.includes(arrow))
+  arrowType.value = edgeOperators[lineType.value].indexOf(arrow)
   paintDialog.value?.showModal()
 }
 
 async function saveEdgePaint(reset = false) {
   if (!paintTarget.value || !paintState.value) return
   const { source, edge } = paintTarget.value
-  const next = updateEdgePaint(source, edge, reset ? null : paint.value)
+  const changed = !reset && originalOperator.value && originalOperator.value.arrow !== nextOperator.value
+  let next = changed ? updateEdgeOperator(source, edge, nextOperator.value) : source
+  if (next && (!changed || paintChanged.value)) next = updateEdgePaint(next, edge, reset ? null : paint.value)
   if (next === source || await props.applyFlowEdit(source, next)) paintDialog.value?.close()
 }
 
@@ -2238,12 +2250,28 @@ onBeforeUnmount(() => {
       <form class="node-edit-form" @submit.prevent="saveEdgePaint()">
         <h3>连线外观</h3>
         <template v-if="paintState">
-          <div class="edge-paint">
+          <template v-if="originalOperator">
+            <div class="edge-types" role="group" aria-label="线型">
+              <button v-for="(name, i) in ['实线','虚线','粗线']" :key="name" type="button"
+                :aria-pressed="lineType === i" @click="lineType = i">
+                <svg width="34" height="10" aria-hidden="true"><path d="M1 5H33" stroke="currentColor"
+                  :stroke-width="i === 2 ? 4 : 1.5" :stroke-dasharray="i === 1 ? '4 3' : undefined" /></svg>{{ name }}
+              </button>
+            </div>
+            <div class="edge-types" role="group" aria-label="箭头">
+              <button v-for="(name, i) in ['无箭头','单向','双向']" :key="name" type="button"
+                :aria-pressed="arrowType === i" @click="arrowType = i">
+                <span aria-hidden="true">{{ ['—','→','↔'][i] }}</span>{{ name }}
+              </button>
+            </div>
+          </template>
+          <p v-else>特殊连接符、加长线、内嵌标签或链式连线请在源码中调整线型。</p>
+          <div class="edge-paint" @input="paintChanged = true">
             <label>线条颜色 <input v-model="paint.color" type="color"></label>
             <label>粗细 <input v-model.number="paint.width" type="range" min="1" max="6"> {{ paint.width }} px</label>
           </div>
           <div :style="{ borderTop: paint.width + 'px solid ' + paint.color }" />
-          <p>仅覆盖这条连线的样式，恢复后使用源码中的原有样式。</p>
+          <p>仅切换线型或箭头时保留原配色和宽度。恢复原样只移除工坊的颜色与粗细。</p>
         </template>
         <p v-else>无法唯一定位连线或确认样式顺序。请在源码中编辑分组、带 ID 的连线或自定义规则。</p>
         <div class="edge-paint">
@@ -3022,6 +3050,9 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 
+.edge-types { display: flex; gap: 6px; }
+.edge-types button { display: flex; flex: 1; gap: 8px; align-items: center; justify-content: center; padding: 8px; border-radius: 8px; background: #f5f7fb; border: 1px solid transparent; color: #43516c; cursor: pointer; }
+.edge-types button[aria-pressed=true] { color: #5046e5; background: #eef0ff; border-color: #b8b6fc; }
 .edge-paint, .edge-paint label { display: flex; align-items: center; gap: 10px; }
 .edge-paint { justify-content: space-between; }
 

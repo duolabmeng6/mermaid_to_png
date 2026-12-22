@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { updateEdgePaint, deleteFlowchartEdge, getFlowchartEdgeLabel, updateFlowchartEdgeLabel } from './editFlowchartNode'
+import { updateEdgeOperator, updateEdgePaint, deleteFlowchartEdge, getFlowchartEdgeLabel, updateFlowchartEdgeLabel } from './editFlowchartNode'
 const edge = { fromNodeId: 'A', toNodeId: 'B' }
 describe('连接线文字', () => {
   it.each(['-->|旧文字|', '-- 旧文字 -->', '-- old label -->', '-. old label .->', '== old label ==>'])('替换 %s 并保持节点声明', operator => {
@@ -43,4 +43,15 @@ it('只覆盖第二条平行线，删除前置边重编号，恢复保留手写�
   expect(updateEdgePaint(source, edge, paint)).toBeNull()
   expect(updateEdgePaint('flowchart TD\n A & C --> B', edge, paint)).toBeNull()
   expect(updateEdgePaint('flowchart TD\n X e1@--> Y\n A --> B', edge, paint)).toBeNull()
+})
+
+it('仅修改当前连接符，保留条件、样式、注释和回边', () => {
+  const source = 'flowchart LR\r\n A --> B\r\n A -->|驳回| B %% 原因\r\n B --> A\r\n linkStyle 1 stroke:red'
+  const second = { ...edge, occurrence: 1, parallelCount: 2 }
+  for (const arrow of ['---','-->','<-->','-.-','-.->','<-.->','===','==>','<==>']) {
+    expect(updateEdgeOperator(source, second, arrow)).toBe(source.replace('-->|', arrow + '|'))
+  }
+  for (const row of ['A ----> B', 'A --o B', 'A & C --> B', 'A --> B --> C']) {
+    expect(updateEdgeOperator('flowchart LR\n ' + row, edge, '-->')).toBeNull()
+  }
 })
