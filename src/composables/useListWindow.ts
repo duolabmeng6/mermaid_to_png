@@ -35,7 +35,11 @@ export function useListWindow<T>(items: () => T[], height: number) {
     update()
     if (!el) return
     el.addEventListener('scroll', update, { passive: true })
-    const observer = new ResizeObserver(() => { capacity.value = Math.ceil(el.clientHeight / height) })
+    const observer = new ResizeObserver(([entry]) => {
+      // A newly opened dialog can report zero before its first layout. Avoid
+      // forcing another layout inside the observer and keep the initial rows.
+      if (entry.contentRect.height > 0) capacity.value = Math.ceil(entry.contentRect.height / height)
+    })
     observer.observe(el)
     cleanup(() => {
       observer.disconnect()
