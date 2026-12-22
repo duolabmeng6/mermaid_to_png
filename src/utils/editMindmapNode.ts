@@ -1,54 +1,23 @@
 import { decodeLabel, encodeLabel, isEscaped } from './mermaidLabel'
-import { diagramHeader } from './mermaidSourceLines'
+import { diagramHeader, memoizeSource } from './mermaidSourceLines'
 import { MINDMAP_NOTE_PREFIX, decodeCommentData, decodeNodeAnnotation, encodeCommentData, normalizeNodeAnnotation, type NodeAnnotation } from './nodeAnnotation'
-export type MindmapNodeShape =
-  | 'default'
-  | 'rectangle'
-  | 'rounded'
-  | 'circle'
-  | 'cloud'
-  | 'bang'
-  | 'hexagon'
-  | 'diamond'
-
+// Read and write from one table. Longer delimiters must be checked first.
+const shapes = {
+  circle: ['((', '))'], hexagon: ['{{', '}}'], bang: ['))', '(('],
+  cloud: [')', '('], rectangle: ['[', ']'], rounded: ['(', ')'],
+} as const
+const shapeNames = Object.keys(shapes) as (keyof typeof shapes)[]
+export type MindmapNodeShape = keyof typeof shapes | 'default' | 'diamond'
 export type MindmapNodeIdentifier = number | string | null
-
-interface MindmapNodeShapePair {
-  open: string
-  close: string
-  type: MindmapNodeShape
-}
-
-interface MindmapNodeRange extends MindmapNodeSummary {
-  indent: number
-  labelStart: number
-  labelEnd: number
-  lineStart: number
-  fullEnd: number
-  indentation: string
-  shape: MindmapNodeShape
-}
-
 export interface MindmapNodeSummary {
-  index: number
-  label: string
-  depth: number
-  parentIndex: number | null
-  subtreeSize: number
+  index: number; label: string; depth: number; parentIndex: number | null; subtreeSize: number
 }
-
+interface MindmapNodeRange extends MindmapNodeSummary {
+  indent: number; indentation: string; shape: MindmapNodeShape
+  labelStart: number; labelEnd: number; lineStart: number; fullEnd: number
+}
 const MINDMAP_HEADER_PATTERN = /^mindmap\b/
-
-// Mermaid's mindmap parser accepts these delimiters. The longer tokens must be
-// checked first so `((...))` is not mistaken for a rounded node.
-const NODE_SHAPES: MindmapNodeShapePair[] = [
-  { open: '((', close: '))', type: 'circle' },
-  { open: '{{', close: '}}', type: 'hexagon' },
-  { open: '))', close: '((', type: 'bang' },
-  { open: ')', close: '(', type: 'cloud' },
-  { open: '[', close: ']', type: 'rectangle' },
-  { open: '(', close: ')', type: 'rounded' },
-]
+const newline = (source: string) => source.match(/\r\n?|\n/)?.[0] ?? '\n'
 
 export function isMindmapSource(source: string): boolean {
   return MINDMAP_HEADER_PATTERN.test(diagramHeader(source)?.text ?? '')
@@ -65,116 +34,59 @@ export function getMindmapNodeIndexFromDomId(nodeDomId: string): number | null {
   return Number.isSafeInteger(index) ? index : null
 }
 
-export function getMindmapNodeIdFromDomId(
-  svgId: string,
-  nodeDomId: string,
-): string | null {
+export function getMindmapNodeIdFromDomId(svgId: string, nodeDomId: string): string | null {
   if (svgId && !nodeDomId.startsWith(`${svgId}-`)) return null
   const index = getMindmapNodeIndexFromDomId(nodeDomId)
   return index === null ? null : `node_${index}`
 }
 
-export function getMindmapNodeLabel(
-  source: string,
-  nodeIndex: MindmapNodeIdentifier,
-): string | null {
-  const index = normalizeMindmapNodeIndex(nodeIndex)
-  return index === null ? null : (findMindmapNodeRanges(source)[index]?.label ?? null)
+function nodeAt(source: string, id: MindmapNodeIdentifier) {
+  const index = normalizeMindmapNodeIndex(id)
+  return index === null ? undefined : mindmapNodes(source)[index]
+}
+
+export function getMindmapNodeLabel(source: string, nodeIndex: MindmapNodeIdentifier): string | null {
+  return nodeAt(source, nodeIndex)?.label ?? null
 }
 
 export function getMindmapNodeStructure(source: string): MindmapNodeSummary[] {
-  return findMindmapNodeRanges(source).map(({ index, label, depth, parentIndex, subtreeSize }) =>
+  return mindmapNodes(source).map(({ index, label, depth, parentIndex, subtreeSize }) =>
     ({ index, label, depth, parentIndex, subtreeSize }))
 }
 
-export function updateMindmapNodeLabel(
-  source: string,
-  nodeIndex: MindmapNodeIdentifier,
-  nextLabel: string,
-): string | null {
-  const normalizedLabel = nextLabel.trim()
-  if (!normalizedLabel) return null
-  const index = normalizeMindmapNodeIndex(nodeIndex)
-  const node = index === null ? undefined : findMindmapNodeRanges(source)[index]
-  if (!node) return null
-
-  const encodedLabel = encodeLabel(normalizedLabel, true)
-  const replacement =
-    node.shape === 'default'
-      ? createMindmapDeclaration('default', normalizedLabel)
-      : `"${encodedLabel}"`
+export function updateMindmapNodeLabel(source: string, nodeIndex: MindmapNodeIdentifier, nextLabel: string) {
+  const node = nodeAt(source, nodeIndex)
+  const label = nextLabel.trim()
+  if (!node || !label) return null
+  const replacement = node.shape === 'default' ? createMindmapDeclaration('default', label) : '"' + encodeLabel(label, true) + '"'
   return source.slice(0, node.labelStart) + replacement + source.slice(node.labelEnd)
 }
 
-/**
- * Insert one child at the end of a parent's existing subtree. Both argument
- * orders are accepted to keep this helper convenient beside the flowchart API:
- * `(source, shape, label, parentIndex)` and `(source, label, parentIndex, shape)`.
- */
-export function insertMindmapNode(
-  source: string,
-  shape: MindmapNodeShape,
-  label: string,
-  parentIndex: MindmapNodeIdentifier,
-): { source: string; nodeIndex: number } | null
-export function insertMindmapNode(
-  source: string,
-  label: string,
-  parentIndex: MindmapNodeIdentifier,
-  shape?: MindmapNodeShape,
-): { source: string; nodeIndex: number } | null
-export function insertMindmapNode(
-  source: string,
-  shapeOrLabel: MindmapNodeShape | string,
-  labelOrParent: string | MindmapNodeIdentifier,
-  parentOrShape?: MindmapNodeIdentifier | MindmapNodeShape,
-): { source: string; nodeIndex: number } | null {
-  let shape: MindmapNodeShape
-  let label: string
-  let parentIndex: MindmapNodeIdentifier
+type Insertion = { source: string; nodeIndex: number } | null
 
-  if (typeof labelOrParent !== 'string' || parentOrShape === undefined || isMindmapNodeShape(parentOrShape)) {
-    label = shapeOrLabel
-    parentIndex = labelOrParent
-    shape = isMindmapNodeShape(parentOrShape) ? parentOrShape : 'default'
-  } else {
-    shape = isMindmapNodeShape(shapeOrLabel) ? shapeOrLabel : 'default'
-    label = labelOrParent
-    parentIndex = parentOrShape ?? null
-  }
-
-  const normalizedParentIndex = normalizeMindmapNodeIndex(parentIndex)
-  if (!isMindmapSource(source) || !label.trim() || normalizedParentIndex === null) {
-    return null
-  }
-
-  let nodes = findMindmapNodeRanges(source)
-  let parent = nodes[normalizedParentIndex]
-  if (!parent) return null
-  const expanded = restoreBranches(source, nodes, parent)
+/** Accept both the flowchart-style arguments and the original label-first form. */
+export function insertMindmapNode(source: string, shape: MindmapNodeShape, label: string, parentIndex: MindmapNodeIdentifier): Insertion
+export function insertMindmapNode(source: string, label: string, parentIndex: MindmapNodeIdentifier, shape?: MindmapNodeShape): Insertion
+export function insertMindmapNode(source: string, first: string, second: MindmapNodeIdentifier, third?: MindmapNodeIdentifier): Insertion {
+  const shapeFirst = typeof second === 'string' && third !== undefined && !isMindmapNodeShape(third)
+  const requested = shapeFirst ? first : third
+  const shape = isMindmapNodeShape(requested) ? requested : 'default'
+  const label = shapeFirst ? second : first
+  const parent = nodeAt(source, shapeFirst ? third : second)
+  if (!label.trim() || !parent) return null
+  const expanded = restoreBranches(source, mindmapNodes(source), parent)
   if (expanded === null) return null
-  if (expanded !== source) {
-    source = expanded
-    nodes = findMindmapNodeRanges(source)
-    parent = nodes[normalizedParentIndex]
-  }
-  return insertAfterSubtree(source, nodes, parent, parent.indentation + inferIndentUnit(nodes, parent), shape, label)
+  const nodes = mindmapNodes(expanded)
+  const target = nodes[parent.index]
+  return insertAfterSubtree(expanded, nodes, target, childIndent(nodes, target), shape, label)
 }
 
 export function insertMindmapSibling(
-  source: string,
-  nodeIndex: MindmapNodeIdentifier,
-  label: string,
-  shape: MindmapNodeShape = 'default',
-): { source: string; nodeIndex: number } | null {
-  const index = normalizeMindmapNodeIndex(nodeIndex)
-  if (!isMindmapSource(source) || index === null || index <= 0 || !label.trim()) return null
-
-  const nodes = findMindmapNodeRanges(source)
-  const target = nodes[index]
-  if (!target || !isMindmapNodeShape(shape)) return null
-
-  return insertAfterSubtree(source, nodes, target, target.indentation, shape, label)
+  source: string, nodeIndex: MindmapNodeIdentifier, label: string, shape: MindmapNodeShape = 'default',
+): Insertion {
+  const target = nodeAt(source, nodeIndex)
+  if (!target?.index || !label.trim() || !isMindmapNodeShape(shape)) return null
+  return insertAfterSubtree(source, mindmapNodes(source), target, target.indentation, shape, label)
 }
 
 function insertAfterSubtree(
@@ -183,7 +95,7 @@ function insertAfterSubtree(
 ) {
   const nodeIndex = target.index + target.subtreeSize
   const offset = nodes[nodeIndex]?.lineStart ?? source.length
-  const ending = source.match(/\r\n|\r|\n/)?.[0] ?? '\n'
+  const ending = newline(source)
   const line = indentation + createMindmapDeclaration(shape, label)
   const append = offset === source.length && !/[\r\n]$/.test(source)
   const addition = append ? ending + line : line + ending
@@ -195,15 +107,11 @@ export function canMoveMindmapNode(node: MindmapNodeSummary, parentIndex: number
     (parentIndex < node.index || parentIndex >= node.index + node.subtreeSize)
 }
 
-export function moveMindmapNode(
-  source: string,
-  nodeIndex: MindmapNodeIdentifier,
-  newParentIndex: MindmapNodeIdentifier,
-): string | null {
+export function moveMindmapNode(source: string, nodeIndex: MindmapNodeIdentifier, newParentIndex: MindmapNodeIdentifier) {
   let index = normalizeMindmapNodeIndex(nodeIndex)
   const parentIndex = normalizeMindmapNodeIndex(newParentIndex)
   if (index === null || index <= 0 || parentIndex === null) return null
-  let nodes = findMindmapNodeRanges(source)
+  let nodes = mindmapNodes(source)
   if (!nodes[index] || !nodes[parentIndex] || !canMoveMindmapNode(nodes[index], parentIndex)) return null
 
   // As with insert, expand the destination first. Rebase the moved index
@@ -213,7 +121,7 @@ export function moveMindmapNode(
   if (expanded !== source) {
     const previousCount = nodes.length
     source = expanded
-    nodes = findMindmapNodeRanges(source)
+    nodes = mindmapNodes(source)
     if (parentIndex < index) index += nodes.length - previousCount
   }
   const target = nodes[index]
@@ -223,24 +131,16 @@ export function moveMindmapNode(
   const removalEnd = nodes[index + target.subtreeSize]?.lineStart ?? source.length
   const originalInsertionOffset = nodes[parentIndex + parent.subtreeSize]?.lineStart ?? source.length
   const block = source.slice(target.lineStart, removalEnd)
-  const desiredIndentation = `${parent.indentation}${inferIndentUnit(nodes, parent)}`
-  let movedBlock = reindentBlock(block, target.indentation, desiredIndentation)
+  let movedBlock = reindentBlock(block, target.indentation, childIndent(nodes, parent))
   const withoutTarget = source.slice(0, target.lineStart) + source.slice(removalEnd)
-  const insertionOffset =
-    originalInsertionOffset > target.lineStart
-      ? originalInsertionOffset - (removalEnd - target.lineStart)
-      : originalInsertionOffset
-  const lineEnding = source.match(/\r\n|\r|\n/)?.[0] ?? '\n'
-  const hadTrailingEnding = /(?:\r\n|\r|\n)$/.test(source)
+  const insertionOffset = originalInsertionOffset > target.lineStart
+    ? originalInsertionOffset - (removalEnd - target.lineStart) : originalInsertionOffset
+  const ending = newline(source)
   let before = withoutTarget.slice(0, insertionOffset)
   const after = withoutTarget.slice(insertionOffset)
-
-  if (before && !/(?:\r\n|\r|\n)$/.test(before)) before += lineEnding
-  if (after && !/(?:\r\n|\r|\n)$/.test(movedBlock)) movedBlock += lineEnding
-  if (!after) {
-    if (hadTrailingEnding && !/(?:\r\n|\r|\n)$/.test(movedBlock)) movedBlock += lineEnding
-    if (!hadTrailingEnding) movedBlock = movedBlock.replace(/(?:\r\n|\r|\n)$/, '')
-  }
+  if (before && !/[\r\n]$/.test(before)) before += ending
+  if (!after && !/[\r\n]$/.test(source)) movedBlock = movedBlock.replace(/(?:\r\n?|\n)$/, '')
+  else if (!/[\r\n]$/.test(movedBlock)) movedBlock += ending
   return before + movedBlock + after
 }
 
@@ -249,7 +149,7 @@ export function reorderMindmapNode(source: string, nodeIndex: MindmapNodeIdentif
   const index = normalizeMindmapNodeIndex(nodeIndex)
   const before = normalizeMindmapNodeIndex(beforeIndex)
   if (!isMindmapSource(source) || index === null || before === null || index <= 0 || before <= 0) return null
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   return reorderBranch(source, nodes, index, before)
 }
 
@@ -260,7 +160,7 @@ function reorderBranch(source: string, nodes: MindmapNodeRange[], index: number,
   const end = nodes[index + nodes[index].subtreeSize]?.lineStart ?? source.length
   const insertion = nodes[before].lineStart
   if (end === insertion) return source
-  const ending = source.match(/\r\n|\r|\n/)?.[0] ?? '\n'
+  const ending = newline(source)
   let block = source.slice(start, end)
   const remainder = source.slice(0, start) + source.slice(end)
   const offset = insertion > start ? insertion - (end - start) : insertion
@@ -273,7 +173,7 @@ function reorderBranch(source: string, nodes: MindmapNodeRange[], index: number,
 export function shiftMindmapNode(source: string, nodeIndex: MindmapNodeIdentifier, direction: -1 | 1): string | null {
   const index = normalizeMindmapNodeIndex(nodeIndex)
   if (index === null || index <= 0) return null
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   const neighbor = mindmapSibling(nodes, index, direction)
   if (!neighbor) return null
   return direction === -1
@@ -311,7 +211,7 @@ function findMindmapAnnotation(source: string, target: MindmapNodeRange, next?: 
 }
 export function mindmapAnnotations(source: string) {
   if (!source.includes(MINDMAP_NOTE_PREFIX)) return []
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   return nodes.flatMap((node, i) => {
     const item = findMindmapAnnotation(source, node, nodes[i + 1])
     return item ? [{ index: i, label: node.label, annotation: item.value }] : []
@@ -320,19 +220,19 @@ export function mindmapAnnotations(source: string) {
 export function readMindmapNodeAnnotation(source: string, nodeIndex: MindmapNodeIdentifier): NodeAnnotation | null {
   const index = normalizeMindmapNodeIndex(nodeIndex)
   if (index === null) return null
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   return nodes[index] ? findMindmapAnnotation(source, nodes[index], nodes[index + 1])?.value ?? null : null
 }
 export function updateMindmapNodeAnnotation(source: string, nodeIndex: MindmapNodeIdentifier, value: NodeAnnotation): string | null {
   const index = normalizeMindmapNodeIndex(nodeIndex)
   if (!isMindmapSource(source) || index === null) return null
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   const target = nodes[index]
   if (!target) return null
   const annotation = normalizeNodeAnnotation(value)
   const existing = findMindmapAnnotation(source, target, nodes[index + 1])
-  const ending = source.match(/\r\n|\r|\n/)?.[0] ?? '\n'
-  const marker = `${target.indentation}${inferIndentUnit(nodes, target)}${MINDMAP_NOTE_PREFIX}${encodeCommentData(annotation)}`
+  const ending = newline(source)
+  const marker = `${childIndent(nodes, target)}${MINDMAP_NOTE_PREFIX}${encodeCommentData(annotation)}`
   if (existing) {
     if (!annotation.note && !annotation.url) {
       const previousEnding = source.slice(0, existing.start).match(/(?:\r\n|\r|\n)$/)?.[0].length ?? 0
@@ -381,7 +281,7 @@ function findFoldedBranch(source: string, target: MindmapNodeRange, next?: Mindm
 export function getMindmapFoldedCounts(source: string): Map<number, number> {
   const counts = new Map<number, number>()
   if (!source.includes(FOLD_PREFIX)) return counts
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   for (const node of nodes) {
     const branch = findFoldedBranch(source, node, nodes[node.index + 1])
     if (branch) counts.set(node.index, branch.value.count)
@@ -412,7 +312,7 @@ function restoreBranches(source: string, nodes: MindmapNodeRange[], only?: Mindm
 
 export function expandAllMindmapBranches(source: string): string | null {
   for (let depth = 0; depth < 1000 && source.includes(FOLD_PREFIX); depth++) {
-    const next = restoreBranches(source, findMindmapNodeRanges(source))
+    const next = restoreBranches(source, mindmapNodes(source))
     if (next === source) return source
     if (next === null || next.length > MAX_BRANCH_BYTES) return null
     source = next
@@ -423,7 +323,7 @@ export function expandAllMindmapBranches(source: string): string | null {
 export function getMindmapFoldedCount(source: string, nodeIndex: MindmapNodeIdentifier): number {
   const index = normalizeMindmapNodeIndex(nodeIndex)
   if (index === null) return 0
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   const target = nodes[index]
   return target ? findFoldedBranch(source, target, nodes[index + 1])?.value.count ?? 0 : 0
 }
@@ -432,12 +332,12 @@ export function getMindmapFoldedCount(source: string, nodeIndex: MindmapNodeIden
 export function toggleMindmapBranch(source: string, nodeIndex: MindmapNodeIdentifier): string | null {
   const index = normalizeMindmapNodeIndex(nodeIndex)
   if (!isMindmapSource(source) || index === null) return null
-  const nodes = findMindmapNodeRanges(source)
+  const nodes = mindmapNodes(source)
   const target = nodes[index]
   if (!target) return null
   const expanded = restoreBranches(source, nodes, target)
   if (expanded !== source) return expanded
-  const ending = source.match(/\r\n?|\n/)?.[0] ?? '\n'
+  const ending = newline(source)
   const count = target.subtreeSize - 1
   if (count <= 0) return null
   const start = nodes[index + 1].lineStart
@@ -446,7 +346,7 @@ export function toggleMindmapBranch(source: string, nodeIndex: MindmapNodeIdenti
   const value: FoldedBranch = { version: 1, indent: target.indentation, source: subtree, count }
   const data = encodeCommentData(value)
   if (data.length > Math.floor(MAX_BRANCH_BYTES / 3) * 4) return null
-  const marker = `${target.indentation}${inferIndentUnit(nodes, target)}${FOLD_PREFIX}${data}`
+  const marker = `${childIndent(nodes, target)}${FOLD_PREFIX}${data}`
   const hasEnding = /(?:\r\n|\r|\n)$/.test(subtree)
   return source.slice(0, start) + marker + (hasEnding ? ending : '') + source.slice(end)
 }
@@ -494,7 +394,7 @@ function* mindmapLines(source: string, subtree = false) {
   }
 }
 
-export function findMindmapNodeRanges(source: string): MindmapNodeRange[] {
+const mindmapNodes = memoizeSource((source: string) => {
   const nodes: MindmapNodeRange[] = []
   const ancestors: MindmapNodeRange[] = []
   for (const line of mindmapLines(source)) {
@@ -519,6 +419,10 @@ export function findMindmapNodeRanges(source: string): MindmapNodeRange[] {
   }
   for (const ancestor of ancestors) ancestor.subtreeSize = nodes.length - ancestor.index
   return nodes
+})
+
+export function findMindmapNodeRanges(source: string): MindmapNodeRange[] {
+  return mindmapNodes(source).map(node => ({ ...node }))
 }
 
 function reindentBlock(block: string, from: string, to: string): string {
@@ -529,75 +433,34 @@ function reindentBlock(block: string, from: string, to: string): string {
   })
 }
 
-function parseNodeContent(content: string): {
-  labelStart: number
-  labelEnd: number
-  shape: MindmapNodeShape
-} {
-  for (const shape of NODE_SHAPES) {
-    const openStart = findExplicitShapeStart(content, shape)
-    if (openStart === null) continue
-    const closeStart = findClosingToken(content, openStart + shape.open.length, shape)
-    if (closeStart < 0) continue
-    const suffix = content.slice(closeStart + shape.close.length)
-    if (suffix.trim()) continue
-    const rawLabelStart = openStart + shape.open.length
-    const rawLabelEnd = closeStart
-    return {
-      labelStart: rawLabelStart,
-      labelEnd: rawLabelEnd,
-      shape: shape.type,
-    }
+function parseNodeContent(content: string): Pick<MindmapNodeRange, 'labelStart' | 'labelEnd' | 'shape'> {
+  for (const shape of shapeNames) {
+    const [open, close] = shapes[shape]
+    const start = content.indexOf(open)
+    // The optional id may contain spaces and Unicode but no other delimiter.
+    if (start < 0 || /[()[\]{}]/.test(content.slice(0, start))) continue
+    const labelStart = start + open.length
+    const labelEnd = outsideQuotes(content, labelStart, i => content.startsWith(close, i))
+    if (labelEnd + close.length === content.length) return { labelStart, labelEnd, shape }
   }
-
-  const start = content.search(/\S/)
-  return {
-    labelStart: Math.max(0, start),
-    labelEnd: content.length,
-    shape: 'default',
-  }
+  return { labelStart: Math.max(0, content.search(/\S/)), labelEnd: content.length, shape: 'default' }
 }
 
-function findExplicitShapeStart(content: string, shape: MindmapNodeShapePair): number | null {
-  const openStart = content.indexOf(shape.open)
-  if (openStart < 0) return null
-
-  // Mermaid accepts Unicode and spaces in the optional node id before a
-  // shape. The prefix itself cannot contain another shape delimiter.
-  const prefix = content.slice(0, openStart)
-  return prefix && /[()[\]{}]/.test(prefix) ? null : openStart
-}
-
-function findClosingToken(
-  source: string,
-  start: number,
-  shape: MindmapNodeShapePair,
-): number {
+function outsideQuotes(content: string, start: number, found: (index: number) => boolean) {
   let quoted = false
-  for (let index = start; index <= source.length - shape.close.length; index += 1) {
-    if (source[index] === '"' && !isEscaped(source, index)) quoted = !quoted
-    if (!quoted && source.startsWith(shape.close, index)) return index
-  }
-  return -1
-}
-
-function findDecorationStart(content: string): number {
-  if (!content.includes('::')) return content.length
-  let quoted = false
-  for (let index = 0; index < content.length; index += 1) {
-    if (content[index] === '"' && !isEscaped(content, index)) quoted = !quoted
-    if (quoted) continue
-    if (
-      content.slice(index, index + '::icon('.length).toLowerCase() === '::icon(' ||
-      content.startsWith(':::', index)
-    ) {
-      return index
-    }
+  for (let i = start; i < content.length; i++) {
+    if (content[i] === '"' && !isEscaped(content, i)) quoted = !quoted
+    if (!quoted && found(i)) return i
   }
   return content.length
 }
 
-function inferIndentUnit(nodes: MindmapNodeRange[], parent: MindmapNodeRange): string {
+function findDecorationStart(content: string): number {
+  if (!content.includes('::')) return content.length
+  return outsideQuotes(content, 0, i => content.startsWith(':::', i) || content.slice(i, i + 7).toLowerCase() === '::icon(')
+}
+
+function childIndent(nodes: MindmapNodeRange[], parent: MindmapNodeRange): string {
   let unit = ''
   for (let i = parent.index + 1; i < nodes.length; i++) {
     const node = nodes[i]
@@ -606,53 +469,20 @@ function inferIndentUnit(nodes: MindmapNodeRange[], parent: MindmapNodeRange): s
     if (extra && (!unit || extra.length < unit.length)) unit = extra
     if (unit.length === 1) break
   }
-  if (unit) return unit
-  if (parent.indentation.includes('\t')) return '\t'
-  return '  '
+  return parent.indentation + (unit || (parent.indentation.includes('\t') ? '\t' : '  '))
 }
 
-function createMindmapDeclaration(shape: MindmapNodeShape, label: string): string {
-  const normalizedLabel = label.trim()
-  const encoded = encodeLabel(normalizedLabel, true)
-  switch (shape) {
-    case 'rectangle':
-      return `["${encoded}"]`
-    case 'rounded':
-      return `("${encoded}")`
-    case 'circle':
-      return `(("${encoded}"))`
-    case 'cloud':
-      return `)"${encoded}"(`
-    case 'bang':
-      return `))"${encoded}"((`
-    case 'hexagon':
-    case 'diamond':
-      return `{{"${encoded}"}}`
-    case 'default':
-    default:
-      return needsProtectedMindmapLabel(normalizedLabel) ? `["${encoded}"]` : encoded
-  }
-}
-
-function needsProtectedMindmapLabel(label: string): boolean {
-  return (
-    /[()[\]{}]/.test(label) ||
-    /^%%/.test(label) ||
-    /::(?:icon\(|:)/i.test(label)
-  )
+function createMindmapDeclaration(shape: MindmapNodeShape, text: string): string {
+  const label = text.trim()
+  const encoded = encodeLabel(label, true)
+  if (shape === 'default' && !/[()[\]{}]|^%%|::(?:icon\(|:)/i.test(label)) return encoded
+  const key = shape === 'default' ? 'rectangle' : shape === 'diamond' ? 'hexagon' : shape
+  const [open, close] = shapes[key]
+  return open + '"' + encoded + '"' + close
 }
 
 function isMindmapNodeShape(value: unknown): value is MindmapNodeShape {
-  return (
-    value === 'default' ||
-    value === 'rectangle' ||
-    value === 'rounded' ||
-    value === 'circle' ||
-    value === 'cloud' ||
-    value === 'bang' ||
-    value === 'hexagon' ||
-    value === 'diamond'
-  )
+  return typeof value === 'string' && (value === 'default' || value === 'diamond' || Object.hasOwn(shapes, value))
 }
 
 function normalizeMindmapNodeIndex(value: MindmapNodeIdentifier): number | null {

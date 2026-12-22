@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   deleteMindmapNode,
   deleteMindmapNodes,
+  findMindmapNodeRanges,
   getMindmapNodeIdFromDomId,
   getMindmapNodeIndexFromDomId,
   getMindmapNodeLabel,
@@ -316,4 +317,16 @@ describe('大脑图结构索引', () => {
     expect(nodes[399]).toMatchObject({ depth: 399, parentIndex: 398, subtreeSize: 1 })
     expect(nodes[100].subtreeSize).toBe(300)
   })
+})
+
+it('脑图定位结果彼此隔离，更新后按新位置读取标签', () => {
+  const ranges = findMindmapNodeRanges(source)
+  ranges[0].label = '外部改动'
+  ranges[1].parentIndex = null
+  ranges.splice(2)
+  expect(getMindmapNodeLabel(source, 0)).toBe('中心主题')
+  expect(getMindmapNodeStructure(source)[1].parentIndex).toBe(0)
+  const changed = updateMindmapNodeLabel(source, 1, '讨论需求')!
+  expect(getMindmapNodeLabel(changed, 1)).toBe('讨论需求')
+  expect(getMindmapNodeLabel(source, 1)).toBe('需求分析')
 })
