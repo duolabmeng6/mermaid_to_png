@@ -15,6 +15,7 @@ import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { copyTitle, documentTypes } from '../utils/documentImport'
+import { documentExcerpt } from '../utils/documentExcerpt'
 import { sharingOptions } from '../utils/documentSharing'
 import DocumentPicker from './DocumentPicker.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
@@ -319,13 +320,7 @@ function sortBy(key: DocumentSort) {
   sort.value = key
 }
 
-function excerpt(code: string) {
-  if (!code) return '空白文档'
-  const term = query.value.trim()
-  const offset = term ? code.toLowerCase().indexOf(term.toLowerCase()) : 0
-  const start = Math.max(0, offset - 12)
-  return (start ? '…' : '') + code.slice(start, start + 100).replace(/\s+/g, ' ').trim()
-}
+const excerpts = computed(() => rows.value.map(doc => documentExcerpt(doc.code, query.value)))
 
 function promptClosed() {
   if (prompt.value?.open) return
@@ -542,7 +537,7 @@ async function submitAction() {
                             <button type="button" :title="'查看文档 · ' + doc.title" @click="ask('preview', doc)">{{ doc.title }}</button>
                             <span v-if="doc.id === library.activeId">当前</span>
                           </div>
-                          <small>{{ excerpt(doc.code) }}</small>
+                          <small>{{ excerpts[index] }}</small>
                         </div>
                       </div>
                     </td>

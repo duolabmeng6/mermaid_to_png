@@ -121,6 +121,7 @@ await studio(async ({ page, button, inline, shot }) => {
   const manager = page.locator('.manager[open]')
   await manager.locator('tbody tr').first().waitFor()
   assert.equal(await manager.locator('tbody tr').count(), 1)
+  assert.match(await manager.locator('.doc-info small').innerText(), /7 个节点 · 发起差旅报销、主管审批/)
   const miniature = manager.locator('.mini img').first()
   await miniature.waitFor()
   assert.ok(await miniature.evaluate(async image => { await image.decode(); return image.naturalWidth > 0 }))
