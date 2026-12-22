@@ -11,10 +11,10 @@
 | [02A](tasks/02A.md) | 01B | 单条连线外观 | 已验收 | [6fac3ec](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50963807425) 表单与刷新回归修复后桌面矩阵通过 |
 | [02B](tasks/02B.md) | 02A | 线型与箭头 | 已验收 | 370f7b8 九种组合、标签、分组与双图隔离通过，6fac3ec 矩阵通过 |
 | [02C](tasks/02C.md) | 01B | 手绘风格 | 已验收 | 6e674ab 手绘与 17 主题、导出及配对通过，6fac3ec 矩阵通过 |
-| [03A](tasks/03A.md) | 02A、02B、02C | 可编辑 SVG 往返 | 待远端验证 | 63c5857 在线和离线六次往返通过。Windows 测试夹具改为识别 CRLF，本地模拟通过 |
-| [03B](tasks/03B.md) | 03A | 可编辑 PNG 往返 | 待远端验证 | [d1e67ad](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50964961463) 488 项、六次往返、CRC、像素、缓存和 ZIP 通过 |
-| [04A](tasks/04A.md) | 03B | 编辑时锁定视图 | 待远端验证 | F4-01 全屏 2560×1080、125% 连续 10 次最大偏移 0.5 px。分栏输入避让后复位。488 项及五组浏览器回归通过 |
-| [04B](tasks/04B.md) | 04A | ELK 对照试验 | 待前置 | — |
+| [03A](tasks/03A.md) | 02A、02B、02C | 可编辑 SVG 往返 | 已验收 | [61d585e](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50965596727) 63c5857 六次往返与 Windows CRLF 修正后矩阵通过 |
+| [03B](tasks/03B.md) | 03A | 可编辑 PNG 往返 | 已验收 | d1e67ad 488 项、六次往返、CRC、像素、缓存和 ZIP 通过，61d585e 矩阵通过 |
+| [04A](tasks/04A.md) | 03B | 编辑时锁定视图 | 待远端验证 | [9c6ac07](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50966320042) F4-05 N12 十次无约束位移最大 0.4 px。488 项与五组回归通过 |
+| [04B](tasks/04B.md) | 04A | ELK 对照试验 | 已验收 | [隔离报告](layout/README.md) 复杂组交叉 49→9，ELK 分块超限，保留 Dagre。15 项与分组浏览器测试通过 |
 | [04C](tasks/04C.md) | 04B 结论 | 布局决策落地及整体验收 | 待前置 | — |
 
 每卡提交时在证据列写最短测试摘要和结论。提交标题带卡号，方便用 `git log --oneline --grep=00A` 查询。推送后补记上张卡的提交短号、CI 链接或失败信息，可随下一张卡一起入库，末卡由交付报告记录。报告通过前以实际 CI 为准。M0 两项可分别修复，第一项不因另一项的已知失败被重复返工。

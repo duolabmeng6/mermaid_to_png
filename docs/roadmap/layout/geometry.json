@@ -1,0 +1,92 @@
+{
+  "dagre0": {
+    "bytes": 19912,
+    "nodes": 5,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "elk0": {
+    "bytes": 19359,
+    "nodes": 5,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "dagre1": {
+    "bytes": 20075,
+    "nodes": 4,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "elk1": {
+    "bytes": 19592,
+    "nodes": 4,
+    "edges": 5,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 0,
+    "sharedPairs": 0
+  },
+  "dagre2": {
+    "bytes": 25826,
+    "nodes": 6,
+    "edges": 9,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 2,
+    "sharedPairs": 0
+  },
+  "elk2": {
+    "bytes": 24356,
+    "nodes": 6,
+    "edges": 9,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "dagre3": {
+    "bytes": 62229,
+    "nodes": 26,
+    "edges": 39,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 13,
+    "sharedPairs": 0
+  },
+  "elk3": {
+    "bytes": 50888,
+    "nodes": 26,
+    "edges": 39,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 1,
+    "sharedPairs": 0
+  },
+  "dagre4": {
+    "bytes": 164794,
+    "nodes": 101,
+    "edges": 103,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 34,
+    "sharedPairs": 0
+  },
+  "elk4": {
+    "bytes": 138896,
+    "nodes": 101,
+    "edges": 103,
+    "overlaps": 0,
+    "clipped": 0,
+    "crossings": 7,
+    "sharedPairs": 0
+  }
+}
