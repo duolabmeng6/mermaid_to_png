@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { extractMermaidBlocks } from './extractMermaidBlocks'
 import {
   getFlowchartNodeLabel,
+  flowchartLabelRanges, flowchartShapeRange, flowchartStructure, getFlowchartParentNodeIds,
   getFlowchartNodeIdFromDomId,
   getFlowchartEdgeFromDomId,
   deleteFlowchartNode,
@@ -564,6 +565,30 @@ describe('更换已有节点形状', () => {
   it('拒绝不明确或不支持的声明', () => {
     for (const body of ['B --> C', 'B[一]; B[二]', 'B@{ shape: rect, label: "标题" }', 'B[(数据库)]', 'B[[子程序]]']) {
       expect(updateFlowchartNodeShape('flowchart LR\n' + body, 'B', 'circle')).toBeNull()
+    }
+  })
+})
+
+describe('同一图表的多次读取', () => {
+  it('修改读取结果不会污染后面的选择、改名和父节点查询', () => {
+    const source = 'flowchart TD\nA & B --> C{同意？}\nC --> D'
+    const ranges = flowchartLabelRanges(source, new Set(['C']))
+    ranges.get('C')!.start = 0
+    ranges.get('C')!.label = '覆盖'
+    flowchartStructure(source).labels.clear()
+    getFlowchartParentNodeIds(source, 'C').pop()
+    expect(getFlowchartNodeLabel(source, 'C')).toBe('同意？')
+    expect(getFlowchartParentNodeIds(source, 'C')).toEqual(['A', 'B'])
+    expect(flowchartShapeRange(source, 'C')?.shape).toBe('diamond')
+    expect(updateFlowchartNodeLabel(source, 'C', '复核')).toBe(source.replace('同意？', '"复核"'))
+  })
+
+  it('同名节点切换文档后只使用对应的声明及位置', () => {
+    const a = 'flowchart TD\nA --> B[甲]'
+    const b = 'flowchart TD\n  X --> B{乙}'
+    for (const source of [a, b, a]) {
+      expect(flowchartShapeRange(source, 'B')?.raw).toBe(source === a ? '甲' : '乙')
+      expect(getFlowchartParentNodeIds(source, 'B')).toEqual([source === a ? 'A' : 'X'])
     }
   })
 })

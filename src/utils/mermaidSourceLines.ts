@@ -102,3 +102,14 @@ export function scanMermaidSourceLines(source: string, header = diagramHeader(so
 export function isEditableFlowchartNodeId(nodeId: string): boolean {
   return /^[\p{L}\p{M}\p{N}_-]+$/u.test(nodeId)
 }
+
+/** One immutable parse result, never a history of documents or very large imports. */
+export function memoizeSource<T>(parse: (source: string) => T) {
+  let previous: { source: string; value: T } | undefined
+  return (source: string) => {
+    if (previous?.source === source) return previous.value
+    const value = parse(source)
+    previous = source.length <= 128_000 ? { source, value } : undefined
+    return value
+  }
+}
