@@ -184,7 +184,7 @@ await studio(async ({ page, ready, editor, button }) => {
   await editor.fill(broken)
   await page.locator('.stale-preview-notice').waitFor()
   await page.waitForFunction(() => !!window.saveRecovery)
-  await page.waitForFunction(([key, text]) => JSON.parse(localStorage.getItem(key)).documents[0].code === text, [key, broken])
+  await page.waitForFunction(([key, text]) => JSON.parse(localStorage.getItem(key))?.documents[0].code === text, [key, broken])
   await button('管理文档').click()
   await button('更多操作').click()
   await button('删除本地文档').click()
