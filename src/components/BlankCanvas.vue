@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ArrowRight, Network, Sparkles, Workflow, X } from '@lucide/vue'
 import { insertFlowchartNode } from '../utils/editFlowchartNode'
 import { updateMindmapNodeLabel } from '../utils/editMindmapNode'
 import { isComposingKey } from '../utils/editorInteraction'
 
-defineProps<{ aiReady: boolean; fullscreen: boolean }>()
-const emit = defineEmits<{ start: [source: string, id: string]; assistant: [] }>()
+const props = defineProps<{ aiReady: boolean; fullscreen: boolean; suggestTitle: (step: string) => string | undefined }>()
+const emit = defineEmits<{ start: [source: string, id: string, nameFrom?: string]; assistant: [] }>()
 const kind = ref<'flow' | 'mind'>()
 const label = ref('')
+const useTitle = ref(false)
+const suggestion = computed(() => kind.value === 'flow' && props.suggestTitle(label.value))
 const input = ref<HTMLInputElement>()
 let previous: HTMLElement | undefined
 function begin(event: MouseEvent, type: 'flow' | 'mind') {
@@ -19,6 +21,7 @@ function begin(event: MouseEvent, type: 'flow' | 'mind') {
 function cancel() {
   kind.value = undefined
   label.value = ''
+  useTitle.value = false
   nextTick(() => previous?.focus())
 }
 function create() {
@@ -28,13 +31,13 @@ function create() {
     if (source) emit('start', source, 'node_0')
   } else {
     const first = insertFlowchartNode('flowchart TD', 'rectangle', label.value)
-    if (first) emit('start', first.source, first.nodeId)
+    if (first) emit('start', first.source, first.nodeId, useTitle.value && suggestion.value ? label.value : undefined)
   }
 }
 function keydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return
   if (event.key === 'Escape') { event.preventDefault(); cancel() }
-  else if (event.key === 'Enter' && event.target === input.value) {
+  else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
     event.preventDefault()
     if (!event.repeat) create()
   }
@@ -60,7 +63,11 @@ function keydown(event: KeyboardEvent) {
         <button type="button" class="create" :disabled="!label.trim()" @click="create">创建 <ArrowRight :size="15" /></button>
         <button type="button" aria-label="取消创建节点" title="取消（Esc）" @click="cancel"><X :size="16" /></button>
       </div>
-      <p id="first-node-keys">Enter 创建，Esc 取消。创建后按 Tab 添加下级。</p>
+      <label v-if="suggestion" class="suggested-title">
+        <input v-model="useTitle" type="checkbox" />
+        <span :title="suggestion">同时将文档命名为「{{ suggestion }}」</span>
+      </label>
+      <p id="first-node-keys">Enter 创建，Esc 取消。创建后{{ kind === 'flow' ? '点「下一步」继续画。' : '按 Tab 添加下级。' }}</p>
     </div>
   </div>
 </template>
@@ -78,6 +85,9 @@ button { background: white; color: var(--text-secondary); border: 1px solid var(
 .options button:nth-child(2) svg { color: #0c8a80; }
 .options .assistant svg { color: #8b51bb; }
 button:hover:enabled { background: #f5f6ff; border-color: #a8aafa; color: var(--primary-strong); }
+.suggested-title { display: inline-flex; align-items: center; max-width: min(360px, 100%); gap: 6px; margin: -4px 0 15px; cursor: pointer; font-size: 13px; color: var(--text-secondary); }
+.suggested-title input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--primary-strong); }
+.suggested-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .line { flex-wrap: nowrap; gap: 7px; }
 .line input, .line button { min-height: 40px; padding: 0 11px; border-radius: 9px; }
 .line input { min-width: 0; width: min(254px, 25vw); border: 1px solid var(--border-strong); font: 14px var(--font-sans); }

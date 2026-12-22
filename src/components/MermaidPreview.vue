@@ -153,6 +153,7 @@ const mindmapShapeOptions = nodeShapeOptions.filter(({ value }) => value !== 'di
 const props = defineProps<{
   canvasOnly?: boolean
   aiReady: boolean
+  suggestBlankTitle: (step: string) => string | undefined
   preview: RenderedMermaidDiagram | null
   activeDiagramCode: string
   fullCode: string | null
@@ -190,7 +191,7 @@ const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
   locateSource: []
-  startDiagram: [source: string]
+  startDiagram: [source: string, nameFrom?: string]
   assistant: []
   exportSvg: [name: string, editable?: boolean]
   exportZip: []
@@ -631,10 +632,10 @@ function schedulePendingNodeFocusRestore() {
   }))
 }
 
-function startDiagram(source: string, id: string) {
+function startDiagram(source: string, id: string, nameFrom?: string) {
   if (props.activeDiagramCode || props.isExporting) return
   setPendingNodeFocus(id)
-  emit('startDiagram', source)
+  emit('startDiagram', source, nameFrom)
 }
 
 function setPendingNodeFocus(id: string) {
@@ -2388,7 +2389,7 @@ onBeforeUnmount(() => {
         <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
       <BlankCanvas :ai-ready="aiReady" v-else-if="!svgMarkup && !isRendering" :fullscreen="isFullscreen"
-        @assistant="emit('assistant')" @start="startDiagram" />
+        :suggest-title="suggestBlankTitle" @assistant="emit('assistant')" @start="startDiagram" />
 
       <div v-if="isRendering && !svgMarkup" class="loading-overlay" aria-live="polite">
         <span class="loading-icon"><LoaderCircle class="spinning" :size="22" /></span>

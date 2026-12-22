@@ -23,7 +23,7 @@ import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearan
 import { needsApiKey } from './utils/aiConnection'
 import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
-import { LIBRARY_KEY, BACKUP_KEY, readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
+import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
 import BatchNotice from './components/BatchNotice.vue'
@@ -283,6 +283,20 @@ function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
   else editorCollapsed.value = true
 }
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument, welcome.value)
+// Offer a title only on an untouched, unnamed local document. A document
+// awaiting upload must keep the name chosen when it was created.
+function suggestBlankTitle(firstStep: string) {
+  const doc = documents.active.value
+  if (!doc || !/^未命名文档(?: \d+)?$/.test(doc.title) || doc.code.trim() || doc.revisions?.length ||
+      doc.sync || doc.restoreHint || doc.pendingUpload || doc.uploadReceipt) return
+  return availableTitle(documents.library.value.documents, flowDocumentTitle(firstStep))
+}
+function startBlankDiagram(source: string, nameFrom?: string) {
+  if (code.value.trim()) return
+  const name = nameFrom && suggestBlankTitle(nameFrom)
+  code.value = source
+  if (name) void documents.rename(documents.library.value.activeId, name)
+}
 const canStart = computed(() => {
   const doc = documents.active.value
   return welcome.value && code.value === defaultDiagramCode && doc?.title === '我的图表'
@@ -1169,7 +1183,7 @@ onBeforeUnmount(() => {
           :issue-hint="issue?.hint"
           @locate-source="locateSource(issue?.line)"
           @assistant="assistant?.show()"
-          @start-diagram="!code.trim() && (code = $event)"
+          :suggest-blank-title="suggestBlankTitle" @start-diagram="startBlankDiagram"
           :active-diagram-index="activeDiagramIndex"
           :error-message="displayedErrorMessage"
           :is-rendering="isRendering"
