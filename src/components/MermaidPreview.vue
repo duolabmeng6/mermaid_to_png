@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   AlertTriangle,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
@@ -293,6 +293,8 @@ const zoomOptions = computed<StudioOption<number | 'fit' | 'lock'>[]>(() => [
   ...(isFlowchart.value ? [{ value: 'lock' as const, label: locked.value ? '解除锁定' : '锁定视图' }] : []),
 ])
 
+const DirectionPreview = defineAsyncComponent(() => import('./DirectionPreview.vue'))
+const comparing = ref(false)
 const appearancePanelOpen = ref(false)
 const colorBarOpen = ref(false)
 const colorButton = ref<HTMLButtonElement>()
@@ -2045,7 +2047,12 @@ onBeforeUnmount(() => {
       @apply="styleSelectedNodes" @custom="openNodeAppearance" @close="toggleColors" />
     <slot name="batch" />
     <DiagramAppearancePanel v-show="appearancePanelOpen && supportsNodes"
-      id="diagram-appearance-panel" :source="activeDiagramCode" v-model="nodeSizing" :mindmap="isMindmapDiagram" />
+      id="diagram-appearance-panel" :source="activeDiagramCode" v-model="nodeSizing" :mindmap="isMindmapDiagram">
+      <button v-if="isFlowchart" type="button" class="reset-view-button" :disabled="!previewReady || !!draftNode"
+        aria-haspopup="dialog" @click="comparing = true">比较方向</button>
+    </DiagramAppearancePanel>
+    <DirectionPreview v-if="comparing" :source="activeDiagramCode" :theme="theme" :sizing="nodeSizing"
+      :background="backgroundColor" :initial="displayedLayout" @apply="displayedLayout = $event" @close="comparing = false" />
 
     <span id="preview-scroll-help" class="visually-hidden">
       可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。<template v-if="supportsNodes">聚焦节点后可用 Tab 新建下级并编辑、Enter 新建同级，详细说明见页面顶部快捷键菜单。</template>

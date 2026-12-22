@@ -98,11 +98,12 @@ async function importSettings(event: Event) {
     <div class="appearance-presets look" role="group" aria-label="流程图画风">
       <span>画风</span>
       <span v-if="mindmap">手绘仅适用于流程图，脑图保持原样。</span>
-      <span v-else-if="explicitLook">由源码指定 · {{ explicitLook === 'handDrawn' ? '手绘' : '标准' }}</span>
+      <template v-else-if="explicitLook"><span>由源码指定 · {{ explicitLook === 'handDrawn' ? '手绘' : '标准' }}</span><slot /></template>
       <template v-else>
         <button type="button" :aria-pressed="!modelValue.look" @click="setLook(false)">标准</button>
         <button type="button" :aria-pressed="!!modelValue.look" @click="setLook(true)">手绘</button>
         <span>仅应用于本文档的流程图</span>
+        <slot />
       </template>
     </div>
     <div class="appearance-presets" role="group" aria-label="排版方案">

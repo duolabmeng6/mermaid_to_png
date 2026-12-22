@@ -73,6 +73,7 @@ jobs:
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$STUDIO_URL" -o /dev/null
           if [[ "$STUDIO_BROWSER" == chrome ]]; then
             pnpm test:browser
+            node scripts/roadmap-demo.mjs
           else
             node scripts/stability.mjs
             node scripts/node-colors.mjs

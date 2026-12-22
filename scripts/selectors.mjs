@@ -1,3 +1,5 @@
+import { studio, reloadSaved } from "./studio.mjs"
+import { readFile } from "node:fs/promises"
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
 import { pick, choices } from './picker.mjs'
@@ -117,7 +119,6 @@ try {
     console.log('Studio selectors · swatches, keyboard, dialogs and fullscreen OK', fallback ? 'fallback' : 'native')
   }
 } finally { await browser.close() }
-import { studio, reloadSaved } from './studio.mjs'
 await studio(async ({page,load,editor,ready,node,button})=>{
  const code = 'flowchart LR\n A[确认申请材料是否完整并完成后续审核] -.-> B{通过吗}\n style A fill:#ffeded,stroke:#dd4422'
  await load(code)
@@ -150,4 +151,31 @@ await studio(async ({page,load,editor,ready,node,button})=>{
  await ready()
  assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
  console.log('17 themes, rough targets, reload, classic and undo OK')
+})
+await studio(async ({page,editor,load,ready,button})=>{
+  const cases = JSON.parse(await readFile('scripts/layout-lab/f4.json','utf8'))
+  const dialog = page.getByRole('dialog',{name:'比较排版方向'})
+  const layout = page.getByRole('combobox',{name:'流程图排版'})
+  for (const [i,code] of cases.entries()) {
+    await page.setViewportSize([{width:1280,height:720},{width:1440,height:900},{width:1920,height:1080}][i%3])
+    await load(code)
+    const panel = page.locator('[aria-controls=diagram-appearance-panel]')
+    if (await panel.getAttribute('aria-expanded') !== 'true') await panel.click()
+    await button('比较方向').click()
+    await dialog.locator('img').nth(2).waitFor({timeout:30000})
+    await dialog.locator('img').evaluateAll(images => Promise.all(images.map(img=>img.decode())))
+    const before = await layout.getAttribute('value')
+    await dialog.getByRole('button',{name:'横版',exact:true}).click()
+    assert.equal(await layout.getAttribute('value'),before)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    assert.equal(await layout.getAttribute('value'),before)
+    await button('比较方向').click()
+    await dialog.getByRole('button',{name:'竖版',exact:true}).click()
+    await button('应用方向').click()
+    await ready()
+    assert.equal(await layout.getAttribute('value'),'vertical')
+    assert.equal(await editor.inputValue(),code)
+  }
+  console.log('F4 orientation comparison OK')
 })
