@@ -42,14 +42,14 @@ watch(() => props.code, (code, _, cleanup) => {
 </script>
 
 <template>
-  <div class="canvas" :class="{ multiple: images.length > 1 }">
+  <component :is="compact ? 'span' : 'div'" class="canvas" :class="{ multiple: images.length > 1 }">
     <template v-if="images.length">
       <img v-for="(url, i) in images" :key="url" :src="url" :alt="images.length > 1 ? label + ' ' + (i+1) : label">
     </template>
     <span v-else-if="compact">{{ error ? '无预览' : code.trim() ? '…' : '空白' }}</span>
     <pre v-else-if="error">{{ error }}</pre>
     <span v-else>{{ code.trim() ? '正在绘图…' : empty }}</span>
-  </div>
+  </component>
 </template>
 
 <style scoped>

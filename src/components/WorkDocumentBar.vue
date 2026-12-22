@@ -16,7 +16,6 @@ import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { copyTitle, documentTypes } from '../utils/documentImport'
 import { sharingOptions } from '../utils/documentSharing'
-import { getThemePreset } from '../data/themePresets'
 import DocumentPicker from './DocumentPicker.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
 import { documentTemplates } from '../data/examples'
@@ -103,6 +102,7 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
+const DocumentPreview = defineAsyncComponent(() => import('./DocumentPreview.vue'))
 const SourceCanvas = defineAsyncComponent(() => import('./SourceCanvas.vue'))
 const thumbnailKey = 'mermaid-image-studio:document-thumbnails'
 const thumbnails = ref(true)
@@ -532,7 +532,10 @@ async function submitAction() {
                   <tr v-for="(doc, index) in rows" :key="doc.id" :aria-rowindex="start + index + 2" :aria-current="doc.id === library.activeId ? 'true' : undefined">
                     <td>
                       <div class="doc-info">
-                        <SourceCanvas v-if="thumbnails" class="mini" compact :code="doc.code" :settings="doc.settings" :label="doc.title + '缩略图'" empty="空白" />
+                        <button v-if="thumbnails" type="button" class="thumbnail" :aria-label="'预览图表 · ' + doc.title"
+                          title="预览图表" @click="ask('preview', doc)">
+                          <SourceCanvas class="mini" compact :code="doc.code" :settings="doc.settings" :label="doc.title + '缩略图'" empty="空白" />
+                        </button>
                         <span v-else class="document-icon"><FileText :size="17" aria-hidden="true" /></span>
                         <div>
                           <div class="doc-name">
@@ -611,7 +614,7 @@ async function submitAction() {
 
     <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">
       <form @submit.prevent="submitAction">
-        <h3 id="document-action-title">{{ aiSource ? '将 AI 图表另存为新文档' : actions[action] }}</h3>
+        <h3 id="document-action-title" :class="{ 'visually-hidden': action === 'preview' }">{{ aiSource ? '将 AI 图表另存为新文档' : actions[action] }}</h3>
         <template v-if="action === 'match' && target && incoming">
           <div class="match-details">
             <span class="document-icon"><FileText :size="18" /></span>
@@ -625,14 +628,8 @@ async function submitAction() {
             副本仅保存在本地。
           </p>
         </template>
-        <template v-else-if="action === 'preview' && target">
-          <h4>{{ target.title }}</h4>
-          <p class="details">
-            {{ time.format(new Date(target.updatedAt)) }} · {{ target.code.length }} 个字符 ·
-            {{ getThemePreset(target.settings.theme).name }} · PNG {{ target.settings.pngScale }}× · 留白 {{ target.settings.pngPadding }}px
-          </p>
-          <pre tabindex="0" aria-label="文档源码">{{ target.code || '空白文档' }}</pre>
-        </template>
+        <DocumentPreview v-else-if="action === 'preview' && target" :key="target.id" :doc="target"
+          :modified="time.format(new Date(target.updatedAt))" />
         <template v-else-if="needsName">
           <label class="name-field">
             文档名称
@@ -796,7 +793,9 @@ tbody::after { height: var(--after); }
 td { height: var(--row-height); padding-block: 0; padding-right: 14px; }
 tr + tr td { border-top: 1px solid var(--border); }
 tbody tr:hover { background: #fafaff; }
-.doc-info .mini { flex:none; width:68px; height:46px; padding:2px; font-size:11px; overflow:hidden }
+.doc-info .thumbnail { flex: none; width: 68px; height: 46px; padding: 0; border: 0; border-radius: 10px; cursor: zoom-in; }
+.thumbnail .mini { padding: 2px; font-size: 11px; overflow: hidden; }
+.thumbnail:hover .mini, .thumbnail:focus-visible .mini { border-color: var(--primary-strong); background: #635bff09; }
 .doc-info { gap: 12px; }
 .document-icon { display: flex; flex: none; padding: 9px; color: var(--primary-strong); background: #f0f1ff; border-radius: 10px; }
 .doc-info > div { min-width: 0; }
@@ -841,10 +840,8 @@ footer [role=alert] { white-space: normal; overflow-wrap: anywhere; }
 .match-details strong { display: block; overflow-wrap: anywhere; }
 .match-details small { display: block; margin-top: 4px; color: var(--text-muted); }
 .match-details + .details { text-wrap: pretty; }
-.action-dialog.is-preview { width: 730px; max-height: 90dvh; overflow: auto; }
-h4 { margin: 18px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+.action-dialog.is-preview { width: min(900px, 90vw); max-height: 90dvh; overflow: auto; }
 .details { margin: 5px 0 12px; font-size: 12px; color: var(--text-faint); }
-pre { max-height: 43dvh; min-height: 128px; overflow: auto; padding: 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-soft); font: 13px/1.7 Menlo, Consolas, monospace; }
 .name-field { display: grid; gap: 7px; margin-top: 20px; }
 dialog input:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; }
 .name-field input { height: 38px; font-size: 14px; }
