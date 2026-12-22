@@ -103,6 +103,8 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
+const SourceCanvas = defineAsyncComponent(() => import('./SourceCanvas.vue'))
+const thumbnails = ref(false)
 const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
 const choosing = ref(false)
 const picked = shallowRef<import('../types/diagram').DiagramExample>()
@@ -468,6 +470,7 @@ async function submitAction() {
                 <Search :size="16" aria-hidden="true" />
                 <input v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
               </label>
+              <button type="button" :aria-pressed="thumbnails" title="预览每份文档的第一张图" @click="thumbnails = !thumbnails">{{ thumbnails ? '隐藏缩略图' : '显示缩略图' }}</button>
               <div v-if="!showTrash" role="group" aria-label="按同步状态筛选">
                 <button v-for="(label, key) in filters" :key="key" type="button" :aria-pressed="filter === key"
                   @click="filter = key">{{ label }}</button>
@@ -493,7 +496,8 @@ async function submitAction() {
                   <tr v-for="(doc, index) in rows" :key="doc.id" :aria-rowindex="start + index + 2" :aria-current="doc.id === library.activeId ? 'true' : undefined">
                     <td>
                       <div class="doc-info">
-                        <span class="document-icon"><FileText :size="17" aria-hidden="true" /></span>
+                        <SourceCanvas v-if="thumbnails" class="mini" compact :code="doc.code" :settings="doc.settings" :label="doc.title + '缩略图'" empty="空白" />
+                        <span v-else class="document-icon"><FileText :size="17" aria-hidden="true" /></span>
                         <div>
                           <div class="doc-name">
                             <button type="button" :title="'查看文档 · ' + doc.title" @click="ask('preview', doc)">{{ doc.title }}</button>
@@ -745,6 +749,7 @@ tbody::after { height: var(--after); }
 td { height: var(--row-height); padding-block: 0; padding-right: 14px; }
 tr + tr td { border-top: 1px solid var(--border); }
 tbody tr:hover { background: #fafaff; }
+.doc-info .mini { flex:none; width:68px; height:46px; padding:2px; font-size:11px; overflow:hidden }
 .doc-info { gap: 12px; }
 .document-icon { display: flex; flex: none; padding: 9px; color: var(--primary-strong); background: #f0f1ff; border-radius: 10px; }
 .doc-info > div { min-width: 0; }

@@ -5,7 +5,7 @@ import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import { scanMermaid } from '../utils/extractMermaidBlocks'
 
-const props = defineProps<{ code: string; settings: DocumentSettings; label: string; empty: string }>()
+const props = defineProps<{ compact?: boolean; code: string; settings: DocumentSettings; label: string; empty: string }>()
 const images = ref<string[]>([])
 const error = ref('')
 watch(() => props.code, (code, _, cleanup) => {
@@ -19,9 +19,9 @@ watch(() => props.code, (code, _, cleanup) => {
     try {
       const { theme, layout, nodeSizing, background } = props.settings
       const { blocks, open } = scanMermaid(code)
-      if (open) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
+      if (open && !props.compact) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
       if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
-      for (const block of blocks) {
+      for (const block of props.compact ? blocks.slice(0, 1) : blocks) {
         const result = await renderMermaidDiagram(block.code, theme, layout, nodeSizing, { signal })
         if (signal.aborted) return
         urls.push(URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme))))
@@ -30,7 +30,7 @@ watch(() => props.code, (code, _, cleanup) => {
     } catch (e) {
       if (!signal.aborted) error.value = (e as Error).message || '暂时无法预览'
     }
-  }, 120)
+  }, props.compact ? 280 : 120)
   cleanup(() => {
     window.clearTimeout(timer)
     controller.abort()
@@ -44,6 +44,7 @@ watch(() => props.code, (code, _, cleanup) => {
     <template v-if="images.length">
       <img v-for="(url, i) in images" :key="url" :src="url" :alt="images.length > 1 ? label + ' ' + (i+1) : label">
     </template>
+    <span v-else-if="compact">{{ error ? '无预览' : code.trim() ? '…' : '空白' }}</span>
     <pre v-else-if="error">{{ error }}</pre>
     <span v-else>{{ code.trim() ? '正在绘图…' : empty }}</span>
   </div>
