@@ -45,6 +45,7 @@ import { closeFence, editedDiagramIndex, scanMermaid, retainedDiagramIndex, type
 import {
   deleteFlowchartEdge,
   updateFlowchartEdgeLabel,
+  labelNewBranch,
   type FlowchartEdge,
   deleteFlowchartNodes,
   insertFlowchartEdge,
@@ -803,7 +804,7 @@ function insertNode(
   }
   const id = 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
   if (branchLabel && afterNodeId && !mindmap) {
-    const named = updateFlowchartEdgeLabel(inserted.source, { fromNodeId: afterNodeId, toNodeId: id }, branchLabel)
+    const named = labelNewBranch(inserted.source, { fromNodeId: afterNodeId, toNodeId: id }, branchLabel)
     if (!named) return null
     inserted.source = named
   }

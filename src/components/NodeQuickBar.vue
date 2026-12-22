@@ -77,8 +77,8 @@ watchEffect(cleanup => {
     <template v-if="!multiple && !mindmap">
       <template v-if="shape === 'diamond'">
         <button v-if="pair" type="button" title="一键生成是和否两条分支，双击可改名" @click="$emit('pair')"><GitBranch />生成是/否</button>
-        <button class="yes" title="添加通过分支" @click="$emit('named', '通过')"><Plus />通过分支</button>
-        <button class="no" title="添加驳回分支" @click="$emit('named', '驳回')"><Plus />驳回分支</button>
+        <button class="yes" title="添加绿色通过分支，输入通过后做什么" @click="$emit('named', '通过')"><Plus />通过分支</button>
+        <button class="no" title="添加红色驳回分支，输入驳回后做什么" @click="$emit('named', '驳回')"><Plus />驳回分支</button>
       </template>
       <button v-else type="button" @click="$emit('decision')" title="添加判断"><Diamond />添加判断</button>
       <button v-if="shape && shape !== 'diamond'" type="button" title="将当前节点转换为判断" @click="$emit('convert')"><Diamond />转为判断</button>

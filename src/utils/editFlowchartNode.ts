@@ -305,17 +305,26 @@ export function hasFlowchartChildren(source: string, id: string) {
     groups.some((group, index) => index < groups.length - 1 && group.some(node => node.id === id))))
 }
 
+// Apply presets only to brand-new branches. Editing existing text must never repaint a user's line.
+export function labelNewBranch(source: string, edge: FlowchartEdge, condition: string) {
+  const named = updateFlowchartEdgeLabel(source, edge, condition)
+  if (!named) return null
+  const preset = condition === '是' ? '通过' : condition === '否' ? '驳回' : condition
+  const style = routeStyles.find(route => !route.dashed && route.name === preset)
+  if (!style) return named
+  return updateEdgePaint(named, edge, { color: style.color, width: 2 }) ?? named
+}
+
 // Produce one atomic edit, keeping any user-defined styling authoritative.
 export function insertDecisionPair(source: string, id: string) {
   if (flowchartShapeRange(source, id)?.shape !== 'diamond' || hasFlowchartChildren(source, id)) return null
   const children: string[] = []
-  for (const [condition, label, color] of [['是', '通过', '#15803d'], ['否', '驳回', '#dc2626']]) {
+  for (const [condition, label] of [['是', '通过'], ['否', '驳回']]) {
     const node = insertFlowchartNode(source, 'rectangle', label, id)
     if (!node) return null
-    const edge = { fromNodeId:id, toNodeId:node.nodeId }
-    const named = updateFlowchartEdgeLabel(node.source, edge, condition)
+    const named = labelNewBranch(node.source, { fromNodeId: id, toNodeId: node.nodeId }, condition)
     if (!named) return null
-    source = updateEdgePaint(named, edge, { color, width: 2 }) ?? named
+    source = named
     children.push(node.nodeId)
   }
   return { source, children }

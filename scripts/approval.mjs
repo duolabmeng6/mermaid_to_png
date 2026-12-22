@@ -75,3 +75,26 @@ await studio(async ({ page, button, ready, load, editor }) => {
   await ready()
   assert.equal(await editor.inputValue(), source)
 })
+
+await studio(async ({ page, button, inline, load, node, ready, editor }) => {
+  const initial = 'flowchart TD\n A{审核}'
+  await load(initial)
+  for (const [condition, name, color] of [
+    ['通过', '付款', 'rgb(21, 128, 61)'],
+    ['驳回', '补材料', 'rgb(220, 38, 38)'],
+  ]) {
+    await node('A').click()
+    await button(condition + '分支').click()
+    await inline.fill(name)
+    await inline.press('Enter')
+    await ready()
+    const strokes = await page.locator('.diagram path.is-edge-editable')
+      .evaluateAll(lines => lines.map(line => getComputedStyle(line).stroke))
+    assert.ok(strokes.includes(color), JSON.stringify(strokes))
+  }
+  for (let i = 0; i < 2; i++) {
+    await button('撤销上一步操作').click()
+    await ready()
+  }
+  assert.equal(await editor.inputValue(), initial)
+})
