@@ -27,21 +27,30 @@ watchEffect(cleanup => {
     if (hidden) return
     const left = Math.max(4, Math.min(x + (box.width - width) / 2, stage.clientWidth - width - 4))
     const center = Math.max(4, Math.min(y + (box.height - height) / 2, stage.clientHeight - height - 4))
+    const sides = [x - width - 10, x + box.width + 10]
     const candidates = [
       { left, top: y - height - 6 }, { left, top: y + box.height + 6 },
       { left: x - width - 6, top: center }, { left: x + box.width + 6, top: center },
+      ...sides.flatMap(left => [{left, top:y - height - 8}, {left, top:y + box.height + 8}]),
     ].filter(pos => pos.left >= 4 && pos.top >= 4 && pos.left + width <= stage.clientWidth - 4 && pos.top + height <= stage.clientHeight - 4)
     if (!candidates.length) {
       // At high zoom the selected shape can fill the entire viewport.
       candidates.push({ left, top: y > stage.clientHeight - y - box.height ? 4 : Math.max(4, stage.clientHeight - height - 4) })
     }
     const others = [...stage.querySelectorAll<SVGGElement>('g.is-node-editable, g.edgeLabel')].filter(node => node !== anchor).map(node => node.getBoundingClientRect())
+    // A straight vertical or horizontal path can have a zero-area bounding box.
+    const lines = [...stage.querySelectorAll('path.edge-hit-area')].map(path => path.getBoundingClientRect())
+    const wireCost = (pos: {left:number; top:number}) => lines.reduce((sum,r) => {
+      const l = pos.left + view.left + stage.clientLeft, t = pos.top + view.top + stage.clientTop
+      return sum + (r.right >= l && r.left <= l + width && r.bottom >= t && r.top <= t + height ? 35 : 0)
+    }, 0)
     const overlap = (pos: { left: number; top: number }) => others.reduce((sum, r) => {
       const l = r.left - view.left - stage.clientLeft, t = r.top - view.top - stage.clientTop
       return sum + Math.max(0, Math.min(pos.left + width, l + r.width) - Math.max(pos.left, l)) *
         Math.max(0, Math.min(pos.top + height, t + r.height) - Math.max(pos.top, t))
-    }, 0)
-    const best = candidates.reduce((a, b) => overlap(b) < overlap(a) ? b : a)
+    }, wireCost(pos))
+    const best = candidates.map(pos => ({ ...pos, cost: overlap(pos) }))
+      .reduce((a,b) => b.cost < a.cost ? b : a)
     element.style.left = stage.scrollLeft + best.left + 'px'
     element.style.top = stage.scrollTop + best.top + 'px'
   }
@@ -84,6 +93,7 @@ watchEffect(cleanup => {
 .node-quick { position:absolute; z-index:4; display:flex; padding:3px; border:1px solid #dae0f0; border-radius:11px; box-shadow:0 4px 16px #19285024; background:white; white-space:nowrap }
 button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
 .node-quick { max-width:calc(100% - 8px); flex-wrap:wrap; width:max-content }
+.node-quick button:is([title="形状"],[title="颜色"],[title="外观"]) { font-size:0; gap:0; padding-inline:7px }
 .compact button { font-size:0; gap:0; padding:5px 7px }
 .yes { color:#047857; background:#ecfdf5 }
 .no { color:#be123c; background:#fff1f2 }
