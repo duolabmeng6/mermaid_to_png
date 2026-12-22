@@ -147,6 +147,15 @@ function disconnect() {
           <span v-else>密码只在当前页面使用，刷新后需重新连接。</span>
         </div>
         <details>
+          <summary>第一次连接？查看三步指引</summary>
+          <ol>
+            <li>在支持 WebDAV 的网盘或 NAS 中启用 WebDAV，新建专用文件夹，复制它的 HTTPS 地址。</li>
+            <li>填写服务提供的用户名和应用密码，点击「连接 WebDAV」。共用电脑请取消记住密码。</li>
+            <li>确认保存当前文档。另一台电脑连接同一目录，在远端文件列表点「打开编辑」。</li>
+          </ol>
+          <p>没有网盘也可以继续本地编辑，在「管理文档」中导出全部文档备份。</p>
+        </details>
+        <details>
           <summary>服务器需要哪些设置？</summary>
           <p v-if="origin === 'null'">本地文件的来源通常是 null。请使用可信的同源网页或本机静态服务，避免向所有 null 来源开放。</p>
           <p v-else>允许跨域来源 {{ origin }} 和 OPTIONS 预检。</p>
