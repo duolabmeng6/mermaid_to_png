@@ -25,19 +25,26 @@ watchEffect(cleanup => {
       y + box.height <= 0 || y >= stage.clientHeight
     element.style.visibility = hidden ? 'hidden' : 'visible'
     if (hidden) return
-    const left = Math.max(4, Math.min(x + (box.width - width) / 2, stage.clientWidth - width - 4))
+    const clamp = (left: number) => Math.max(4, Math.min(left, stage.clientWidth - width - 4))
+    const left = clamp(x + (box.width - width) / 2)
     const center = Math.max(4, Math.min(y + (box.height - height) / 2, stage.clientHeight - height - 4))
-    const sides = [x - width - 10, x + box.width + 10]
+    // Near the bottom edge there can be just enough room beside the
+    // incoming arrow, but not beside the full width of the selected node.
+    const mid = x + box.width / 2
+    const sides = [clamp(mid + 28), clamp(mid - width - 28), x - width - 10, x + box.width + 10]
     const candidates = [
-      { left, top: y - height - 6 }, { left, top: y + box.height + 6 },
-      { left: x - width - 6, top: center }, { left: x + box.width + 6, top: center },
-      ...sides.flatMap(left => [{left, top:y - height - 8}, {left, top:y + box.height + 8}]),
+      { left, top: y - height - 10 }, { left, top: y + box.height + 10 },
+      { left: x - width - 10, top: center }, { left: x + box.width + 10, top: center },
+      ...sides.flatMap(left => [{ left, top: y - height - 10 }, { left, top: y + box.height + 10 }]),
+      { left, top: y - height * 2 - 16 }, { left, top: y + box.height + height + 16 },
     ].filter(pos => pos.left >= 4 && pos.top >= 4 && pos.left + width <= stage.clientWidth - 4 && pos.top + height <= stage.clientHeight - 4)
     if (!candidates.length) {
       // At high zoom the selected shape can fill the entire viewport.
       candidates.push({ left, top: y > stage.clientHeight - y - box.height ? 4 : Math.max(4, stage.clientHeight - height - 4) })
     }
     const others = [...stage.querySelectorAll<SVGGElement>('g.is-node-editable, g.edgeLabel')].filter(node => node !== anchor).map(node => node.getBoundingClientRect())
+    const map = stage.parentElement?.querySelector('.map')
+    if (map) others.push(map.getBoundingClientRect())
     // A straight vertical or horizontal path can have a zero-area bounding box.
     const lines = [...stage.querySelectorAll('path.edge-hit-area')].map(path => path.getBoundingClientRect())
     const wireCost = (pos: {left:number; top:number}) => lines.reduce((sum,r) => {

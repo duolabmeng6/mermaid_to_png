@@ -7,6 +7,7 @@ import type { DiagramExample } from './types/diagram'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
+import { useCanvasNotice } from './composables/useCanvasNotice'
 import { useWorkDocuments } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
 import { useDavConfig } from './composables/useDavConfig'
@@ -213,6 +214,7 @@ function raiseToast() {
   element.showPopover()
 }
 watch(toastElement, raiseToast, { flush: 'post' })
+useCanvasNotice(toastElement, preview, 'toast')
 
 function updateSource(source: string, caret?: number, history = false) {
   mermaidPreview.value?.cancelPendingFocus()

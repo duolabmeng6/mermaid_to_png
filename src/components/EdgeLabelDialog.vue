@@ -9,7 +9,6 @@ const panel = ref<HTMLDivElement | null>(null)
 const label = ref('')
 const error = ref('')
 const edge = ref<FlowchartEdge | null>(null)
-const onRight = ref(false)
 const position = ref({ left: '0px', top: '0px', width: '180px', fontSize: '16px' })
 let originalSource = ''
 let anchor: SVGElement | null = null
@@ -28,7 +27,6 @@ function track() {
   const scale = anchor instanceof SVGGraphicsElement ? anchor.getScreenCTM()?.a ?? 1 : 1
   const fontSize = Math.max(12, Math.min(36, font * Math.abs(scale)))
   const width = Math.min(innerWidth - 24, Math.max(180, path ? 0 : rect.width + 28, Math.min(420, label.value.length * fontSize * .6)))
-  onRight.value = (middle?.x ?? rect.x + rect.width / 2) >= innerWidth / 2
   const y = middle?.y ?? rect.y
   const height = (panel.value?.offsetHeight || 110)
   const above = y - height - 12
@@ -104,7 +102,7 @@ onBeforeUnmount(close)
 defineExpose({ open, close })
 </script>
 <template>
-  <div v-if="edge" ref="panel" class="edge-inline-editor" :class="{ 'is-editing-right': onRight }" :style="position" @pointerdown.stop @dblclick.stop @keydown="keydown">
+  <div v-if="edge" ref="panel" class="edge-inline-editor" :style="position" @pointerdown.stop @dblclick.stop @keydown="keydown">
     <textarea ref="input" v-model="label" aria-label="连接线文字" maxlength="5000" rows="1" @input="track" />
     <div class="words" v-if="!error">
       <button type="button" v-for="word in ['通过','驳回','是','否','同意','拒绝']" :key="word"

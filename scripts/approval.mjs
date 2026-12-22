@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import { studio } from './studio.mjs'
 
+async function unobstructed(page, selector) {
+  await page.locator(selector).waitFor()
+  await page.waitForFunction(selector => {
+    const box = document.querySelector(selector)?.getBoundingClientRect()
+    if (!box || !box.width || box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight) return false
+    const targets = '.diagram g.is-node-editable, .diagram g.edgeLabel, .inline-node-editor, .map'
+    return [...document.querySelectorAll(targets)].every(el => {
+      const r = el.getBoundingClientRect()
+      return r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom
+    })
+  }, selector)
+}
+
 // Draw from the welcome screen without a template, source input or manual zoom.
 await studio(async ({ page, button, inline }) => {
   const step = name => page.locator('.diagram g.is-node-editable').filter({ hasText: new RegExp('^' + name + '$') })
@@ -18,6 +31,7 @@ await studio(async ({ page, button, inline }) => {
   await button('生成是/否').click()
   await step('驳回').waitFor()
   await step('通过吗？').and(page.locator(':focus')).waitFor()
+  await unobstructed(page, '#preview-toast-host .toast')
   const stage = await page.locator('.preview-stage').boundingBox()
   for (const name of ['通过吗？', '通过', '驳回']) {
     const box = await step(name).boundingBox()
@@ -25,6 +39,14 @@ await studio(async ({ page, button, inline }) => {
       box.y >= stage.y && box.y + box.height <= stage.y + stage.height,
       name + ' outside the viewport ' + JSON.stringify({ stage, box }))
   }
+  await step('驳回').click()
+  await unobstructed(page, '.node-quick')
+  await button('下一步').click()
+  await inline.waitFor()
+  await unobstructed(page, '#inline-keys')
+  await inline.press('Escape')
+  await step('通过').click()
+  await unobstructed(page, '.node-quick')
 })
 
 await studio(async ({ page, node, button, load, editor, ready }) => {

@@ -24,6 +24,7 @@ import {
   mermaidThemePresets,
   themeGroupLabels,
 } from '../data/themePresets'
+import { useCanvasNotice } from '../composables/useCanvasNotice'
 import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 import type {
   ExportBackground,
@@ -130,8 +131,6 @@ interface DiagramContextMenu {
 
 interface InlineNodeEditorState {
   text?: TextEdit
-  onRight: boolean
-  hintAbove: boolean
   nodeId: string
   label: string
   left: number
@@ -248,6 +247,8 @@ const moveNodeSelect = ref<{ focus(): void }>()
 const editingNode = ref<NodeEditorState | null>(null)
 const inlineNodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const inlineEditingNode = ref<InlineNodeEditorState | null>(null)
+const keyHint = ref<HTMLElement>()
+useCanvasNotice(keyHint, () => props.preview, 'keys')
 const deleteConfirmation = ref<{
   label: string
   suffix: string
@@ -586,8 +587,6 @@ function getInlineNodeEditorPosition(nodeId: string, text?: TextEdit, label = te
   const place = (center: number, size: number, start: number, span: number) =>
     Math.max(start + 4, Math.min(center - size / 2, start + span - size - 4))
   return {
-    onRight: x >= innerWidth / 2,
-    hintAbove: y > view.top + stage.clientHeight / 2,
     left: place(x, width, view.left, stage.clientWidth) - bounds.left,
     top: place(y, height, view.top, stage.clientHeight) - bounds.top,
     width,
@@ -2053,7 +2052,6 @@ onBeforeUnmount(() => {
     :class="{
       'is-fallback-fullscreen': fallbackFullscreenActive,
       'is-fullscreen-header-hidden': isFullscreen && fullscreenHeaderHidden,
-      'is-editing-right': inlineEditingNode?.onRight,
     }"
     aria-labelledby="preview-title"
   >
@@ -2276,7 +2274,7 @@ onBeforeUnmount(() => {
         {{ nodeDrag?.targetNode ? '松开移到目标前方，需在同级内排序' : '拖动节点到同级节点前方 · 再点「退出排序模式」结束' }}
       </div>
       <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
-      <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
+      <div v-if="inlineEditingNode" ref="keyHint" id="inline-keys" class="node-keys inline-keys">
         <span><kbd>Enter</kbd> 确认</span>
         <span v-if="!inlineEditingNode.text"><kbd>Shift + Enter</kbd> 换行</span>
         <span><kbd>Esc</kbd> 取消</span>
@@ -2745,7 +2743,6 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   box-shadow: 0 3px 14px #303e7219;
 }
-.inline-keys.at-top { inset-block: 8px auto; }
 .preview-body { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .preview-body > .preview-stage { min-width: 0; }
 
