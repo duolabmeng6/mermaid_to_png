@@ -161,7 +161,7 @@ const props = defineProps<{
   activeDiagramIndex: number
   styleNodes: (nodeIds: string[], change: NodeStyleChange) => string | undefined
   editPreviewText: (original: string, next: string | null) => boolean
-  applyFlowEdit: (original: string, next: string | null) => Promise<boolean>
+  applyFlowEdit: (original: string, next: string | null, message?: string) => Promise<boolean>
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean, branchLabel?: string) => string | null
@@ -313,7 +313,7 @@ let preparedDiagramCode = ''
 let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof getMindmapNodeStructure> }> | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
-let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean } } | undefined
+let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean; children?: string[] } } | undefined
 const themeOptions = mermaidThemePresets.map(preset => ({
   value: preset.id, label: preset.name, group: themeGroupLabels[preset.group], hint: preset.description,
   colors: preset.palette, sample: preset.backgroundColor,
@@ -1179,8 +1179,10 @@ async function makeDecisionPair() {
   const id = selectedIds.value[0]
   if (!id || !isDiagramInteractionCurrent()) return
   const source = props.activeDiagramCode
-  const next = insertDecisionPair(source, id)
-  if (await props.applyFlowEdit(source, next)) setPendingNodeFocus(id)
+  const pair = insertDecisionPair(source, id)
+  const before = findEditableNodeById(id)?.getBoundingClientRect()
+  if (!pair || !await props.applyFlowEdit(source, pair.source, '已生成两个分支，双击结果节点可改名。')) return
+  pendingNode = { id, insertion: { parent: id, before, children: pair.children } }
 }
 const selectedShape = computed(() => isFlowchart.value && selectedIds.value.length === 1
   ? flowchartShapeRange(props.activeDiagramCode, selectedIds.value[0])?.shape : undefined)
@@ -1949,7 +1951,9 @@ watch(
     const insertion = pendingNode?.insertion
     const parent = insertion?.parent && findEditableNodeById(insertion.parent)
     if (parent && insertion.before && pendingNode) {
-      alignAfterInsert(insertion.before, parent, locked.value ? undefined : findEditableNodeById(pendingNode.id))
+      const children = locked.value ? [] : (insertion.children ?? [pendingNode.id])
+        .map(findEditableNodeById).filter(node => !!node)
+      alignAfterInsert(insertion.before, parent, children)
     } else if (locked.value && lockedAnchor) {
       const node = findEditableNodeById(lockedAnchor.id)
       if (node) alignAfterInsert(lockedAnchor.before, node)

@@ -211,7 +211,7 @@ export function usePreviewViewport(
     cleanup(() => observer.disconnect())
   })
 
-  function alignAfterInsert(before: DOMRect, node: Element, child?: Element) {
+  function alignAfterInsert(before: DOMRect, node: Element, children: Element[] = []) {
     const stage = previewStage.value
     const diagram = diagramElement.value
     if (!stage || !diagram) return
@@ -228,14 +228,24 @@ export function usePreviewViewport(
     diagram.style.translate = `${x}px ${y}px`
     if (stage.scrollWidth > stage.clientWidth) stage.scrollLeft -= dx
     if (stage.scrollHeight > stage.clientHeight) stage.scrollTop -= dy
-    if (child && previewZoom.value !== 'fit') {
+    if (children.length && previewZoom.value !== 'fit') {
       const bounds = stage.getBoundingClientRect()
       const anchor = node.getBoundingClientRect()
-      const field = child.getBoundingClientRect()
-      stage.scrollLeft += revealOffset(stage.clientWidth, anchor.left - bounds.left, anchor.right - bounds.left,
-        field.left + field.width / 2 - bounds.left, Math.max(80, field.width))
-      stage.scrollTop += revealOffset(stage.clientHeight, anchor.top - bounds.top, anchor.bottom - bounds.top,
-        field.top + field.height / 2 - bounds.top, Math.max(32, field.height))
+      // Keep both new outcomes together. If even the two children cannot
+      // fit at the user's zoom, reveal the first rather than the gap between.
+      const fields = children.map(child => child.getBoundingClientRect())
+      const offset = (size: number, start: 'left' | 'top', end: 'right' | 'bottom', minimum: number) => {
+        let low = Math.min(...fields.map(field => field[start]))
+        let high = Math.max(...fields.map(field => field[end]))
+        if (high - low > size - 12) {
+          low = fields[0][start]
+          high = fields[0][end]
+        }
+        return revealOffset(size, anchor[start] - bounds[start], anchor[end] - bounds[start],
+          (low + high) / 2 - bounds[start], Math.max(minimum, high - low))
+      }
+      stage.scrollLeft += offset(stage.clientWidth, 'left', 'right', 80)
+      stage.scrollTop += offset(stage.clientHeight, 'top', 'bottom', 32)
     }
     rememberPreviewPosition()
   }

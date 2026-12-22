@@ -302,15 +302,17 @@ export function hasFlowchartChildren(source: string, id: string) {
 // Produce one atomic edit, keeping any user-defined styling authoritative.
 export function insertDecisionPair(source: string, id: string) {
   if (flowchartShapeRange(source, id)?.shape !== 'diamond' || hasFlowchartChildren(source, id)) return null
+  const children: string[] = []
   for (const [condition, label, color] of [['是', '通过', '#15803d'], ['否', '驳回', '#dc2626']]) {
     const node = insertFlowchartNode(source, 'rectangle', label, id)
     if (!node) return null
     const edge = { fromNodeId:id, toNodeId:node.nodeId }
     const named = updateFlowchartEdgeLabel(node.source, edge, condition)
     if (!named) return null
-    source = updateEdgePaint(named, edge, { color, width:2 }) ?? named
+    source = updateEdgePaint(named, edge, { color, width: 2 }) ?? named
+    children.push(node.nodeId)
   }
-  return source
+  return { source, children }
 }
 
 function parentNodeIds(lines: FlowLine[], nodeId: string) {

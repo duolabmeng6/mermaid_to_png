@@ -749,7 +749,7 @@ function editPreviewText(original: string, next: string | null) {
   return commitDiagram(diagram, next, '无法应用此文字，请检查字段格式或特殊字符。')
 }
 
-async function applyFlowEdit(original: string, next: string | null) {
+async function applyFlowEdit(original: string, next: string | null, message?: string) {
   const diagram = viewBlock.value
   const version = editVersion.value
   if (!diagram || diagram.code !== original || draftNode.value || next === original || next === null) return false
@@ -760,7 +760,9 @@ async function applyFlowEdit(original: string, next: string | null) {
     return false
   }
   if (version !== editVersion.value || draftNode.value) return false
-  return commitDiagram(diagram, next, '图表已变化，请重新选择。')
+  if (!commitDiagram(diagram, next, '图表已变化，请重新选择。')) return false
+  if (message) showToast(message, 'success', true)
+  return true
 }
 
 function editNodeLabel(nodeId: string, nextLabel: string) {
