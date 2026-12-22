@@ -98,7 +98,7 @@ function keydown(event: KeyboardEvent) {
 <style scoped>
 .link-targets {
   position: absolute; inset: 0; z-index: 12; display: flex; align-items: center; gap: 10px;
-  padding: 4px 12px; font-size: 13px; color: #4338ca; background: #f2f4ff; container-type: inline-size;
+  padding: 4px 12px; font-size: 13px; color: #4338ca; background: #f2f4ff; container-type: size;
 }
 strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 25%; }
 .link-targets > svg, button { flex: none; }
@@ -113,7 +113,7 @@ input { color: var(--text-primary); border: none; outline: none; padding: 6px 0;
 button { margin-left: auto; display: flex; align-items: center; gap: 4px; border: none; border-radius: 7px; padding: 7px; color: inherit; background: none; cursor: pointer; }
 .back-link { margin-left: 0; max-width: 33%; color: #6d28d9; background: #ede9fe; font-weight: 600; }
 .back-link span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-@container (width < 850px) { .back-link + .instruction { display: none; } }
+@container (height < 58px) and (width < 850px) { .back-link + .instruction { display: none; } }
 button:hover { background: #e2e7ff; }
 .results {
   position: absolute; inset: calc(100% + 6px) -1px auto; min-width: min(220px, 48cqw); max-height: min(40vh, 280px);
@@ -124,5 +124,11 @@ button:hover { background: #e2e7ff; }
 [aria-selected=true] { color: #4338ca; background: #eef2ff; }
 small, p { display: block; font-size: 12px; color: var(--text-muted); }
 p { margin: 6px; }
-@container (width < 535px) { .instruction { display: none; } }
+@container (height < 58px) and (width < 535px) { .instruction { display: none; } }
+/* Split view already reserves two toolbar rows. Keep the click/escape
+   instructions in the second row without shifting the canvas. */
+@container (height >= 58px) {
+  .link-targets > :not(.instruction) { margin-bottom: 21px; }
+  .instruction { position: absolute; inset: auto 12px calc(50% - 29px); line-height: 16px; }
+}
 </style>
