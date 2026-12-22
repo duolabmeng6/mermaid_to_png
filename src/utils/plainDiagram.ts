@@ -1,27 +1,36 @@
 import type { DiagramExample } from '../types/diagram'
 
-// Offer a conversion only for unambiguous text. Never interpret embedded
-// Mermaid statements, front matter or Markdown fences as node definitions.
+const arrow = /(?:-{1,3}>|=>|→|⇒|➡️?|➜|⟶)/
+const marker = /^(?:[-+*•·]\s+|(?:\d+|[一二三四五六七八九十百]+)[、.)）．](?!\d)\s*|[（(](?:\d+|[一二三四五六七八九十百]+)[)）]\s*)/
+const diagram = /^(?:graph|flowchart(?:-elk)?|mindmap|sequenceDiagram|classDiagram|erDiagram|stateDiagram|gantt|pie|journey|timeline|gitGraph|quadrantChart|architecture|block|sankey|kanban|packet|xychart|json|C4\w+|subgraph|style|classDef|linkStyle)\b/i
+
+// Only propose conversion. The original text stays intact until explicitly applied.
 export function plainDiagram(input: string): DiagramExample | undefined {
-  if (input.length > 12000 || /[`~<>{}\[\];]|%%|^\s*(?:graph|flowchart|mindmap|sequenceDiagram|classDiagram|erDiagram)\b/i.test(input)) return
-  const text = input.trim()
-  const lines = text.split(/\r?\n/).filter(line => line.trim())
-  if (lines.length === 1) {
-    const steps = text.split(/→|->|=>/).map(step => step.trim())
-    if (steps.length < 2 || steps.length > 100 || steps.some(step => !step || step.endsWith('-'))) return
+  if (input.length > 12000 || /[`~<{}\[\];]|%%|^\s*(?:#|---)/m.test(input)) return
+  const lines = input.split(/\r?\n/).filter(line => line.trim())
+  if (!lines.length || lines.length > 100 || diagram.test(lines[0].trim())) return
+  const items = lines.map(line => ({
+    indent: line.match(/^\s*/)![0].replaceAll('\t', '    ').length,
+    text: line.trim().replace(marker, '').trim(),
+  }))
+  const base = Math.min(...items.map(item => item.indent))
+  if (items.every(item => item.indent === base)) {
+    const steps = items.flatMap(item => item.text.split(arrow).map(part => part.trim()))
+    if (steps.length < 2 || steps.length > 100 || steps.some(step => !step || step.includes('>'))) return
     const nodes = steps.map((step, i) => 'N' + i + '["' + step.replaceAll('"', '#quot;') + '"]')
     return { id: 'plain-flow', name: '文字流程图', code: 'flowchart TD\n  ' + nodes.join(' --> ') }
   }
-  if (lines.length < 2 || lines.length > 100 || /[()"]/.test(text)) return
-  const levels = [0]
+  if (items[0].indent !== base) return
+  const levels = [base]
   const code = ['mindmap']
-  for (const [i, line] of lines.entries()) {
-    const indent = line.match(/^\s*/)![0].replaceAll('\t', '    ').length
-    if (i && !indent) return
+  if (items.filter(item => item.indent === base).length > 1) code.push('  root((中心主题))')
+  const prefix = code.length === 2 ? '  ' : ''
+  for (const [i, { indent, text }] of items.entries()) {
+    if (!text || /[>"]/.test(text)) return
     if (indent > levels[levels.length - 1]) levels.push(indent)
     while (levels.length && levels[levels.length - 1] > indent) levels.pop()
     if (levels[levels.length - 1] !== indent || levels.length > 12) return
-    code.push('  '.repeat(levels.length) + 'N' + i + '[' + line.trim() + ']')
+    code.push(prefix + '  '.repeat(levels.length) + 'N' + i + '[' + text + ']')
   }
   return { id: 'plain-mind', name: '大纲脑图', code: code.join('\n') }
 }
