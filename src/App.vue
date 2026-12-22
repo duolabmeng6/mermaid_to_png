@@ -91,7 +91,13 @@ const pngScale = ref(storedSettings.pngScale)
 const pngPadding = ref(storedSettings.pngPadding)
 const editorCollapsed = ref(false)
 const sourceOnly = ref(false)
-watch(editorCollapsed, () => { sourceOnly.value = false })
+const viewKey = 'mermaid-image-studio:last-view'
+watch(editorCollapsed, collapsed => { if (collapsed) sourceOnly.value = false }, { flush:'sync' })
+watch([editorCollapsed, sourceOnly], ([canvas, source]) => {
+  try {
+    localStorage.setItem(viewKey, JSON.stringify({ id: documentId.value, mode: canvas ? 'canvas' : source ? 'source' : 'split' }))
+  } catch { /* Work normally when storage is unavailable. */ }
+})
 const isExporting = ref(false)
 const exportingType = ref<'svg' | 'zip' | ''>('')
 const activeDiagramIndex = ref(0)
@@ -279,7 +285,20 @@ const canStart = computed(() => {
   return welcome.value && code.value === defaultDiagramCode && doc?.title === '我的图表'
     && !doc.sync && !doc.pendingUpload && !doc.revisions?.length && !isExporting.value
 })
-watch(documentId, (_, previous) => { sourceOnly.value = false; if (previous !== 'legacy') welcome.value = false })
+watch(documentId, (id, previous) => {
+  if (previous !== 'legacy') {
+    sourceOnly.value = false
+    welcome.value = false
+    return
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(viewKey) ?? 'null')
+    if (saved?.id === id && code.value.trim()) {
+      editorCollapsed.value = saved.mode === 'canvas'
+      sourceOnly.value = saved.mode === 'source'
+    }
+  } catch { /* Ignore an unreadable view preference. */ }
+})
 const sync = useDavSync(documents, showToast)
 const configSync = useDavConfig(sync.directory, aiSettings, showToast)
 const previousDraft = computed(() => documents.active.value?.revisions?.find(item => item.code.trim()))
