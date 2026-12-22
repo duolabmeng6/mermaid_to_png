@@ -7,6 +7,7 @@ defineEmits<{ start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; a
 <template>
   <section aria-label="首次使用" class="welcome">
     <header><strong>今天想画点什么？</strong><button @click="$emit('dismiss')">跳过，直接编辑</button></header>
+    <p>试试右侧示例，双击节点改文字，单击节点后点「＋ 子节点」添加下一步。</p>
     <div>
       <button :disabled="disabled" @click="$emit('start', 'flowchart')"><Workflow />画流程图</button>
       <button :disabled="disabled" @click="$emit('start', 'mindmap')"><Network />画思维导图</button>
@@ -24,6 +25,7 @@ defineEmits<{ start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; a
 .welcome { margin: 8px 16px 12px; padding: 14px 16px 8px; background: linear-gradient(120deg,#f4f4ff,#f4faff); border: 1px solid #dce1fa; border-radius: 16px; color: var(--text-primary); }
 header, footer, button { display:flex; align-items:center; justify-content:space-between; gap:6px }
 header { font-size:16px; margin-bottom:9px }
+p { margin:0 0 10px; color:var(--text-secondary); font-size:12px; line-height:1.6 }
 footer { justify-content:center; gap:16px; margin-top:6px }
 button { border:0; background:transparent; color:var(--text-secondary); cursor:pointer; font:500 12px var(--font-sans); padding:5px; border-radius:8px }
 div { display:grid; grid-template-columns:repeat(2,1fr); gap:8px }
