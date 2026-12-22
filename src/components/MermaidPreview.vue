@@ -66,6 +66,7 @@ import PngExportPreview from './PngExportPreview.vue'
 import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import CanvasMap from './CanvasMap.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
+import LinkTargets from './LinkTargets.vue'
 import NodeColorBar from './NodeColorBar.vue'
 import MindmapOutline from './MindmapOutline.vue'
 import NodeAnnotationDialog from './NodeAnnotationDialog.vue'
@@ -525,20 +526,27 @@ const outputSizeLabel = computed(() => {
   return `${width} × ${height} px`
 })
 
-const linking = shallowRef<{ id: string; x: number; y: number }>()
+const linking = shallowRef<{ id: string; point?: { x: number; y: number } }>()
 function beginLink(id: string) {
-  const box = findEditableNodeById(id)?.getBoundingClientRect()
-  if (!box || !isDiagramInteractionCurrent()) return
+  if (!findEditableNodeById(id) || !isDiagramInteractionCurrent()) return
   hideEdgeTools()
-  linking.value = { id, x: box.right, y: box.bottom }
-  previewStage.value?.focus({preventScroll:true})
+  stopFullscreenHeaderTimer()
+  linking.value = { id }
 }
-watch([svgMarkup, dragMode, contextMenu], () => { linking.value = undefined })
+function endLink(to?: string) {
+  const from = linking.value?.id
+  linking.value = undefined
+  if (!from || !isDiagramInteractionCurrent()) return
+  findEditableNodeById(from)?.focus({ preventScroll: true })
+  if (to && to !== from && findEditableNodeById(to)) emit('connectNodes', from, to)
+  startFullscreenHeaderTimer()
+}
+watch([svgMarkup, dragMode, contextMenu, () => props.activeDiagramCode, () => props.activeDiagramIndex], () => { linking.value = undefined })
 const edgeDragLine = computed(() => {
   const link = linking.value
-  if (link) {
+  if (link?.point && !isDraggingPreview.value) {
     const box = findEditableNodeById(link.id)?.getBoundingClientRect()
-    if (box) return { x1: box.left + box.width/2, y1: box.top + box.height/2, x2:link.x, y2:link.y }
+    if (box) return { x1: box.left + box.width/2, y1: box.top + box.height/2, x2: link.point.x, y2: link.point.y }
   }
   const drag = nodeDrag.value
   if (!drag?.active || drag.mode !== 'edge') return null
@@ -637,7 +645,12 @@ function setPendingNodeFocus(id: string) {
   pendingNode = { id }
 }
 
+function clearLinkPointer() {
+  if (linking.value?.point) linking.value = { id: linking.value.id }
+}
+
 function handlePreviewScroll() {
+  clearLinkPointer()
   rememberPreviewPosition()
   syncInlineNodeEditorPosition()
   closeContextMenu()
@@ -716,9 +729,7 @@ function handlePreviewClick(event: MouseEvent) {
   }
   const node = getEditableNode(event.target)
   if (linking.value) {
-    const from = linking.value.id
-    linking.value = undefined
-    if (node?.dataset.id && node.dataset.id !== from) emit('connectNodes',from,node.dataset.id)
+    endLink(node?.dataset.id)
     return
   }
   if (event.button !== 0 || event.defaultPrevented) return
@@ -1525,7 +1536,10 @@ function handleContextMenuFocusout(event: FocusEvent) {
 }
 
 function handleDocumentPointerDown(event: PointerEvent) {
-  if (!previewPanel.value?.contains(event.target as Node)) cancelPendingFocus()
+  const target = event.target as Node
+  if (!previewPanel.value?.contains(target)) cancelPendingFocus()
+  if (linking.value && !previewStage.value?.contains(target) &&
+      !(target instanceof Element && target.closest('.link-targets'))) linking.value = undefined
   if (contextMenu.value && !contextMenuElement.value?.contains(event.target as Node) &&
       !contextMenu.value.invoker?.contains(event.target as Node)) {
     closeContextMenu()
@@ -1627,8 +1641,8 @@ function runEdgeAction(action: 'insert'|'edit'|'style') {
 }
 function handlePreviewPointerMove(event: PointerEvent) {
   if (linking.value) {
-    linking.value = {id:linking.value.id, x:event.clientX, y:event.clientY}
-    return
+    linking.value = { id: linking.value.id, point: { x: event.clientX, y: event.clientY } }
+    if (!previewDragState) return
   }
   revealEdge(event)
   if (updateNodeDrag(event)) return
@@ -1720,7 +1734,7 @@ function startFullscreenHeaderTimer() {
   if (!isFullscreen.value) return
   fullscreenHeaderTimer = window.setTimeout(() => {
     // A focused form field must stay visible even while the pointer is idle.
-    if (!colorBarOpen.value && !document.activeElement?.closest('.preview-header, .settings-bar')) fullscreenHeaderHidden.value = true
+    if (!linking.value && !colorBarOpen.value && !document.activeElement?.closest('.preview-header, .settings-bar')) fullscreenHeaderHidden.value = true
   }, 5_000)
 }
 
@@ -1757,7 +1771,7 @@ function releaseTabGuard() {
 
 function handlePreviewKeydown(event: KeyboardEvent) {
   if (linking.value && event.key === 'Escape') {
-    linking.value = undefined
+    endLink()
     event.preventDefault()
     return
   }
@@ -2122,7 +2136,9 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="settings-bar" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
+    <div class="settings-bar" :class="{ 'choosing-target': linking }" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
+      <LinkTargets v-if="linking" :source="activeDiagramCode" :from="linking.id" :caption="nodeCaption(linking.id)"
+        :nodes="searchableNodes" @choose="endLink" @cancel="endLink()" />
       <div class="select-control">
         <span title="更改整张图的配色和画风">主题</span>
         <StudioSelect v-model="theme" label="图表主题" compact palette :options="themeOptions" />
@@ -2242,7 +2258,7 @@ onBeforeUnmount(() => {
 
     <div class="preview-body">
       <div v-if="hoverEdge" class="line-tools" :style="{left:hoverEdge.left+'px',top:hoverEdge.top+'px'}"
-        @pointerenter="holdEdgeTools" @pointerleave="leaveEdge" @pointerdown.stop>
+        @pointerenter="holdEdgeTools" @pointerleave="leaveEdge(); clearLinkPointer()" @pointerdown.stop>
         <button @click="runEdgeAction('edit')">文字</button>
         <button v-if="canInsertFlowchartStep(activeDiagramCode, hoverEdge.target.edge)" @click="runEdgeAction('insert')">＋ 插入步骤</button>
         <button @click="runEdgeAction('style')">样式</button>
@@ -2251,7 +2267,6 @@ onBeforeUnmount(() => {
         <span class="drag-demo" aria-hidden="true">● ⇢</span>
         {{ nodeDrag?.targetNode ? '松开移到目标前方，需在同级内排序' : '拖动节点到同级节点前方 · 再点「退出排序模式」结束' }}
       </div>
-      <div v-if="linking" class="drawing-notice">点击要连接的节点 · Esc 取消</div>
       <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
       <div v-if="inlineEditingNode" id="inline-keys" class="node-keys inline-keys" :class="{ 'at-top': inlineEditingNode.hintAbove }">
         <span><kbd>Enter</kbd> 确认</span>
@@ -2280,7 +2295,7 @@ onBeforeUnmount(() => {
       tabindex="0"
       @wheel="handlePreviewWheel"
       @pointerdown="handlePreviewPointerDown"
-      @pointermove="handlePreviewPointerMove" @pointerleave="leaveEdge" @scroll="hideEdgeTools"
+      @pointermove="handlePreviewPointerMove" @pointerleave="leaveEdge(); clearLinkPointer()" @scroll="hideEdgeTools"
       @pointerup="handlePreviewPointerUp"
       @pointercancel="handlePreviewPointerCancel"
       @lostpointercapture="handlePreviewPointerCancel"
@@ -2898,6 +2913,11 @@ onBeforeUnmount(() => {
   box-shadow: 0 7px 16px rgb(184 61 85 / 24%);
 }
 
+/* Keep the stage and its targets stationary while the connection controls are open. */
+.preview-panel .settings-bar.choosing-target {
+  position: relative; z-index: 9; overflow: visible;
+}
+.choosing-target > :not(.link-targets) { visibility: hidden; }
 .settings-bar {
   display: flex;
   align-items: center;
