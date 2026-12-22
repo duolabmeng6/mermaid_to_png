@@ -415,3 +415,6 @@ button, select, textarea { font-family: inherit; }
   cursor: pointer;
 }
 .toast-undo:hover { background: #e0e4ff; }
+
+.workspace-grid.source-only { grid-template-columns: minmax(0,1fr); }
+.workspace-grid.source-only > :not(:first-child) { display:none; }

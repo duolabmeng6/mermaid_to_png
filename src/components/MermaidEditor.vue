@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { Code2 } from '@lucide/vue'
+const sourceOnly = defineModel<boolean>('sourceOnly')
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Code2,
+
   LoaderCircle,
   LayoutGrid,
   History,
@@ -250,8 +252,11 @@ watch(
   >
     <header class="panel-header editor-header">
       <div class="panel-title-wrap">
-        <span class="panel-icon panel-icon--purple"><Code2 :size="18" /></span>
-        <h2 id="editor-title" class="panel-title">Markdown / Mermaid</h2>
+        <div class="modes" v-if="!collapsed">
+          <button type="button" :aria-pressed="sourceOnly" @click="sourceOnly = true">源码</button>
+          <button type="button" :aria-pressed="!sourceOnly" @click="sourceOnly = false">分屏</button>
+        </div>
+        <h2 id="editor-title" class="visually-hidden">Markdown / Mermaid</h2>
       </div>
 
       <div class="editor-header-actions">
@@ -273,7 +278,7 @@ watch(
           :title="collapsed ? '展开代码面板' : '收起代码面板'"
           @click="emit('update:collapsed', !collapsed)"
         >
-          <span>{{ collapsed ? '源码编辑' : '只看画布' }}</span>
+          <span>{{ collapsed ? '源码编辑' : '画布' }}</span>
           <ChevronRight v-if="collapsed" :size="17" aria-hidden="true" />
           <ChevronLeft v-else :size="17" aria-hidden="true" />
         </button>
@@ -730,4 +735,7 @@ watch(
   flex-direction: column;
   margin-left: 0;
 }
+.modes { display:flex; padding:3px; border-radius:10px; background:#f1f4fa }
+.modes button { padding:5px 12px; color:#526080; background:none; border:none; border-radius:7px; cursor:pointer; font-size:13px }
+.modes button[aria-pressed=true] { background:white; color:var(--primary-strong); box-shadow:0 1px 4px #29336720 }
 </style>

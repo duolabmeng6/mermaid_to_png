@@ -89,6 +89,8 @@ const background = ref(storedSettings.background)
 const pngScale = ref(storedSettings.pngScale)
 const pngPadding = ref(storedSettings.pngPadding)
 const editorCollapsed = ref(false)
+const sourceOnly = ref(false)
+watch(editorCollapsed, () => { sourceOnly.value = false })
 const isExporting = ref(false)
 const exportingType = ref<'svg' | 'zip' | ''>('')
 const activeDiagramIndex = ref(0)
@@ -275,7 +277,7 @@ const canStart = computed(() => {
   return welcome.value && code.value === defaultDiagramCode && doc?.title === '我的图表'
     && !doc.sync && !doc.pendingUpload && !doc.revisions?.length && !isExporting.value
 })
-watch(documentId, (_, previous) => { if (previous !== 'legacy') welcome.value = false })
+watch(documentId, (_, previous) => { sourceOnly.value = false; if (previous !== 'legacy') welcome.value = false })
 const sync = useDavSync(documents, showToast)
 const configSync = useDavConfig(sync.directory, aiSettings, showToast)
 const previousDraft = computed(() => documents.active.value?.revisions?.find(item => item.code.trim()))
@@ -1068,6 +1070,7 @@ onBeforeUnmount(() => {
         :class="{
           'has-multiple-diagrams': diagrams.length > 1,
           'is-editor-collapsed': editorCollapsed,
+          'source-only': sourceOnly,
         }"
       >
         <MermaidEditor
@@ -1076,7 +1079,7 @@ onBeforeUnmount(() => {
           :model-value="code"
           @update:model-value="updateSource"
           @replace-all="beforeSourceReplacement"
-          v-model:collapsed="editorCollapsed"
+          v-model:collapsed="editorCollapsed" v-model:source-only="sourceOnly"
           :examples="diagramExamples"
           :issue="issue"
           :can-recover="!!recoveryCode"
