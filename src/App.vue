@@ -118,7 +118,7 @@ const previewTarget = computed(() => JSON.stringify([documentId.value, loadedRev
 // Local folding never enters documentContent, history, AI input or WebDAV.
 const localView = ref<string>()
 const exportScope = ref<'full' | 'visible'>('full')
-const draftNode = shallowRef<{ id: string; parent: string; source: string }>()
+const draftNode = shallowRef<{ id: string; parent: string | null; source: string }>()
 const viewCode = computed(() => draftNode.value?.source ?? localView.value ?? activeDiagramCode.value)
 const viewBlock = computed(() => activeDiagram.value && { ...activeDiagram.value, code: viewCode.value })
 const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fold:')
@@ -751,7 +751,7 @@ function insertNode(
     return null
   }
   const id = 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
-  if (tentative && afterNodeId) {
+  if (tentative) {
     // Only the canvas sees the placeholder. One confirmed edit reaches
     // source, undo, auto-save and sync, regardless of the time spent typing.
     draftNode.value = { id, parent: afterNodeId, source: inserted.source }

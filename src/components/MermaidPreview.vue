@@ -163,7 +163,7 @@ const props = defineProps<{
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean) => string | null
-  draftNode?: { id: string; parent: string }
+  draftNode?: { id: string; parent: string | null }
   errorMessage: string
   issueHint?: string
   isRendering: boolean
@@ -861,7 +861,7 @@ function cancelNewNode(restoreFocus: boolean) {
   if (!draft) return
   closeInlineNodeEditor(false)
   cancelPendingFocus()
-  if (restoreFocus) anchorInsertion(draft.parent, draft.parent)
+  if (restoreFocus && draft.parent) anchorInsertion(draft.parent, draft.parent)
   emit('cancelInsert')
 }
 
@@ -924,7 +924,7 @@ function saveInlineNodeLabel(restoreFocus = true) {
     return false
   }
   if (!restoreFocus) cancelPendingFocus()
-  else if (props.draftNode) anchorInsertion(editor.nodeId, props.draftNode.parent)
+  else if (props.draftNode?.parent) anchorInsertion(editor.nodeId, props.draftNode.parent)
   closeInlineNodeEditor(restoreFocus)
   return true
 }
@@ -1288,6 +1288,11 @@ function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'si
     nodeEditorDialog.value?.showModal()
     nodeEditorInput.value?.select()
   })
+}
+
+function quickInsert() {
+  closeContextMenu()
+  insertAndFocus('rectangle', '新节点', null, 'child', true)
 }
 
 function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling') {
@@ -2280,6 +2285,7 @@ onBeforeUnmount(() => {
             </template>
           </template>
           <template v-else-if="!isMindmapDiagram">
+            <DiagramMenuItem v-if="!contextMenu.nodeId" :icon="ListPlus" @click="quickInsert">快速添加并命名</DiagramMenuItem>
             <DiagramMenuItem v-for="option in nodeShapeOptions" :key="option.value" @click="openInsertNodeEditor(option.value)">
               <span class="node-shape-icon" :class="'node-shape-icon--' + option.value" aria-hidden="true" />
               {{ contextMenu.nodeId ? '后接' : '插入' }}{{ option.label }}
