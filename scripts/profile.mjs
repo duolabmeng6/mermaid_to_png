@@ -14,6 +14,14 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.addInitScript(() => {
+    window.firstDiagram = new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('.diagram .is-node-editable')) return
+        observer.disconnect()
+        resolve(performance.now())
+      })
+      observer.observe(document, { childList: true, attributes: true, subtree: true })
+    })
     // Measure from the actual click/input, excluding Playwright's actionability wait.
     window.measureUI = (trigger, selector, expected, event = 'click') => {
       window.measured = new Promise((resolve, reject) => {
@@ -54,7 +62,8 @@ try {
   }
   await page.goto(url)
   await page.locator('.diagram .is-node-editable').first().waitFor()
-  const editor = page.locator('.editor-panel textarea')
+  record('firstDiagram', await page.evaluate(() => window.firstDiagram))
+  const editor = page.locator('.code-input')
   const block = (letter, n) =>
     '~~~mermaid\nflowchart TD\n' +
     Array.from(
@@ -84,7 +93,7 @@ try {
     const key = 'Typed' + i
     await timers(
       'paste',
-      '.editor-panel textarea',
+      '.code-input',
       '.diagram .is-node-editable[data-id="' + key + 'root"]',
       '',
       () => editor.fill(block(key, 6)),
@@ -137,6 +146,14 @@ try {
     await page.locator('.diagram .is-node-editable[data-id="newNode1"]').waitFor()
     await page.keyboard.press('Escape')
     await page.locator('.inline-node-editor').waitFor({ state: 'hidden' })
+  }
+  for (let i = 0; i < 5; i++) {
+    const id = 'Root' + i
+    const graph = 'flowchart LR\n' + Array.from({ length: 100 }, (_, j) =>
+      id + ' -->|edge| N' + j + '[Node ' + j + ']').join('\n')
+    await timers('large', '.code-input', '.diagram .is-node-editable[data-id="' + id + '"]',
+      '', () => editor.fill(graph), 'input')
+    assert.equal(await page.locator('.edge-hit-area').count(), 100)
   }
   assert.deepEqual(errors, [])
   for (const [name, timings] of Object.entries(samples))

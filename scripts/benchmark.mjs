@@ -88,7 +88,7 @@ try {
       'flowchart LR\n' +
       Array.from({ length: 100 }, (_, j) => 'Root' + i + ' -->|edge| N' + j + '[Node ' + j + ']').join('\n')
     const start = performance.now()
-    await page.locator('textarea:visible').first().fill(source)
+    await page.locator('.code-input').fill(source)
     await page.waitForFunction(
       (id) =>
         document.querySelector('.is-node-editable[data-id="' + id + '"]') &&
