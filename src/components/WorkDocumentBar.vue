@@ -35,6 +35,7 @@ const offlineUrl = import.meta.env.MODE === 'production'
 const preparingOffline = ref(false)
 const downloadZip = ref(false)
 const emit = defineEmits<{
+  versions: []
   blankCreated: []
   cleared: [count: number]
   imported: [message: string]
@@ -403,7 +404,7 @@ async function submitAction() {
     <input ref="fileInput" type="file" :accept="documentTypes" hidden
       @change="readFile" @cancel="pickingLibrary = false" />
     <DocumentSync v-if="normalStatus" :sync="sync" :status="status" :disabled="busy" :invalid="diagramInvalid"
-      @cloud="saveToCloud()" @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
+      @versions="emit('versions')" @cloud="saveToCloud()" @manage="openManager('dav')" @settings="emit('settings', 'dav')" @show="syncAction = $event" />
     <span v-else role="status" class="save-status notice">{{ status }}
       <button v-if="documents.tabConflict.value" type="button" @click="syncAction = 'tabs'">对比版本</button>
       <button v-if="temporary" type="button" @click="requestExport">导出全部文档</button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import {
-  ChevronDown, Cloud, CloudUpload, FolderOpen, HardDrive, LoaderCircle, RefreshCw, Settings2, Split,
+  History, ChevronDown, Cloud, CloudUpload, FolderOpen, HardDrive, LoaderCircle, RefreshCw, Settings2, Split,
 } from '@lucide/vue'
 import StorageBadge from './StorageBadge.vue'
 import AutoUploadSwitch from './AutoUploadSwitch.vue'
@@ -11,11 +11,11 @@ import type { DavSync } from '../composables/useDavSync'
 import { MARKDOWN_EXTENSION } from '../utils/davMarkdown'
 
 const props = defineProps<{ sync: DavSync; status: string; disabled: boolean; invalid: boolean }>()
-const emit = defineEmits<{ cloud: []; manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
+const emit = defineEmits<{ versions: []; cloud: []; manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
 const { link, active, connected, connection, busy, saving, stateOf, error, conflict, online, save, setAutomatic, directory } = props.sync
 const { id, trigger, panel, open, close, native } = useFloatingPanel()
 const platform = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
-const time = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+const time = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', second: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 const { restoring, retrying, retryText, canRequest } = directory
 // An unverified first upload keeps its explicit verification action.
@@ -110,6 +110,15 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
           <small>{{ link ? '上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
         </div>
       </header>
+      <div class="local-record">
+        <div>
+          <strong>当前浏览器</strong>
+          <small v-if="active && status === '已保存'">本地更新 {{ time.format(new Date(active.updatedAt)) }}</small>
+          <small v-else>{{ status }}</small>
+        </div>
+        <button type="button" :disabled="disabled" @click="close(true); emit('versions')"><History :size="14" />查看版本</button>
+      </div>
+      <p v-if="invalid" class="note">当前源码有误，保存的草稿可能无法出图。可查看版本历史。</p>
       <DavAddress v-if="connected && connection" :address="connection.base" compact />
       <template v-if="waiting">
         <p v-if="error" role="alert" class="warning">{{ error }}</p>
@@ -190,6 +199,9 @@ button:enabled:hover, .save-status[aria-expanded=true] { background: var(--surfa
   border-radius: 15px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary);
   box-shadow: 0 14px 42px #19234a20, 0 3px 7px #19234a0a; overflow: auto; font-size: 13px;
 }
+.local-record { display:flex; align-items:center; justify-content:space-between; padding:10px; margin-bottom:12px; border-radius:10px; background:var(--surface-soft); }
+.local-record button { color:var(--primary-strong); font-size:12px; }
+.local-record strong { font-size:12px; }
 header { gap: 11px; margin-bottom: 15px; }
 header > div { min-width: 0; }
 .symbol { flex: none; padding: 9px; background: #eeefff; border-radius: 12px; display: flex; }

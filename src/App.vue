@@ -917,7 +917,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" :diagram-invalid="!!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
+      <WorkDocumentBar ref="documentBar" @versions="openSourceAction('history')" :diagram-invalid="!!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
         @blank-created="locateSource(1)"
         @upload-error="showToast($event, 'error')" @imported="showToast($event, 'success')"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
