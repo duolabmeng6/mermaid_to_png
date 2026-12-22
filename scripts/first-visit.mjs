@@ -9,6 +9,7 @@ await studio(async({page,button,ready,editor})=>{
  await page.keyboard.press('Escape')
  await button('画思维导图').click()
  await w.waitFor({state:'hidden'})
+ await button('展开源码面板').click()
  await ready()
  assert.match(await editor.inputValue(),/mindmap/)
  await page.reload();await ready()

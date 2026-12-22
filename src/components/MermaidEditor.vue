@@ -310,6 +310,7 @@ watch(
         </div>
       </div>
 
+      <slot />
       <div class="code-editor" :class="{ 'has-error': errorMessage }" :style="{ '--line-height': lineHeight + 'px' }">
         <div class="line-gutter" aria-hidden="true" :style="{ '--digits': String(lineCount).length }">
           <div :style="{ transform: 'translateY(' + (skipped * lineHeight - scrollTop) + 'px)' }">{{ numbers }}</div>
@@ -333,7 +334,6 @@ watch(
         />
       </div>
 
-      <slot />
       <div v-if="fenceLine" class="error-card fence-warning" role="status">
         <AlertTriangle :size="17" />
         <div>

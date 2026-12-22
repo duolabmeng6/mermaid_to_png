@@ -260,12 +260,14 @@ watch(code, () => { welcome.value = false })
 function firstNode(source: string, id: string) {
   if (!canStart.value) return
   updateSource(source)
+  editorCollapsed.value = true
   mermaidPreview.value?.setPendingNodeFocus(id)
 }
 function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
   if (!canStart.value) return
   updateSource(documentTemplates.find(item => item.id === kind)!.code)
   if (kind === 'blank') locateSource(1)
+  else editorCollapsed.value = true
 }
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
 const canStart = computed(() => {
@@ -1093,7 +1095,7 @@ onBeforeUnmount(() => {
           @versions="openSourceAction('history')"
           @clear="openSourceAction('clear')"
         >
-          <WelcomeCard v-if="canStart" @first="firstNode" :disabled="isExporting" :configured="aiReady"
+          <WelcomeCard v-if="canStart" @first="firstNode" @generate="updateSource($event)" :disabled="isExporting" :configured="aiReady"
             @start="startWelcome" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>
