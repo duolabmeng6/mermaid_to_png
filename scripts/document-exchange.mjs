@@ -148,7 +148,7 @@ try {
   const accept = await b.l('.document-bar > input[type=file]').getAttribute('accept')
   for (const suffix of ['.json', '.mmd', '.mermaid', '.md', '.markdown']) assert.ok(accept.split(',').includes(suffix))
   console.log('Markdown and Mermaid import · same document, distinct copy, same title, BOM, line endings and invalid UTF-8 OK')
-  const cases = (await readFile('docs/roadmap/CASES.md','utf8')).split(/^## F[123] ·/m).slice(1,4)
+  const cases = (await readFile('docs/roadmap/CASES.md','utf8')).replaceAll('\r\n','\n').split(/^## F[123] ·/m).slice(1,4)
     .map(section => section.match(/^(`{3,4})(?:markdown|text)\n([\s\S]*?)\n\1$/m)[2])
   for (const png of [false, true]) {
     const from = await device()
