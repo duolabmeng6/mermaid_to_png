@@ -70,3 +70,11 @@ describe('WebDAV Markdown 与同名配置', () => {
     }
   })
 })
+
+it('手绘只随配对 JSON 同步，Markdown 保留原文', () => {
+  const code = '# 审核\n~~~mermaid\nflowchart LR\n A --> B\n~~~'
+  const doc = createWorkDocument({ code, settings: { ...settings, nodeSizing: { ...settings.nodeSizing, look: 'handDrawn' } } })
+  const pair = splitDocument(serializeWorkDocument(doc))
+  expect(pair.markdown).toBe(code)
+  expect(joinDocument(pair.markdown, pair.config).settings.nodeSizing.look).toBe('handDrawn')
+})

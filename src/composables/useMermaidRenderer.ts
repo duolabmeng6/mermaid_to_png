@@ -7,7 +7,8 @@ import { RenderQueue } from '../utils/renderQueue'
 import { getThemePreset, isDarkMermaidTheme } from '../data/themePresets'
 import type { DiagramDimensions, MermaidTheme } from '../types/diagram'
 import { applyDiagramLayout, type DiagramLayout } from '../utils/applyDiagramLayout'
-import { getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
+import { isFlowchartSource } from '../utils/editFlowchartNode'
+import { sourceLook, getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
 import { radialLayout, type Position } from '../utils/radialLayout'
@@ -145,7 +146,11 @@ async function renderDiagram(
   const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
   if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
   const appearance = getAppearanceConfig(nodeSizing)
+  const flow = isFlowchartSource(source)
+  const explicit = flow ? sourceLook(source) : undefined
+  const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
   mermaid.initialize({
+    ...(hand ? { look: 'handDrawn', handDrawnSeed: 42 } : {}),
     ...appearance,
     ...(mindmapLayout ? { layout: mindmapLayout.layoutAlgorithm } : {}),
     // HTML labels produce foreignObject elements that block PNG export in Chromium.

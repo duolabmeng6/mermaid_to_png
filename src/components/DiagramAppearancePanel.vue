@@ -2,11 +2,20 @@
 import { FileDown, FileUp, Undo2, Redo2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { saveBlob } from '../utils/exportDiagram'
-import { appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
+import { sourceLook, appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
 import { appearancePresets, matchAppearancePreset, parseAppearance, serializeAppearance } from '../data/appearancePresets'
 
-const props = defineProps<{ modelValue: NodeSizing; mindmap: boolean }>()
+const props = defineProps<{ modelValue: NodeSizing; mindmap: boolean; source: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: NodeSizing] }>()
+const explicitLook = computed(() => sourceLook(props.source))
+function setLook(hand: boolean) {
+  const settings = { ...props.modelValue }
+  if (hand) settings.look = 'handDrawn'
+  else delete settings.look
+  message.value = ''
+  commit(settings)
+}
+
 const fileInput = ref<HTMLInputElement | null>(null)
 const message = ref('')
 const importing = ref(false)
@@ -14,7 +23,7 @@ const past = ref<NodeSizing[]>([])
 const future = ref<NodeSizing[]>([])
 
 function commit(settings: NodeSizing) {
-  if (Object.keys(settings).every(key => settings[key as keyof NodeSizing] === props.modelValue[key as keyof NodeSizing])) return
+  if (settings.look === props.modelValue.look && Object.keys(settings).every(key => settings[key as keyof NodeSizing] === props.modelValue[key as keyof NodeSizing])) return
   past.value.push({ ...props.modelValue })
   if (past.value.length > 50) past.value.shift()
   future.value = []
@@ -56,7 +65,7 @@ function update(key: keyof NodeSizing, event: Event) {
 
 function applyPreset(settings: NodeSizing) {
   message.value = ''
-  commit(settings)
+  commit(props.modelValue.look ? { ...settings, look: props.modelValue.look } : settings)
 }
 
 function exportSettings() {
@@ -86,6 +95,16 @@ async function importSettings(event: Event) {
 
 <template>
   <section class="appearance-panel" aria-label="图片排版设置">
+    <div class="appearance-presets look" role="group" aria-label="流程图画风">
+      <span>画风</span>
+      <span v-if="mindmap">手绘仅适用于流程图，脑图保持原样。</span>
+      <span v-else-if="explicitLook">由源码指定 · {{ explicitLook === 'handDrawn' ? '手绘' : '标准' }}</span>
+      <template v-else>
+        <button type="button" :aria-pressed="!modelValue.look" @click="setLook(false)">标准</button>
+        <button type="button" :aria-pressed="!!modelValue.look" @click="setLook(true)">手绘</button>
+        <span>仅应用于本文档的流程图</span>
+      </template>
+    </div>
     <div class="appearance-presets" role="group" aria-label="排版方案">
       <button v-for="preset in appearancePresets" :key="preset.id" type="button"
         :aria-pressed="presetId === preset.id" :title="preset.description"
@@ -116,6 +135,7 @@ async function importSettings(event: Event) {
 </template>
 
 <style scoped>
+.look { margin-bottom: 8px; font-size: 12px; }
 .appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--border); background: white; color: var(--text-secondary); }
 .appearance-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }

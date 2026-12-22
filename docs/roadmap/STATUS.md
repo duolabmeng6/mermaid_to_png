@@ -6,11 +6,11 @@
 |---|---|---|---|---|
 | [00A](tasks/00A.md) | 无 | Chrome 示例栏 | 已验收 | [b022ffc](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50956332347) 三尺寸单、双图及桌面矩阵通过 |
 | [00B](tasks/00B.md) | 无 | Firefox 首节点焦点 | 已验收 | [b372776](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957277480) Firefox 五轮与桌面矩阵通过 |
-| [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 待远端验证 | [33fd2dd](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50957990224) Chrome 字体安装取消，等待后续矩阵覆盖。四形状与导出通过 |
-| [01B](tasks/01B.md) | 01A | 选中节点浮栏 | 待远端验证 | [2365e90](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50959510909) 三尺寸、全屏、缩放、五组回归通过。Chrome 脑图导出刷新超时，本地复测通过，已重跑 |
+| [01A](tasks/01A.md) | 00A、00B | 已有节点换形 | 已验收 | 33fd2dd 四种形状、撤销和导出通过，后续 01B 桌面矩阵覆盖 |
+| [01B](tasks/01B.md) | 01A | 选中节点浮栏 | 已验收 | [2365e90](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50959510909) 三尺寸、全屏、缩放、键盘、桌面矩阵重跑通过 |
 | [02A](tasks/02A.md) | 01B | 单条连线外观 | 待远端验证 | [d4a03a7](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50960651143) Chrome 隐藏表单冲突已修复，browser 与 targets 复测通过 |
 | [02B](tasks/02B.md) | 02A | 线型与箭头 | 待远端验证 | [370f7b8](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50961223572) 九种组合实测，480 项、标签、目标、分组、双图隔离与撤销通过 |
-| [02C](tasks/02C.md) | 01B | 手绘风格 | 待前置 | — |
+| [02C](tasks/02C.md) | 01B | 手绘风格 | 待远端验证 | 483 项、17 主题、手绘拾取、标准还原、离线断网导出、配对 JSON、缩略图和 ZIP 通过 |
 | [03A](tasks/03A.md) | 02A、02B、02C | 可编辑 SVG 往返 | 待前置 | — |
 | [03B](tasks/03B.md) | 03A | 可编辑 PNG 往返 | 待前置 | — |
 | [04A](tasks/04A.md) | 03B | 编辑时锁定视图 | 待前置 | — |

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
-import { pick } from './picker.mjs'
+import { pick, choices } from './picker.mjs'
 
 const browser = await launch()
 try {
@@ -117,3 +117,37 @@ try {
     console.log('Studio selectors · swatches, keyboard, dialogs and fullscreen OK', fallback ? 'fallback' : 'native')
   }
 } finally { await browser.close() }
+import { studio } from './studio.mjs'
+await studio(async ({page,load,editor,ready,node,button})=>{
+ const code = 'flowchart LR\n A[确认申请材料是否完整并完成后续审核] -.-> B{通过吗}\n style A fill:#ffeded,stroke:#dd4422'
+ await load(code)
+ await page.locator('[aria-controls=diagram-appearance-panel]').click()
+ await button('手绘').click()
+ await ready()
+ const theme=page.getByRole('combobox',{name:'图表主题'})
+ const values = await choices(theme)
+ assert.equal(values.length,17)
+ for (const value of values) {
+   await pick(theme,value)
+   await ready()
+   assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
+   assert.equal(await page.locator('.diagram path.edge-hit-area').count(),1)
+ }
+ await node('B').click()
+ await page.getByRole('group',{name:'节点快捷操作'}).waitFor()
+ await page.locator('.diagram path.edge-hit-area').press('Enter')
+ await page.getByLabel('连接线文字',{exact:true}).waitFor()
+ await page.keyboard.press('Escape')
+ await page.reload()
+ await ready()
+ assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
+ await page.locator('[aria-controls=diagram-appearance-panel]').click()
+ await button('标准').click()
+ await ready()
+ assert.notEqual(await node('A').getAttribute('data-look'),'handDrawn')
+ assert.equal(await editor.inputValue(),code)
+ await button('撤销排版').click()
+ await ready()
+ assert.equal(await node('A').getAttribute('data-look'),'handDrawn')
+ console.log('17 themes, rough targets, reload, classic and undo OK')
+})

@@ -141,3 +141,18 @@ it('手动选择脑图布局保留 Mermaid 的保护配置，跟随源码时不�
   }
   expect(mocked.mermaidAPI.defaultConfig.secure).toEqual(['secure', 'securityLevel', 'maxEdges'])
 })
+
+it('手绘与标准缓存隔离，源码画风优先，非流程图保持原样', async () => {
+  const source = 'flowchart LR\n H[手绘测试] -.-> Y{申请通过}'
+  const hand = readDiagramAppearance({ look: 'handDrawn' })
+  await renderMermaidDiagram(source, 'default', 'source', hand)
+  expect(mocked.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ look: 'handDrawn', handDrawnSeed: 42 }))
+  await renderMermaidDiagram(source, 'default')
+  expect(mocked.initialize.mock.calls.at(-1)?.[0].look).not.toBe('handDrawn')
+  await renderMermaidDiagram(source, 'default', 'source', hand)
+  expect(mocked.render).toHaveBeenCalledTimes(2)
+  for (const code of ['sequenceDiagram\n A->>B:你好', '---\nconfig:\n  look: classic\n---\n' + source, '%%{init: {"look":"classic"}}%%\n' + source]) {
+    await renderMermaidDiagram(code, 'default', 'source', hand)
+    expect(mocked.initialize.mock.calls.at(-1)?.[0].look).not.toBe('handDrawn')
+  }
+})

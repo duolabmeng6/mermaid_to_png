@@ -257,3 +257,12 @@ it('发布后读回其他标签的数据时不报告保存成功', () => {
     expect(data.get(LIBRARY_KEY)).toBe(remote)
   }))
 })
+
+it('旧文档保持标准，手绘排版随文档往返', () => {
+  const original = createWorkDocument(content, '画风')
+  expect(original.settings.nodeSizing.look).toBeUndefined()
+  original.settings.nodeSizing.look = 'handDrawn'
+  const restored = importWorkDocument(serializeWorkDocument(original))
+  expect(restored.settings.nodeSizing.look).toBe('handDrawn')
+  expect(restored.code).toBe(original.code)
+})

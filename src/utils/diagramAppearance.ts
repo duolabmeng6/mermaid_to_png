@@ -1,6 +1,15 @@
 import type { MermaidConfig } from 'mermaid'
 
+import { diagramHeader } from './mermaidSourceLines'
+
+export function sourceLook(source: string) {
+  const start = diagramHeader(source)?.start ?? 0
+  const header = source.slice(0, start).replace(/^\s*%%(?!\{).*$/gm, '')
+  return header.match(/(?:^|[,{\s])["']?look["']?\s*:\s*["']?(classic|handDrawn)\b/m)?.[1]
+}
+
 export interface NodeSizing {
+  look?: 'handDrawn'
   width: number | null
   padding: number | null
   fontSize: number | null
@@ -18,11 +27,13 @@ export const appearanceLimits = {
 
 export function readDiagramAppearance(value: unknown): NodeSizing {
   const source = value && typeof value === 'object' ? value as Record<string, unknown> : {}
-  return Object.fromEntries(Object.entries(appearanceLimits).map(([key, [min, max]]) => {
+  const settings = Object.fromEntries(Object.entries(appearanceLimits).map(([key, [min, max]]) => {
     const number = source[key]
     return [key, typeof number === 'number' && Number.isFinite(number) &&
       Number.isInteger(number) && number >= min && number <= max ? number : null]
   })) as unknown as NodeSizing
+  if (source.look === 'handDrawn') settings.look = source.look
+  return settings
 }
 
 /** Only native Mermaid options; layout and label measurement remain Mermaid's responsibility. */
