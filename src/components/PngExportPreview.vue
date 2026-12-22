@@ -97,6 +97,7 @@ async function renderPreview() {
 }
 const editable = ref(false)
 const saving = ref(false)
+watch(editable, () => { copyMessage.value = '' })
 async function saveEditable() {
   const blob = previewBlob
   if (!blob || props.embedDisabled || saving.value || props.disabled) return
@@ -157,49 +158,55 @@ defineExpose({ open })
       <button type="button" @click="close" autofocus aria-label="关闭" title="关闭"><X :size="18" /></button>
     </header>
     <div class="png-preview-actions">
-      <strong>导出设置</strong>
-      <div v-if="highestAvailableScale" class="uses" role="group" aria-label="导出用途">
-        <button v-for="item in uses" :key="item.name" type="button"
-          :aria-pressed="scale === item.scale && padding === item.padding"
-          @click="chooseUse(item)">{{ item.name }}</button>
+      <div class="png-options">
+        <strong>导出设置</strong>
+        <div v-if="highestAvailableScale" class="uses" role="group" aria-label="导出用途">
+          <button v-for="item in uses" :key="item.name" type="button"
+            :aria-pressed="scale === item.scale && padding === item.padding"
+            @click="chooseUse(item)">{{ item.name }}</button>
+        </div>
+        <ExportNameField v-model="filename" :suggestion="suggestion" extension="png" />
+        <div v-if="highestAvailableScale" class="png-quality">
+          <div class="png-setting">
+            <span>清晰度</span>
+            <StudioSelect v-model="scale" label="PNG 清晰度" :options="scaleOptions" />
+          </div>
+          <div class="png-setting">
+            <span>四周留白</span>
+            <StudioSelect v-model="padding" label="PNG 四周留白" :options="paddingOptions" />
+          </div>
+        </div>
+        <span v-if="highestAvailableScale && highestAvailableScale < 4">当前图最高支持 {{ highestAvailableScale }}×</span>
+        <div class="defaults" v-if="highestAvailableScale" role="status">
+          <template v-if="changed">
+            <span>仅本次导出</span>
+            <button type="button" @click="saveDefaults" :disabled="!imageUrl || disabled"
+              title="此文档后续导出的 PNG 和 ZIP 将沿用这组设置，并随文档同步">保存为文档设置</button>
+          </template>
+          <span v-else><Check :size="14" />已使用文档设置</span>
+        </div>
+        <div class="output-info">
+          <strong>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
+          <span v-if="backgroundColor === 'transparent'">透明背景 · 棋盘格仅用于预览</span>
+          <span v-else><i :style="{ backgroundColor }" />背景色 {{ backgroundColor }}</span>
+        </div>
+        <label class="embed-option" :title="diagramTitle"><input v-model="editable" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
+        <span v-if="embedDisabled">请切换到完整脑图后再包含源码。</span>
+        <span v-else-if="editable">下载原图可导回编辑，复制图片不含源码。文件包含文档标题、源码、出图设置、注释和折叠内容，不含工坊备注和资料链接。转发压缩可能丢失源码。</span>
+        <span v-else>普通 PNG 适合分享。想以后导回编辑，请勾选上方选项并下载原图。</span>
       </div>
-      <ExportNameField v-model="filename" :suggestion="suggestion" extension="png" />
-      <div v-if="highestAvailableScale" class="png-setting">
-        <span>清晰度</span>
-        <StudioSelect v-model="scale" label="PNG 清晰度" :options="scaleOptions" />
-      </div>
-      <div v-if="highestAvailableScale" class="png-setting">
-        <span>四周留白</span>
-        <StudioSelect v-model="padding" label="PNG 四周留白" :options="paddingOptions" />
-      </div>
-      <span v-if="highestAvailableScale && highestAvailableScale < 4">当前图最高支持 {{ highestAvailableScale }}×</span>
-      <div class="defaults" v-if="highestAvailableScale" role="status">
-        <template v-if="changed">
-          <span>仅本次导出</span>
-          <button type="button" @click="saveDefaults" :disabled="!imageUrl || disabled"
-            title="此文档后续导出的 PNG 和 ZIP 将沿用这组设置，并随文档同步">保存为文档设置</button>
-        </template>
-        <span v-else><Check :size="14" />已使用文档设置</span>
-      </div>
-      <div class="output-info">
-        <strong>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
-        <span v-if="backgroundColor === 'transparent'">透明背景 · 棋盘格仅用于预览</span>
-        <span v-else><i :style="{ backgroundColor }" />背景色 {{ backgroundColor }}</span>
-      </div>
-      <label class="embed-option"><input v-model="editable" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
-      <span v-if="embedDisabled">请切换到完整脑图后再包含源码。</span>
-      <span v-else-if="editable">仅下载文件含「{{ diagramTitle }}」的标题、源码和文档出图设置。注释和折叠内容会公开，工坊备注与资料链接会移除。第三方处理可能丢失源码。</span>
-      <span v-else>普通 PNG 适合分享，无法导回编辑。若要继续编辑，请勾选上方选项并下载。</span>
-      <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
-      <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
-        <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}
-      </button>
-      <button v-if="imageUrl && editable" class="save-editable" type="button" :disabled="saving || embedDisabled" @click="saveEditable">
-        <Download :size="16" />{{ saving ? '正在打包…' : '下载可编辑 PNG' }}
-      </button>
-      <a v-else-if="imageUrl" :href="imageUrl" :download="downloadBase(filename, suggestion) + '.png'">
-        <Download :size="16" aria-hidden="true" />下载这张 PNG
-      </a>
+      <footer>
+        <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
+        <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
+          <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}
+        </button>
+        <button v-if="imageUrl && editable" class="save-editable" type="button" :disabled="saving || embedDisabled" @click="saveEditable">
+          <Download :size="16" />{{ saving ? '正在打包…' : '下载可编辑 PNG' }}
+        </button>
+        <a v-else-if="imageUrl" :href="imageUrl" :download="downloadBase(filename, suggestion) + '.png'">
+          <Download :size="16" aria-hidden="true" />下载这张 PNG
+        </a>
+      </footer>
     </div>
     <div class="preview-tools">
       <button type="button" :disabled="!imageUrl" :aria-pressed="actualSize" @click="actualSize = !actualSize">
@@ -225,7 +232,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #6366f1; outline-offs
   height: min(760px, 88dvh);
   padding: 0;
   white-space: normal;
-  grid-template: 58px minmax(0, 1fr) 48px / minmax(0, 1fr) 282px;
+  grid-template: 58px minmax(0, 1fr) 48px / minmax(0, 1fr) 328px;
 }
 .png-preview-dialog[open] { display: grid; }
 header, .preview-tools, .output-info span, button, a { display: flex; align-items: center; gap: 8px; }
@@ -234,26 +241,33 @@ header { grid-column: 1 / -1; padding: 0 18px; color: var(--primary-strong); bor
 h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
 .png-preview-actions {
   grid-area: 2 / 2 / 4 / 3;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 19px 22px;
-  overflow-y: auto;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   border-left: 1px solid var(--border);
   font-size: 14px;
 }
+.png-options {
+  display: flex; flex-direction: column; gap: 12px; padding: 18px;
+  min-width: 0; overflow-y: auto; overscroll-behavior: contain;
+}
+.png-quality, footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+footer { padding: 14px 16px; border-top: 1px solid var(--border); background: var(--surface); }
+footer :is(button, a) { padding-inline: 6px; gap: 6px; }
+.copy-message { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.png-options > span { line-height: 1.6; }
 .png-setting { display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); }
 .defaults, .defaults span { display: flex; align-items: center; gap: 5px; }
 .defaults { justify-content: space-between; min-height: 28px; font-size: 12px; color: var(--text-muted); }
 .png-preview-actions .defaults button { font-size: 12px; min-height: 28px; padding: 4px 8px; border: 0; background: #eef0ff; color: var(--primary-strong); }
-.output-info { display: grid; gap: 6px; border-radius: 8px; background: var(--surface-soft); padding: 12px; margin-bottom: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.output-info { display: grid; gap: 6px; border-radius: 8px; background: var(--surface-soft); padding: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .output-info i { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; }
-.output-info span, .copy-message, .png-preview-actions > span { margin: 0; font-size: 12px; color: var(--text-muted); }
+.output-info span, .copy-message, .png-options > span { margin: 0; font-size: 12px; color: var(--text-muted); }
 .png-preview-actions :is(button, a) { justify-content: center; min-height: 39px; font-size: 13px; }
 dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { background: var(--surface-hover); color: var(--primary-strong); }
-.embed-option { font-size: 13px; cursor: pointer; }
+.embed-option { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.embed-option input { accent-color: var(--primary-strong); margin: 0; width: 16px; height: 16px; }
 a, .save-editable { color: white; background: var(--primary-strong); border-color: transparent; }
-a:hover { background: #403ec3; }
+a:hover, dialog .save-editable:enabled:hover { background: #403ec3; color: white; }
 .preview-tools { grid-area: 3 / 1; justify-content: center; border-top: 1px solid var(--border); }
 .preview-tools button { border: 0; }
 .png-preview-image { grid-area: 2 / 1; overflow: auto; display: flex; padding: 20px; --grid-color: #e7eaf1; }
@@ -263,7 +277,7 @@ img { flex: none; max-width: 100%; max-height: 100%; margin: auto; object-fit: c
 .is-actual img { max-width: none; max-height: none; }
 .png-preview-image p { margin: auto; padding: 12px; background: var(--surface); font-size: 13px; }
 @media (max-height: 800px) {
-  .png-preview-actions { gap: 9px; padding-block: 14px; }
+  .png-options { gap: 9px; padding-block: 14px; }
 }
 .uses { display:flex; gap:4px }
 .png-preview-actions .uses button { flex:1 0 auto; padding:4px; min-height:30px; cursor:pointer }

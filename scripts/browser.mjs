@@ -338,6 +338,15 @@ try {
     const save = await dialog.locator('a[download]').boundingBox()
     assert.ok(preview.x + preview.width <= settings.x && settings.x + settings.width <= width)
     assert.ok(Math.abs(copy.width - save.width) < 1 && save.y + save.height <= height)
+    // Changing the disclosure must not push either action below a scroll fold.
+    const editable = dialog.getByLabel('包含可编辑源码')
+    await editable.check()
+    const download = await button('下载可编辑 PNG').boundingBox()
+    const border = await dialog.boundingBox()
+    assert.ok(download.y + download.height <= border.y + border.height && download.x + download.width <= border.x + border.width)
+    assert.deepEqual(download, save)
+    assert.deepEqual(await button('复制图片').boundingBox(), copy)
+    await editable.uncheck()
     await inspect('png' + width)
     await escape()
   }
