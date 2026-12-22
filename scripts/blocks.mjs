@@ -26,6 +26,19 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
   const undo = button('撤销上一步操作')
   const redo = button('重做上一步操作')
   await load(same)
+  await page.locator('.thumbnail-svg').nth(2).waitFor()
+  // A cached block should replace the SVG in one update. The previous
+  // canvas must not be torn down, even for visually identical graphs.
+  const cachedSwap = await cards.nth(1).evaluate(async button => {
+    const surface = document.querySelector('.diagram')
+    const oldId = surface.querySelector('svg').id
+    button.click()
+    await Promise.resolve()
+    return { sameSurface: document.querySelector('.diagram') === surface,
+      freshId: !!surface.querySelector('svg') && oldId !== surface.querySelector('svg').id }
+  })
+  assert.deepEqual(cachedSwap, { sameSurface: true, freshId: true })
+  await pick(0)
   await fc.assert(
     fc.asyncProperty(
       fc.nat(2),

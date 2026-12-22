@@ -57,6 +57,16 @@ function nextId() {
   return `mermaid-diagram-${Date.now()}-${++renderSequence}`
 }
 
+// The Gantt today marker and font metrics can change without a source edit.
+const canReuse = (source: string) => !/^\s*gantt\b/m.test(source) && document.fonts?.status !== 'loading'
+function materialize(template: Template, mounted: boolean): RenderedMermaidDiagram {
+  // Each mounted SVG needs its own namespace, including CSS and url(#marker).
+  // Blob thumbnails and exports are isolated. Keep the original bytes for
+  // PNG reuse across visits to a diagram, even when its live ID changes.
+  const svg = mounted ? template.svg.replaceAll(template.id, nextId()) : template.svg
+  return { svg, exportSvg: template.svg, positions: template.positions, dimensions: { ...template.dimensions } }
+}
+
 export async function renderMermaidDiagram(
   source: string,
   selectedTheme: MermaidTheme,
@@ -66,8 +76,7 @@ export async function renderMermaidDiagram(
 ): Promise<RenderedMermaidDiagram> {
   const sizing = readDiagramAppearance(nodeSizing)
   const key = renderKey(source, selectedTheme, layout, sizing)
-  // Gantt diagrams can include a moving today marker and depend on the viewport.
-  const reusable = !/^\s*gantt\b/m.test(source) && document.fonts?.status !== 'loading'
+  const reusable = canReuse(source)
   const cached = () => reusable ? templates.get(key) : undefined
   const priority = options.priority ?? 'preview'
   let fresh = false
@@ -87,11 +96,7 @@ export async function renderMermaidDiagram(
   }, priorities[priority], options.signal)
 
   options.signal?.throwIfAborted()
-  // Each mounted SVG needs its own namespace, including CSS and url(#marker).
-  // Blob thumbnails and exports are isolated. Keep the original bytes for
-  // PNG reuse across visits to a diagram, even when its live ID changes.
-  const svg = fresh || priority !== 'preview' ? template.svg : template.svg.replaceAll(template.id, nextId())
-  return { svg, exportSvg: template.svg, positions: template.positions, dimensions: { ...template.dimensions } }
+  return materialize(template, !fresh && priority === 'preview')
 }
 
 export function useMermaidRenderer(
@@ -111,43 +116,41 @@ export function useMermaidRenderer(
   // The document bar restores the saved document before this hook runs.
   onMounted(() => {
     watch([code, theme, layout, nodeSizing, target, attempt], ([source, selectedTheme, selectedLayout, sizing, owner], previous, cleanup) => {
-      // A last good render is only a typing aid for the same document and block.
       const switched = owner !== previous[4]
-      if (switched || !source.trim()) {
-        lastGood.value = ''
+      const empty = !source.trim()
+      if (switched || empty) {
+        lastGood.value = errorMessage.value = ''
         preview.value = null
+      }
+      const publish = (result: RenderedMermaidDiagram) => {
+        if (source === savedCode.value) lastGood.value = source
+        preview.value = result
         errorMessage.value = ''
-      }
-      if (!source.trim()) {
         isRendering.value = false
-        return
       }
+      // Publish cache hits during this update. A separate loading frame would
+      // tear down the previous SVG and its controls before replacing them.
+      if (empty) { isRendering.value = false; return }
+      const key = renderKey(source, selectedTheme, selectedLayout, readDiagramAppearance(sizing))
+      const hit = canReuse(source) && templates.get(key)
+      if (hit) return publish(materialize(hit, true))
+
       const controller = new AbortController()
       const { signal } = controller
       isRendering.value = true
-      const run = async () => {
-        try {
-          const positions = !switched && previous[1] === selectedTheme && previous[2] === selectedLayout && previous[3] === sizing
-            ? preview.value?.positions : undefined
-          const result = await renderMermaidDiagram(source, selectedTheme, selectedLayout, sizing, { signal, positions })
+      const positions = !switched && previous[1] === selectedTheme && previous[2] === selectedLayout && previous[3] === sizing
+        ? preview.value?.positions : undefined
+      const run = () => renderMermaidDiagram(source, selectedTheme, selectedLayout, sizing, { signal, positions }).then(
+        result => { if (!signal.aborted) publish(result) },
+        error => {
           if (signal.aborted) return
-          if (source === savedCode.value) lastGood.value = source
-          preview.value = result
-          errorMessage.value = ''
-        } catch (error) {
-          if (!signal.aborted) errorMessage.value = formatMermaidError(error)
-        } finally {
-          if (!signal.aborted) isRendering.value = false
-        }
-      }
-      // Debounce small edits only. Pasting, undoing cached work and switching
-      // settings should not wait for a typing pause.
-      const delay = !switched && isSmallEdit(previous[0], source) && !templates.get(renderKey(source, selectedTheme, selectedLayout, sizing))
+          errorMessage.value = formatMermaidError(error)
+          isRendering.value = false
+        },
+      )
+      const delay = !switched && isSmallEdit(previous[0], source)
       const timer = delay ? window.setTimeout(run, RENDER_DELAY) : undefined
-      cleanup(() => {
-        controller.abort()
-        window.clearTimeout(timer)
-      })
+      cleanup(() => { controller.abort(); window.clearTimeout(timer) })
       if (!delay) void run()
     }, { immediate: true })
   })
