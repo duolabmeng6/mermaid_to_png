@@ -29,7 +29,7 @@ watchEffect(cleanup => {
       { left: x - width - 6, top: center }, { left: x + box.width + 6, top: center },
     ].filter(pos => pos.left >= 4 && pos.top >= 4 && pos.left + width <= stage.clientWidth - 4 && pos.top + height <= stage.clientHeight - 4)
     if (!candidates.length) { element.style.visibility = 'hidden'; return }
-    const others = [...stage.querySelectorAll<SVGGElement>('g.is-node-editable')].filter(node => node !== anchor).map(node => node.getBoundingClientRect())
+    const others = [...stage.querySelectorAll<SVGGElement>('g.is-node-editable, g.edgeLabel')].filter(node => node !== anchor).map(node => node.getBoundingClientRect())
     const overlap = (pos: { left: number; top: number }) => others.reduce((sum, r) => {
       const l = r.left - view.left - stage.clientLeft, t = r.top - view.top - stage.clientTop
       return sum + Math.max(0, Math.min(pos.left + width, l + r.width) - Math.max(pos.left, l)) *
@@ -59,13 +59,13 @@ watchEffect(cleanup => {
     <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')"><Palette />颜色</button>
     <button v-if="!mindmap" type="button" @click="$emit('appearance')"><SlidersHorizontal />外观</button>
     <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />子节点</button>
-    <button type="button" @click="$emit('menu', $event, false)"><Ellipsis />更多</button>
+    <button type="button" title="更多" aria-label="更多" @click="$emit('menu', $event, false)"><Ellipsis /></button>
   </div>
 </template>
 
 <style scoped>
 .node-quick { position:absolute; z-index:4; display:flex; padding:3px; border:1px solid #dae0f0; border-radius:11px; box-shadow:0 4px 16px #19285024; background:white; white-space:nowrap }
-button { display:flex; align-items:center; gap:4px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 8px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
+button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
 .add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }
 button:disabled { opacity:.45; cursor:default }
