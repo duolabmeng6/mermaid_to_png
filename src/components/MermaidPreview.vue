@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
-  AlertTriangle,
+  SlidersHorizontal, AlertTriangle,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
   FileArchive,
@@ -1951,7 +1951,7 @@ onBeforeUnmount(() => {
 
     <div class="settings-bar" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
       <div class="select-control">
-        <span>图表主题</span>
+        <span>主题</span>
         <StudioSelect v-model="theme" label="图表主题" compact palette :options="themeOptions" />
       </div>
 
@@ -1960,35 +1960,38 @@ onBeforeUnmount(() => {
         <StudioSelect v-model="displayedLayout" compact :label="isMindmapDiagram ? '脑图布局' : '流程图排版'" :options="layoutChoices" />
       </div>
 
+      <div class="select-control">
+        <span>背景</span>
+        <StudioSelect v-model="background" label="图片背景" compact :options="backgroundOptions" style="--choice-width: 92px" />
+      </div>
+
       <button v-if="supportsNodes" type="button"
         class="reset-view-button" :aria-expanded="appearancePanelOpen" aria-controls="diagram-appearance-panel"
-        @click="appearancePanelOpen = !appearancePanelOpen">图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
+        @click="appearancePanelOpen = !appearancePanelOpen"
+        title="图片排版设置"><SlidersHorizontal :size="14" />图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
 
-      <button v-if="supportsNodes" type="button" class="reset-view-button node-actions"
-        :disabled="!previewReady || (isMindmapDiagram && !selectedNodeIds.size)"
-        :title="selectedNodeIds.size ? '操作选中的节点' : isMindmapDiagram ? '请先选中一个脑图节点' : '在画布上插入独立节点'"
-        :aria-label="selectedNodeIds.size > 1 ? '节点操作（' + selectedNodeIds.size + '）' : nodeAction"
-        aria-haspopup="menu" :aria-expanded="selectedMenuOpen" v-bind="menuCommand"
-        @pointerdown="selectedMenuOpen && $event.preventDefault()" @click.prevent="openSelectedNodeMenu"
-        @focusout="selectedMenuOpen && handleContextMenuFocusout($event)" @keydown.down.prevent="openSelectedNodeMenu"
-        @keydown.esc="selectedMenuOpen && closeContextMenu(true)">
-        {{ nodeAction }}
-        <span v-if="selectedNodeIds.size > 1" class="node-count" aria-hidden="true">{{ selectedNodeIds.size }}</span>
-        <ChevronDown v-else :size="14" aria-hidden="true" />
-      </button>
+      <div v-if="supportsNodes" class="node-tools" role="group" aria-label="节点工具">
+        <button type="button" class="reset-view-button node-actions"
+          :disabled="!previewReady || (isMindmapDiagram && !selectedNodeIds.size)"
+          :title="selectedNodeIds.size ? '操作选中的节点' : isMindmapDiagram ? '请先选中一个脑图节点' : '在画布上插入独立节点'"
+          :aria-label="selectedNodeIds.size > 1 ? '节点操作（' + selectedNodeIds.size + '）' : nodeAction"
+          aria-haspopup="menu" :aria-expanded="selectedMenuOpen" v-bind="menuCommand"
+          @pointerdown="selectedMenuOpen && $event.preventDefault()" @click.prevent="openSelectedNodeMenu"
+          @focusout="selectedMenuOpen && handleContextMenuFocusout($event)" @keydown.down.prevent="openSelectedNodeMenu"
+          @keydown.esc="selectedMenuOpen && closeContextMenu(true)">
+          {{ nodeAction }}
+          <span v-if="selectedNodeIds.size > 1" class="node-count" aria-hidden="true">{{ selectedNodeIds.size }}</span>
+          <ChevronDown v-else :size="14" aria-hidden="true" />
+        </button>
 
-      <button v-if="isFlowchart" ref="colorButton" type="button" class="reset-view-button color-toggle"
-        :disabled="!previewReady || !!draftNode || !editableNodes.size" :aria-expanded="colorBarOpen"
-        aria-controls="node-colors" title="修改流程图节点颜色，按住 Shift 点击可多选"
-        @click="toggleColors" @keydown.esc.prevent="colorBarOpen && toggleColors()">
-        <Palette :size="15" aria-hidden="true" />颜色<ChevronDown :size="13" aria-hidden="true" />
-      </button>
+        <button v-if="isFlowchart" ref="colorButton" type="button" class="reset-view-button color-toggle"
+          :disabled="!previewReady || !!draftNode || !editableNodes.size" :aria-expanded="colorBarOpen"
+          aria-controls="node-colors" title="修改流程图节点颜色，按住 Shift 点击可多选"
+          @click="toggleColors" @keydown.esc.prevent="colorBarOpen && toggleColors()">
+          <Palette :size="15" aria-hidden="true" />颜色<ChevronDown :size="13" aria-hidden="true" />
+        </button>
 
-      <button v-if="isMindmapDiagram" type="button" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
-
-      <div class="select-control">
-        <span>图片背景</span>
-        <StudioSelect v-model="background" label="图片背景" compact :options="backgroundOptions" style="--choice-width: 92px" />
+        <button v-if="isMindmapDiagram" type="button" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
       </div>
 
       <div class="select-control">
@@ -1997,8 +2000,8 @@ onBeforeUnmount(() => {
           @update:model-value="zoomFromMenu" />
       </div>
 
-      <button class="reset-view-button" type="button" title="重置缩放和位置，查看整张图" @click="updatePreviewZoom('fit')">
-        重新适应窗口
+      <button class="reset-view-button" type="button" aria-label="重新适应窗口" title="重置缩放和位置，查看整张图" @click="updatePreviewZoom('fit')">
+        <Scan :size="15" aria-hidden="true" />
       </button>
       <button v-if="previewZoom !== 'fit'" class="reset-view-button" type="button" aria-label="回到左上角"
         title="回到左上角，保持缩放比例" @click="resetPreviewPosition"><ArrowUpLeft :size="14" /></button>
@@ -2715,6 +2718,10 @@ onBeforeUnmount(() => {
 }
 
 .reset-view-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   height: 30px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -2725,6 +2732,15 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.reset-view-button:is(:enabled:hover, [aria-expanded=true]) {
+  color: var(--primary-strong);
+  background: #eef0ff;
+  border-color: #c4c5fd;
+}
+.settings-bar > [aria-controls="diagram-appearance-panel"] { margin-inline-end: auto; }
+.node-tools { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.node-tools .reset-view-button:not(:hover, [aria-expanded=true]) { border-color: transparent; background: transparent; }
+.node-tools .node-actions { min-inline-size: 84px; }
 .output-size, .theme-warning {
   display: inline-flex;
   align-items: center;
