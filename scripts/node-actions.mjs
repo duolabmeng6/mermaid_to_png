@@ -6,12 +6,27 @@ await studio(async({page,button,ready,node,inline,editor})=>{
  await button('拖动连接节点').dragTo(node('E'))
  await page.waitForFunction(()=> /A\s*-->\s*E/.test(document.querySelector('.code-input').value))
  await ready()
- for(const [name,label] of [['添加判断','需要审批吗'], ['添加分支','提交报销']]){
-   await node('B').click()
+ for(const [name,label] of [['添加判断','需要审批吗'], ['通过分支','提交报销']]){
+   await node(name === '添加判断' ? 'A' : 'B').click()
    await button(name).click()
    await inline.fill(label)
    await inline.press('Enter')
    await ready()
    assert.ok((await editor.inputValue()).includes(label))
  }
+})
+
+
+await studio(async({page,node,button,load,ready,editor,inline})=>{
+await load('flowchart TD\n A[审核]')
+await node('A').click()
+await button('转为判断').click()
+await page.waitForFunction(()=>document.querySelector('.code-input').value.includes('A{'))
+await ready()
+for(const [name,target] of [['通过','付款'],['驳回','补交']]){
+await node('A').click()
+await button(name+'分支').click()
+await inline.fill(target);await inline.press('Enter');await ready()
+assert.ok((await editor.inputValue()).includes(name))
+}
 })

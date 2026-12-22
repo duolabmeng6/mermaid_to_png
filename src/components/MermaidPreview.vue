@@ -163,7 +163,7 @@ const props = defineProps<{
   applyFlowEdit: (original: string, next: string | null) => Promise<boolean>
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
-  insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean) => string | null
+  insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean, branchLabel?: string) => string | null
   draftNode?: { id: string; parent: string | null }
   errorMessage: string
   issueHint?: string
@@ -1300,9 +1300,9 @@ function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling') {
   insertAndFocus('rectangle', '新节点', nodeId, relation, true)
 }
 
-function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false) {
+function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false, branchLabel?: string) {
   const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
-  const id = props.insertNode(shape, label, parent, relation, edit)
+  const id = props.insertNode(shape, label, parent, relation, edit, branchLabel)
   draftAnchor = id && locked.value && edit && parent && before ? { parent, before } : undefined
   if (id) pendingNode = { id, insertion: { parent, before, edit } }
   return id
@@ -2135,7 +2135,9 @@ onBeforeUnmount(() => {
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="insertAndFocus('rectangle', '新分支', selectedIds[0], 'child', true)"
         @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="toggleMode('edge')"
-        :can-shape="isFlowchart && selectedIds.length === 1 && !!flowchartShapeRange(activeDiagramCode, selectedIds[0])"
+        :shape="isFlowchart && selectedIds.length === 1 ? flowchartShapeRange(activeDiagramCode, selectedIds[0])?.shape : undefined"
+        @named="insertAndFocus('rectangle', '新节点', selectedIds[0], 'child', true, $event)"
+        @convert="changeShape(selectedIds[0], 'diamond')"
         @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />
       <div
         v-if="svgMarkup"

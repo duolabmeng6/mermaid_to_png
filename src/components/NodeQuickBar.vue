@@ -2,8 +2,8 @@
 import { ref, watchEffect } from 'vue'
 import { Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
 
-const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; canShape: boolean }>()
-defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
+const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string }>()
+defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
   const element = bar.value
@@ -61,13 +61,18 @@ watchEffect(cleanup => {
 <template>
   <div ref="bar" class="node-quick" role="group" aria-keyshortcuts="Alt+F10" aria-label="节点快捷操作"
     @pointerdown.stop @dblclick.stop @click.stop @keydown.stop @keydown.esc.prevent="$emit('dismiss')">
-    <button v-if="!multiple && !mindmap" type="button" :disabled="!canShape" @click="$emit('menu', $event, true)" title="形状"><Shapes />形状</button>
+    <button v-if="!multiple && !mindmap" type="button" :disabled="!shape" @click="$emit('menu', $event, true)" title="形状"><Shapes />形状</button>
     <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')" title="颜色"><Palette />颜色</button>
     <button v-if="!mindmap" type="button" @click="$emit('appearance')" title="外观"><SlidersHorizontal />外观</button>
-    <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
+    <button v-if="!multiple && shape !== 'diamond'" type="button" class="add-child"  title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
     <template v-if="!multiple && !mindmap">
-      <button type="button" @click="$emit('decision')" title="添加判断"><Diamond />添加判断</button>
-      <button type="button" title="从当前节点引出新分支" @click="$emit('branch')"><GitBranch />添加分支</button>
+      <template v-if="shape === 'diamond'">
+        <button class="yes" title="添加通过分支" @click="$emit('named', '通过')"><Plus />通过分支</button>
+        <button class="no" title="添加驳回分支" @click="$emit('named', '驳回')"><Plus />驳回分支</button>
+      </template>
+      <button v-else type="button" @click="$emit('decision')" title="添加判断"><Diamond />添加判断</button>
+      <button v-if="shape && shape !== 'diamond'" type="button" title="将当前节点转换为判断" @click="$emit('convert')"><Diamond />转为判断</button>
+      <button v-if="shape === 'diamond'" type="button" title="从当前节点引出新分支" @click="$emit('branch')"><GitBranch />自定义分支</button>
       <button type="button" class="port" title="拖到目标节点建立连线，键盘激活进入连接模式" aria-label="拖动连接节点"
         @pointerdown.left.prevent="$emit('connect', $event)" @click="!$event.detail && $emit('mode')"><Waypoints /></button>
     </template>
@@ -80,6 +85,8 @@ watchEffect(cleanup => {
 button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
 .node-quick { max-width:calc(100% - 8px); flex-wrap:wrap; width:max-content }
 .compact button { font-size:0; gap:0; padding:5px 7px }
+.yes { color:#047857; background:#ecfdf5 }
+.no { color:#be123c; background:#fff1f2 }
 .port { cursor:crosshair; background:#e5f5ff; color:#15689c; touch-action:none }
 .add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }

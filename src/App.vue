@@ -760,6 +760,7 @@ function insertNode(
   afterNodeId: string | null,
   relation: 'child' | 'sibling',
   tentative = false,
+  branchLabel?: string,
 ) {
   const diagram = viewBlock.value
   if (!diagram || draftNode.value) return null
@@ -778,6 +779,11 @@ function insertNode(
     return null
   }
   const id = 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
+  if (branchLabel && afterNodeId && !mindmap) {
+    const named = updateFlowchartEdgeLabel(inserted.source, { fromNodeId: afterNodeId, toNodeId: id }, branchLabel)
+    if (!named) return null
+    inserted.source = named
+  }
   if (tentative) {
     // Only the canvas sees the placeholder. One confirmed edit reaches
     // source, undo, auto-save and sync, regardless of the time spent typing.
