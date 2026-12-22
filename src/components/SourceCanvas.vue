@@ -6,6 +6,7 @@ import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import { scanMermaid } from '../utils/extractMermaidBlocks'
 
 const props = defineProps<{ compact?: boolean; code: string; settings: DocumentSettings; label: string; empty: string }>()
+const emit = defineEmits<{ rendered: [] }>()
 const images = ref<string[]>([])
 const error = ref('')
 watch(() => props.code, (code, _, cleanup) => {
@@ -27,6 +28,7 @@ watch(() => props.code, (code, _, cleanup) => {
         urls.push(URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme))))
       }
       images.value = urls
+      emit('rendered')
     } catch (e) {
       if (!signal.aborted) error.value = (e as Error).message || '暂时无法预览'
     }

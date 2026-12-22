@@ -11,7 +11,6 @@ import {
   History,
   Trash2,
 } from '@lucide/vue'
-import { plainDiagram } from '../utils/plainDiagram'
 import { countBreaks } from '../utils/extractMermaidBlocks'
 import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings } from '../utils/editorInteraction'
 import type { EditorHistory, EditorSnapshot } from '../utils/editorSessions'
@@ -25,6 +24,7 @@ onMounted(() => {
   void import('../data/gallery').then(({ gallery }) => { exampleCount.value = gallery.length }).catch(() => {})
 })
 const props = defineProps<{
+  converting: boolean
   modelValue: string
   examples: DiagramExample[]
   errorMessage: string
@@ -52,7 +52,6 @@ const emit = defineEmits<{
   clear: []
 }>()
 
-const conversion = computed(() => props.errorMessage && !props.isRendering ? plainDiagram(props.modelValue) : undefined)
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const history = { undo: shallowReactive<EditorSnapshot[]>([]), redo: shallowReactive<EditorSnapshot[]>([]) }
 const HISTORY_LIMIT = 100
@@ -123,6 +122,7 @@ onMounted(() => resize.observe(textarea.value!))
 onBeforeUnmount(() => resize.disconnect())
 
 const status = computed(() => {
+  if (props.converting) return { label: '文字预览', className: 'is-idle', icon: Code2 }
   if (props.isRendering) return { label: '正在渲染', className: 'is-loading', icon: LoaderCircle }
   if (props.fenceLine && (!props.diagramCount || !props.errorMessage)) {
     return { label: '已识别 ' + props.diagramCount + ' 张 · 有遗漏', className: 'is-warning', icon: AlertTriangle }
@@ -348,9 +348,8 @@ watch(
       <div v-if="errorMessage && (!fenceLine || diagramCount)" class="error-card" role="alert">
         <AlertTriangle :size="17" />
         <div>
-          <strong>{{ conversion ? '识别到普通文字，可在本地转成图表。' : issue?.hint || '内容暂时无法渲染' }}</strong>
+          <strong>{{ issue?.hint || '内容暂时无法渲染' }}</strong>
           <div class="repair-actions">
-            <button v-if="conversion" type="button" @click="emit('example', conversion)">预览{{ conversion.name }}</button>
             <button type="button" @click="emit('locate')">前往第 {{ issue?.line ?? 1 }} 行</button>
             <button type="button" :disabled="isRendering" @click="emit('retry')">重试渲染</button>
             <button v-if="canRecover" type="button" :disabled="isRendering" @click="emit('recover')">查看上次可用版</button>

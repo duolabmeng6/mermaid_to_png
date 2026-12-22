@@ -20,6 +20,7 @@ import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearance'
 import { needsApiKey } from './utils/aiConnection'
+import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
 import { LIBRARY_KEY, BACKUP_KEY, readSettings, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
@@ -421,6 +422,18 @@ function loadDocument(document: WorkDocument, external: boolean) {
       if (revision === loadedRevision.value) mermaidEditor.value?.restoreSession(session)
     })
   }
+}
+
+const TextDiagramPreview = defineAsyncComponent(() => import('./components/TextDiagramPreview.vue'))
+const conversion = computed(() => displayedErrorMessage.value && !isRendering.value && !openFence.value
+  ? plainDiagram(code.value) : undefined)
+async function useTextDiagram(copy: boolean) {
+  const diagram = conversion.value
+  if (!diagram || documents.writing.value) return
+  const ok = copy ? await documents.createFromDiagram(diagram.code, diagram.name)
+    : await documents.revise(documentId.value, code.value, '文字转换前', diagram.code)
+  if (!ok) showToast('未能保存转换结果，请检查保存状态后重试。', 'error')
+  else showToast(copy ? '已另存副本，原文未修改' : '已生成图表，原文已存入版本历史', 'success', !copy)
 }
 
 const SourceDialog = defineAsyncComponent(() => import('./components/SourceDialog.vue'))
@@ -1072,7 +1085,7 @@ onBeforeUnmount(() => {
           @locate="locateSource(issue?.line)"
           @retry="retry"
           @recover="viewingRecovery = true"
-          :error-message="displayedErrorMessage"
+          :error-message="conversion ? '' : displayedErrorMessage" :converting="!!conversion"
           :is-rendering="isRendering"
           :diagram-count="diagrams.length"
           :is-markdown-input="isMarkdownInput"
@@ -1097,7 +1110,10 @@ onBeforeUnmount(() => {
           :is-exporting="isExporting"
         />
 
-        <MermaidPreview
+        <TextDiagramPreview v-if="conversion" :diagram="conversion" :settings="documentContent.settings"
+          :busy="documents.writing.value || isExporting" :synced="!!sync.link.value"
+          @use="useTextDiagram(false)" @copy="useTextDiagram(true)" @edit="locateSource(1)" />
+        <MermaidPreview v-else
           ref="mermaidPreview" :ai-ready="aiReady"
           :key="`preview-${documentId}`"
           v-model:theme="theme"
