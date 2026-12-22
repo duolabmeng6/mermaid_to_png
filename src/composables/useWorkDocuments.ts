@@ -36,6 +36,7 @@ function trashed(doc: WorkDocument) {
 
 export function useWorkDocuments(
   content: Readonly<Ref<DocumentContent>>, disabled: Readonly<Ref<boolean>>, load: (doc: WorkDocument, external: boolean) => void,
+  deferSample = false,
 ) {
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
   const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
@@ -49,6 +50,7 @@ export function useWorkDocuments(
   const confirmedInOtherTab = shallowRef<string[]>([])
   const temporaryNotice = '浏览器禁止本地存储，文档只在本页保留。离开前请导出全部文档。'
   let timer: number | undefined
+  let sampleId = ""
   let ready = false
   let disposed = false
   let storageConflict = ''
@@ -71,6 +73,7 @@ export function useWorkDocuments(
     const current = active.value
     if (!current || matchesEditor(current)) return false
     const { code, settings } = content.value
+    sampleId = ''
     saved.value = false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
@@ -145,6 +148,7 @@ export function useWorkDocuments(
         return true
       }
       expectedStored = saveLibrary(localStorage, next, { source: expectedStored, valid: validSnapshot, purgeTrash })
+      sampleId = ''
       validSnapshot = true
       saved.value = true
       status.value = '已保存'
@@ -275,6 +279,9 @@ export function useWorkDocuments(
 
   function addNew(doc: WorkDocument, pendingUpload?: string) {
     if (pendingUpload && !temporary.value) doc.pendingUpload = pendingUpload
+    capture()
+    if (sampleId && sampleId === active.value?.id && !expectedStored && library.value.documents.length === 1)
+      return commit({ documents: [doc], activeId: doc.id })
     return addDocument(doc)
   }
   function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap', account?: string) {
@@ -614,7 +621,11 @@ export function useWorkDocuments(
       library.value = { version: 1, activeId: document.id, documents: [document] }
       activate(document)
       if (storageConflict) status.value = storageConflict
-      else void write(() => persist())
+      else if (deferSample && !temporary.value) {
+        sampleId = document.id
+        saved.value = true
+        status.value = '示例 · 修改后自动保存'
+      } else void write(() => persist())
     }
     ready = true
     window.document?.addEventListener('visibilitychange', onVisibilityChange)

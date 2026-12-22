@@ -269,7 +269,7 @@ function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
   if (kind === 'blank') locateSource(1)
   else editorCollapsed.value = true
 }
-const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
+const documents = useWorkDocuments(documentContent, isExporting, loadDocument, welcome.value)
 const canStart = computed(() => {
   const doc = documents.active.value
   return welcome.value && code.value === defaultDiagramCode && doc?.title === '我的图表'
@@ -312,7 +312,7 @@ watch([fallbackCode, previewTarget, theme, layout, nodeSizing], ([source, , pale
   }).catch(() => { /* Keep the original error and manual recovery controls. */ })
 })
 watch([issue, isRendering, previewTarget, activeDiagramCode], (_, __, cleanup) => {
-  if (isRendering.value || localView.value !== undefined || !activeDiagram.value) return
+  if (conversion.value || isRendering.value || localView.value !== undefined || !activeDiagram.value) return
   lastErrorTarget.value = issue.value ? previewTarget.value : ''
   const stored = storedRecovery.value?.code ?? ''
   const backup = issue.value ? lastGood.value || stored : ''
@@ -986,7 +986,7 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" @versions="openSourceAction('history')" :diagram-invalid="!!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
+      <WorkDocumentBar ref="documentBar" @versions="openSourceAction('history')" :diagram-invalid="!conversion && !!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
         @blank-created="locateSource(1)"
         @upload-error="showToast($event, 'error')" @imported="showToast($event, 'success')"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
