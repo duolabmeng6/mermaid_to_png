@@ -22,6 +22,15 @@ function selectGroup(name: string) {
   group.value = name
   kind.value = ''
 }
+const recentKey = 'mermaid-image-studio:recent-templates'
+function readRecent(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]')
+    if (Array.isArray(ids)) return [...new Set(ids.filter(id => gallery.some(item => item.id === id)))].slice(0, 8)
+  } catch { /* Browsing templates works without storage. */ }
+  return []
+}
+const recent = readRecent()
 const groups = ['全部', '中文案例', ...new Set(gallery.map(item => item.group))]
 const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
 const matches = computed(() => {
@@ -34,8 +43,9 @@ const matches = computed(() => {
 })
 const sections = computed(() => groups.map(name => ({
   name,
-  items: matches.value.filter(item => name === '全部' || (name === '中文案例' ? byId.has(item.id) : item.group === name)),
+  items: name === '最近使用' ? recent.flatMap(id => matches.value.filter(item => item.id === id)) : matches.value.filter(item => name === '全部' || (name === '中文案例' ? byId.has(item.id) : item.group === name)),
 })))
+if (recent.length) groups.splice(1, 0, '最近使用')
 const filtered = computed(() => {
   const items = sections.value.find(section => section.name === group.value)?.items ?? []
   return kind.value ? items.filter(item => byId.get(item.id)?.kind === kind.value) : items
@@ -48,6 +58,9 @@ const images = import.meta.glob<string>('../assets/examples/*.webp', {
 onMounted(() => dialog.value?.showModal())
 
 function choose(item: DiagramExample) {
+  try {
+    localStorage.setItem(recentKey, JSON.stringify([item.id, ...readRecent().filter(id => id !== item.id)].slice(0, 8)))
+  } catch { /* Optional local preference. */ }
   dialog.value?.close()
   emit('choose', item)
 }
