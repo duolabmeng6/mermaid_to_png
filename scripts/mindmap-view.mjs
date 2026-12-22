@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { pick } from './picker.mjs'
@@ -15,6 +16,7 @@ try {
   await studio(async ({ page, editor, nodes, node, ready, button, exportSvg, shot }) => {
     page.setDefaultTimeout(15000)
     await ready()
+    await saveSample(page)
     const { settings } = await page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1')).documents[0])
     storeDoc(name, { title, code: tree, settings })
     await button('选择文档').click()
