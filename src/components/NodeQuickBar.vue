@@ -16,6 +16,9 @@ watchEffect(cleanup => {
     const view = stage.getBoundingClientRect()
     const x = box.left - view.left - stage.clientLeft
     const y = box.top - view.top - stage.clientTop
+    // A short canvas (e.g. with appearance settings open) may only have room beside the node.
+    const verticalRoom = Math.max(y, stage.clientHeight - y - box.height)
+    element.classList.toggle('compact', verticalRoom < 52 || stage.clientWidth < 480)
     const width = element.offsetWidth
     const height = element.offsetHeight
     const hidden = !box.width || x + box.width <= 0 || x >= stage.clientWidth ||
@@ -28,7 +31,10 @@ watchEffect(cleanup => {
       { left, top: y - height - 6 }, { left, top: y + box.height + 6 },
       { left: x - width - 6, top: center }, { left: x + box.width + 6, top: center },
     ].filter(pos => pos.left >= 4 && pos.top >= 4 && pos.left + width <= stage.clientWidth - 4 && pos.top + height <= stage.clientHeight - 4)
-    if (!candidates.length) { element.style.visibility = 'hidden'; return }
+    if (!candidates.length) {
+      // At high zoom the selected shape can fill the entire viewport.
+      candidates.push({ left, top: y > stage.clientHeight - y - box.height ? 4 : Math.max(4, stage.clientHeight - height - 4) })
+    }
     const others = [...stage.querySelectorAll<SVGGElement>('g.is-node-editable, g.edgeLabel')].filter(node => node !== anchor).map(node => node.getBoundingClientRect())
     const overlap = (pos: { left: number; top: number }) => others.reduce((sum, r) => {
       const l = r.left - view.left - stage.clientLeft, t = r.top - view.top - stage.clientTop
@@ -55,12 +61,12 @@ watchEffect(cleanup => {
 <template>
   <div ref="bar" class="node-quick" role="group" aria-keyshortcuts="Alt+F10" aria-label="节点快捷操作"
     @pointerdown.stop @dblclick.stop @click.stop @keydown.stop @keydown.esc.prevent="$emit('dismiss')">
-    <button v-if="!multiple && !mindmap" type="button" :disabled="!canShape" @click="$emit('menu', $event, true)"><Shapes />形状</button>
-    <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')"><Palette />颜色</button>
-    <button v-if="!mindmap" type="button" @click="$emit('appearance')"><SlidersHorizontal />外观</button>
+    <button v-if="!multiple && !mindmap" type="button" :disabled="!canShape" @click="$emit('menu', $event, true)" title="形状"><Shapes />形状</button>
+    <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')" title="颜色"><Palette />颜色</button>
+    <button v-if="!mindmap" type="button" @click="$emit('appearance')" title="外观"><SlidersHorizontal />外观</button>
     <button v-if="!multiple" type="button" class="add-child" title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
     <template v-if="!multiple && !mindmap">
-      <button type="button" @click="$emit('decision')"><Diamond />添加判断</button>
+      <button type="button" @click="$emit('decision')" title="添加判断"><Diamond />添加判断</button>
       <button type="button" title="从当前节点引出新分支" @click="$emit('branch')"><GitBranch />添加分支</button>
       <button type="button" class="port" title="拖到目标节点建立连线，键盘激活进入连接模式" aria-label="拖动连接节点"
         @pointerdown.left.prevent="$emit('connect', $event)" @click="!$event.detail && $emit('mode')"><Waypoints /></button>
@@ -72,6 +78,8 @@ watchEffect(cleanup => {
 <style scoped>
 .node-quick { position:absolute; z-index:4; display:flex; padding:3px; border:1px solid #dae0f0; border-radius:11px; box-shadow:0 4px 16px #19285024; background:white; white-space:nowrap }
 button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
+.node-quick { max-width:calc(100% - 8px); flex-wrap:wrap; width:max-content }
+.compact button { font-size:0; gap:0; padding:5px 7px }
 .port { cursor:crosshair; background:#e5f5ff; color:#15689c; touch-action:none }
 .add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }
