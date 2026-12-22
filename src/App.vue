@@ -27,7 +27,7 @@ import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type Batch
 import BatchNotice from './components/BatchNotice.vue'
 import { batchItem, moveChartViews, type BatchItem, type ChartView } from './utils/batchScope'
 import MermaidThumbnailList from './components/MermaidThumbnailList.vue'
-import { defaultDiagramCode, diagramExamples } from './data/examples'
+import { defaultDiagramCode, diagramExamples, documentTemplates } from './data/examples'
 import {
   renderMermaidDiagram,
   useMermaidRenderer,
@@ -256,13 +256,23 @@ function isFirstVisit() {
 }
 const welcome = ref(isFirstVisit())
 watch(code, () => { welcome.value = false })
-async function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
-  const title = { flowchart: '我的流程图', mindmap: '我的思维导图', blank: '未命名文档' }[kind]
-  if (!await documents.newDocument(title, kind)) return
-  welcome.value = false
+function firstNode(source: string, id: string) {
+  if (!canStart.value) return
+  updateSource(source)
+  mermaidPreview.value?.setPendingNodeFocus(id)
+}
+function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
+  if (!canStart.value) return
+  updateSource(documentTemplates.find(item => item.id === kind)!.code)
   if (kind === 'blank') locateSource(1)
 }
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument)
+const canStart = computed(() => {
+  const doc = documents.active.value
+  return welcome.value && code.value === defaultDiagramCode && doc?.title === '我的图表'
+    && !doc.sync && !doc.pendingUpload && !doc.revisions?.length && !isExporting.value
+})
+watch(documentId, (_, previous) => { if (previous !== 'legacy') welcome.value = false })
 const sync = useDavSync(documents, showToast)
 const configSync = useDavConfig(sync.directory, aiSettings, showToast)
 const previousDraft = computed(() => documents.active.value?.revisions?.find(item => item.code.trim()))
@@ -1070,7 +1080,7 @@ onBeforeUnmount(() => {
           @versions="openSourceAction('history')"
           @clear="openSourceAction('clear')"
         >
-          <WelcomeCard v-if="welcome && code === defaultDiagramCode" :disabled="isExporting" :configured="aiReady"
+          <WelcomeCard v-if="canStart" @first="firstNode" :disabled="isExporting" :configured="aiReady"
             @start="startWelcome" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>
