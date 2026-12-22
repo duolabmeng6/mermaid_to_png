@@ -369,3 +369,26 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
   )
   console.log('Sibling order OK')
 })
+
+await studio(async ({ page, load, ready, node, editor, button }) => {
+  const source = 'flowchart LR\n A --> B --> C --> D --> E --> F --> G --> H'
+  await load(source)
+  const zoom = page.getByLabel('预览缩放', { exact: true })
+  const width = async () => (await node('B').boundingBox()).width
+  const before = await width()
+  await pick(zoom, 'lock')
+  await page.getByText('已锁定', { exact: true }).waitFor()
+  assert.ok(Math.abs(await width() - before) < 1)
+  assert.equal(await editor.inputValue(), source)
+  await node('B').click()
+  await page.keyboard.press('Control+Backspace')
+  await node('B').waitFor({state:'detached'})
+  await ready()
+  assert.ok(await node('A').isVisible())
+  await button('新建文档').click()
+  await page.locator('dialog[open]').getByText('流程图', {exact:true}).click()
+  await button('创建并打开').click()
+  await page.locator('dialog[open]').waitFor({state:'hidden'})
+  await ready()
+  assert.equal(await zoom.getAttribute('value'), 'fit')
+})

@@ -205,7 +205,7 @@ const emit = defineEmits<{
 
 const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
 const {
-  previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
+  locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
   diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
   restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
 } = usePreviewViewport(props, syncInlineNodeEditorPosition)
@@ -286,10 +286,11 @@ const backgroundOptions: StudioOption<ExportBackground>[] = [
   { value: 'white', label: '纯白色', sample: '#ffffff' },
   { value: 'transparent', label: '透明', sample: 'transparent' },
 ]
-const zoomOptions = computed<StudioOption<number | 'fit'>[]>(() => [
+const zoomOptions = computed<StudioOption<number | 'fit' | 'lock'>[]>(() => [
   { value: 'fit', label: '适应窗口', icon: Scan },
   ...(isCustomPreviewZoom.value ? [{ value: previewZoom.value, label: '当前 ' + previewZoomPercent.value + '%' }] : []),
   ...PRESET_PREVIEW_ZOOMS.map(value => ({ value, label: value * 100 + '%' })),
+  ...(isFlowchart.value ? [{ value: 'lock' as const, label: locked.value ? '解除锁定' : '锁定视图' }] : []),
 ])
 
 const appearancePanelOpen = ref(false)
@@ -366,7 +367,8 @@ function locateNode(id: string) {
   node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
   rememberPreviewPosition()
 }
-function zoomFromMenu(value: number | 'fit') {
+function zoomFromMenu(value: number | 'fit' | 'lock') {
+  if (value === 'lock') return void toggleViewLock()
   const matches = searchMatches.value
   const match = matches[searchIndex.value < 0 && matches.length === 1 ? 0 : searchIndex.value]
   let target: Element | undefined
@@ -860,8 +862,13 @@ function cancelNewNode(restoreFocus: boolean) {
   emit('cancelInsert')
 }
 
+// A draft may temporarily pan to expose the input. On confirm or cancel,
+// restore the parent's pre-Tab position rather than the temporary one.
+let draftAnchor: { parent: string; before: DOMRect } | undefined
 function anchorInsertion(id: string, parent: string) {
-  const before = findEditableNodeById(parent)?.getBoundingClientRect()
+  const before = locked.value && draftAnchor?.parent === parent
+    ? draftAnchor.before : findEditableNodeById(parent)?.getBoundingClientRect()
+  draftAnchor = undefined
   pendingNode = { id, insertion: { parent, before } }
 }
 
@@ -1268,6 +1275,7 @@ function createKeyboardNode(nodeId: string, relation: 'child' | 'sibling') {
 function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false) {
   const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
   const id = props.insertNode(shape, label, parent, relation, edit)
+  draftAnchor = id && locked.value && edit && parent && before ? { parent, before } : undefined
   if (id) pendingNode = { id, insertion: { parent, before, edit } }
   return id
 }
@@ -1554,7 +1562,7 @@ function resetPreviewAfterLayout(focusStage: boolean) {
   cancelPendingZoomAnchor()
   nextTick(() => {
     window.requestAnimationFrame(() => {
-      resetPreviewPosition()
+      if (!locked.value) resetPreviewPosition()
       if (focusStage) previewStage.value?.focus({ preventScroll: true })
       else if (document.activeElement === document.body || previewPanel.value?.contains(document.activeElement)) {
         fullscreenButton.value?.focus({ preventScroll: true })
@@ -1737,6 +1745,7 @@ function handlePreviewKeydown(event: KeyboardEvent) {
   }
 }
 
+let lockedAnchor: { id: string; before: DOMRect } | undefined
 watch(
   svgMarkup,
   async (nextSvg, previousSvg) => {
@@ -1760,7 +1769,7 @@ watch(
           ? anchor.id : resolveHistoryNode(anchor, searchableNodes.value)
         if (!id) continue
         setNodeSelection(id)
-        pendingNode = { id, insertion: anchor.mindmap ? { parent: id, before: anchor.before } : undefined }
+        pendingNode = { id, insertion: anchor.mindmap || locked.value ? { parent: id, before: anchor.before } : undefined }
         break
       }
       historyNodeAnchor = undefined
@@ -1769,8 +1778,12 @@ watch(
     const insertion = pendingNode?.insertion
     const parent = insertion?.parent && findEditableNodeById(insertion.parent)
     if (parent && insertion.before && pendingNode) {
-      alignAfterInsert(insertion.before, parent, findEditableNodeById(pendingNode.id))
+      alignAfterInsert(insertion.before, parent, locked.value && !props.draftNode ? undefined : findEditableNodeById(pendingNode.id))
+    } else if (locked.value && lockedAnchor) {
+      const node = findEditableNodeById(lockedAnchor.id)
+      if (node) alignAfterInsert(lockedAnchor.before, node)
     }
+    lockedAnchor = undefined
     if (pendingNode?.insertion?.edit && props.draftNode) {
       openNodeLabelEditor(pendingNode.id)
       if (!inlineEditingNode.value) cancelNewNode(true)
@@ -1790,6 +1803,10 @@ watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source,
   dismissPreviewTransientState()
   if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()
   closeInlineNodeEditor(false)
+  if (locked.value && (!isFlowchart.value || index !== previousIndex)) updatePreviewZoom('fit')
+  const id = locked.value && selectedIds.value[0]
+  const anchor = id && findEditableNodeById(id)
+  lockedAnchor = id && anchor ? { id, before: anchor.getBoundingClientRect() } : undefined
   // Keep the whole batch selected across this edit only, never across diagrams.
   if (source !== styledSource || index !== previousIndex) clearNodeSelection()
   styledSource = undefined
@@ -1973,7 +1990,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="select-control">
-        <span>预览缩放</span>
+        <span>{{ locked ? '已锁定' : '预览缩放' }}</span>
         <StudioSelect :model-value="previewZoom" label="预览缩放" compact :options="zoomOptions" style="--choice-width: 98px"
           @update:model-value="zoomFromMenu" />
       </div>
@@ -2048,6 +2065,7 @@ onBeforeUnmount(() => {
       :class="{
         'is-transparent': backgroundColor === 'transparent',
         'is-pannable': Boolean(svgMarkup),
+        'is-view-locked': locked,
         'is-dragging': isDraggingPreview,
         'is-edge-dragging': nodeDrag?.active && nodeDrag.mode === 'edge',
         'is-sort-dragging': nodeDrag?.active && nodeDrag.mode === 'sort',
@@ -2076,7 +2094,7 @@ onBeforeUnmount(() => {
         @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />
       <div
         v-if="svgMarkup"
-        class="diagram-viewport"
+        class="diagram-viewport" :style="{ padding: lockPadding }"
         :class="{ 'is-fit': previewZoom === 'fit' }"
       >
         <div ref="diagramElement" class="diagram" :style="diagramStyle" v-html="svgMarkup" />
@@ -2745,6 +2763,7 @@ onBeforeUnmount(() => {
 
 .preview-panel:has(dialog[open]) .node-quick { display: none; }
 
+.preview-stage.is-view-locked { overflow-anchor: none; }
 .preview-stage {
   position: relative;
   flex: 1 1 auto;

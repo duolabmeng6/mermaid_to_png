@@ -17,6 +17,32 @@ export function usePreviewViewport(
   const previewStage = ref<HTMLElement | null>(null)
   const diagramElement = ref<HTMLElement | null>(null)
   const previewZoom = ref<PreviewZoom>('fit')
+  const lockPadding = ref('')
+  const locked = computed(() => !!lockPadding.value)
+
+  function viewportPadding(stage: HTMLElement) {
+    return Math.round(stage.clientHeight / 2) + 'px ' + Math.round(stage.clientWidth / 2) + 'px'
+  }
+
+  async function toggleViewLock() {
+    const stage = previewStage.value
+    const box = getPaintedDiagramRect()
+    if (!stage || !box || !props.preview) return
+    cancelPendingZoomAnchor()
+    const revision = zoomAnchorRevision
+    if (previewZoom.value === 'fit') previewZoom.value = box.width / props.preview.dimensions.width
+    // Leave scroll room on both sides so smaller diagrams can stay anchored too.
+    lockPadding.value = locked.value ? '' : viewportPadding(stage)
+    clearOffset()
+    await nextTick()
+    const current = getPaintedDiagramRect()
+    if (!current || revision !== zoomAnchorRevision) return
+    stage.scrollLeft += current.left - box.left
+    stage.scrollTop += current.top - box.top
+    rememberPreviewPosition()
+    syncInlineNodeEditorPosition()
+  }
+
   let zoomAnchorRevision = 0
   let previewScrollPosition = { left: 0, top: 0 }
   const isCustomPreviewZoom = computed(
@@ -57,6 +83,7 @@ export function usePreviewViewport(
 
   function updatePreviewZoom(value: PreviewZoom, searchTarget?: Element) {
     if (value === 'fit') {
+      lockPadding.value = ''
       cancelPendingZoomAnchor()
       previewZoom.value = 'fit'
       void nextTick().then(resetPreviewPosition)
@@ -75,8 +102,11 @@ export function usePreviewViewport(
 
   function resetPreviewPosition() {
     clearOffset()
-    previewScrollPosition = { left: 0, top: 0 }
-    previewStage.value?.scrollTo({ left: 0, top: 0, behavior: 'auto' })
+    const padding = locked.value && diagramElement.value?.parentElement
+    const style = padding && getComputedStyle(padding)
+    previewScrollPosition = style ? { left: parseFloat(style.paddingLeft) - 32, top: parseFloat(style.paddingTop) - 32 }
+      : { left: 0, top: 0 }
+    previewStage.value?.scrollTo({ ...previewScrollPosition, behavior: 'auto' })
   }
 
   function rememberPreviewPosition() {
@@ -172,6 +202,7 @@ export function usePreviewViewport(
   watch(previewStage, (stage, _, cleanup) => {
     if (!stage) return
     const observer = new ResizeObserver(() => {
+      if (locked.value) lockPadding.value = viewportPadding(stage)
       clearOffset()
       syncInlineNodeEditorPosition()
     })
@@ -208,7 +239,7 @@ export function usePreviewViewport(
     rememberPreviewPosition()
   }
   return {
-    previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
+    locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
     diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
     restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
   }
