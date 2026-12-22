@@ -206,6 +206,40 @@ const emit = defineEmits<{
   moveNode: [nodeId: string, newParentNodeId: string]
 }>()
 
+const finishPanel = ref<HTMLDialogElement>()
+const pngPanel = ref<InstanceType<typeof PngExportPreview>>()
+const checks = ref<{id:string; message:string}[]>([])
+function finishDrawing() {
+  const diagram = diagramElement.value
+  if (!diagram || !isDiagramInteractionCurrent()) return
+  const warnings: typeof checks.value = []
+  const outgoing = new Map<string, number>()
+  const joined = new Set<string>()
+  const unnamed = new Set<string>()
+  for (const path of diagram.querySelectorAll('path.edge-hit-area')) {
+    const target = getEditableEdge(path)
+    if (!target) continue
+    const {fromNodeId: from, toNodeId: to} = target.edge
+    joined.add(from)
+    joined.add(to)
+    outgoing.set(from,(outgoing.get(from) ?? 0) + 1)
+    if (target.anchor instanceof SVGPathElement) unnamed.add(from)
+  }
+  const nodes = diagram.querySelectorAll<SVGGElement>('g.is-node-editable[data-id]')
+  const incomplete = diagram.querySelectorAll('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight):not(.edge-hit-area)').length !== diagram.querySelectorAll('path.edge-hit-area').length
+  if (incomplete || !nodes.length) warnings.push({ id:'', message:'有部分图形无法识别，请手动检查连线。' })
+  else for (const node of nodes) {
+    const id = node.dataset.id!
+    const name = node.textContent?.trim() || id
+    const count = outgoing.get(id) ?? 0
+    if (nodes.length > 1 && !joined.has(id)) warnings.push({id,message:'「'+name+'」还没有连接其他步骤'})
+    else if (count < 2 && node.querySelector('polygon') && flowchartShapeRange(props.activeDiagramCode,id)?.shape === 'diamond')
+      warnings.push({id,message:'「'+name+'」是否还需要另一条分支？'})
+    else if (count > 1 && unnamed.has(id)) warnings.push({id,message:'「'+name+'」有分支未标注条件'})
+  }
+  checks.value = warnings
+  finishPanel.value?.showModal()
+}
 const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
 const {
   locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
@@ -2056,7 +2090,7 @@ onBeforeUnmount(() => {
           aria-label="修改导出文件名" title="修改文件名并下载 SVG" aria-haspopup="dialog" @click="editDownloadName">
           <ChevronDown :size="14" />
         </button>
-        <PngExportPreview :image-payload="imagePayload" :diagram-title="diagramTitle" :embed-disabled="embedDisabled" v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
+        <PngExportPreview ref="pngPanel" :image-payload="imagePayload" :diagram-title="diagramTitle" :embed-disabled="embedDisabled" v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
           v-model:scale="pngScale" v-model:padding="pngPadding" :background-color="backgroundColor" :disabled="!canExport" />
         <button
           v-if="diagramCount > 1"
@@ -2141,6 +2175,8 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
+      <button v-if="isFlowchart" type="button" class="reset-view-button finish" :disabled="!canExport || !!draftNode"
+        title="检查孤立节点和分支，再导出图片" @click="finishDrawing">完成绘图</button>
       <span v-if="showNodeHint && !contextMenu" class="output-size selection-hint" role="status">
         <span>双击编辑 · Esc 取消</span>
         <span>Tab {{ isMindmapDiagram ? '添加分支' : '添加下一步' }}</span>
@@ -2425,6 +2461,20 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查">
+      <div class="node-edit-form">
+        <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '可以导出流程图了' }}</h3>
+        <p>检查当前图的孤立节点、判断出口和分支文字。审批规则请自行核对。</p>
+        <div v-if="checks.length" class="check-list">
+          <button v-for="item in checks" :key="item.id" type="button"
+            @click="finishPanel?.close(); if (item.id) locateNode(item.id)">{{ item.message }} {{ item.id ? '· 定位' : '' }}</button>
+        </div>
+        <div class="edge-paint">
+          <button class="button button--secondary" @click="finishPanel?.close()">继续编辑</button>
+          <button class="button button--primary" :disabled="!canExport" @click="finishPanel?.close(); pngPanel?.open()">预览并导出 PNG</button>
+        </div>
+      </div>
+    </dialog>
     <dialog ref="paintDialog" class="node-edit-dialog" aria-label="连线外观" @close="paintTarget = undefined">
       <form v-if="paintTarget" class="node-edit-form" @submit.prevent="saveEdgePaint()">
         <h3>连线外观</h3>
@@ -3435,4 +3485,7 @@ onBeforeUnmount(() => {
   .drag-demo { animation:show-drag 1.4s ease-in-out 3 }
 }
 @keyframes show-drag { 50% { transform:translateX(9px) } }
+.reset-view-button.finish { width:auto; color:#4338ca; background:#eef2ff; padding-inline:10px; font-weight:600 }
+.check-list { display:grid; gap:6px; max-height:40vh; overflow:auto }
+.check-list button { padding:10px; background:#f4f6fc; color:#42487c; border:none; border-radius:8px; text-align:left; cursor:pointer }
 </style>

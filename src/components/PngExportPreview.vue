@@ -145,6 +145,7 @@ watch([() => props.svg, () => props.backgroundColor, () => props.disabled], () =
 watch([scale, padding], () => {
   if (dialog.value?.open) void renderPreview()
 })
+defineExpose({ open })
 </script>
 
 <template>
