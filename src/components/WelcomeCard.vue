@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { plainDiagram } from "../utils/plainDiagram"
-import { ref, nextTick } from 'vue'
+import { computed, ref, nextTick } from 'vue'
 import { insertFlowchartNode } from '../utils/editFlowchartNode'
 import { Workflow, Network, LayoutGrid, Sparkles, FileUp } from '@lucide/vue'
 defineProps<{ disabled: boolean; configured: boolean }>()
-const emit = defineEmits<{ generate: [source: string]; first: [source: string, id: string]; start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; assistant: []; importFile: []; dismiss: [] }>()
+const emit = defineEmits<{ generate: [source: string]; first: [source: string, id: string, title: string]; start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; assistant: []; importFile: []; dismiss: [] }>()
 const text = ref('')
 const hint = ref('')
 function generate() {
@@ -17,10 +17,16 @@ function generate() {
 const naming = ref(false)
 const field = ref<HTMLInputElement>()
 const label = ref('')
+const customTitle = ref('')
+const proposedTitle = computed(() => {
+  const step = label.value.trim()
+  const topic = step.match(/报销|请假|退款|采购|入职|离职|出差|付款/)?.[0]
+  return topic ? topic + '流程图' : step ? step.slice(0, 32) + '流程图' : '我的流程图'
+})
 function create() {
   if (!label.value.trim()) return
   const node = insertFlowchartNode('flowchart TD', 'rectangle', label.value.trim())
-  if (node) emit('first', node.source, node.nodeId)
+  if (node) emit('first', node.source, node.nodeId, customTitle.value.trim() || proposedTitle.value)
 }
 </script>
 
@@ -33,6 +39,9 @@ function create() {
       <button type="button" @click="naming = false">取消</button>
       <button :disabled="disabled || !label.trim()">开始绘图</button>
     </form>
+    <label v-if="naming" class="suggest-name">文档名称
+      <input v-model="customTitle" maxlength="80" :placeholder="proposedTitle" @keydown.enter.prevent="!$event.isComposing && create()" />
+    </label>
     <div v-else>
       <button :disabled="disabled" @click="naming = true; nextTick(() => field?.focus())"><Workflow />画流程图</button>
       <button :disabled="disabled" @click="$emit('start', 'mindmap')"><Network />画思维导图</button>
@@ -70,4 +79,5 @@ small { font-weight:400; font-size:11px }
 textarea { margin-top:10px; width:100%; border:1px solid #d2d9f6; border-radius:9px; padding:9px; font:13px/1.5 var(--font-sans); resize:vertical }
 button.generate { background:var(--primary-strong); color:white; width:100%; justify-content:center; padding:9px; font-weight:600 }
 button.generate:hover:enabled, form button:last-child:hover:enabled { background:#4338ca; color:white }
+.suggest-name { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text-secondary); margin:8px 0 }
 </style>

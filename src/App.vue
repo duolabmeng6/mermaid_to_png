@@ -260,9 +260,10 @@ function isFirstVisit() {
 }
 const welcome = ref(isFirstVisit())
 watch(code, () => { welcome.value = false })
-function firstNode(source: string, id: string) {
+function firstNode(source: string, id: string, title: string) {
   if (!canStart.value) return
   updateSource(source)
+  void documents.rename(documents.library.value.activeId, title)
   editorCollapsed.value = true
   mermaidPreview.value?.setPendingNodeFocus(id)
 }
@@ -493,7 +494,7 @@ function handleGlobalHistoryShortcut(event: KeyboardEvent) {
 
 const exportTitle = computed(() => {
   let name = documents.active.value?.title ?? '图表'
-  if (/^未命名文档(?: \d+)?$/.test(name) && diagrams.value.length === 1 && !activeDiagram.value?.title) {
+  if ((/^未命名文档(?: \d+)?$/.test(name) || (name === '我的图表' && code.value !== defaultDiagramCode)) && diagrams.value.length === 1 && !activeDiagram.value?.title) {
     const source = activeDiagramCode.value.slice(0, 2048)
     const label = source.match(/^\s*title:\s*([^\n]+)/m)?.[1]
       ?? source.match(/^\s*root\(\(([^)]+)\)\)/m)?.[1]
