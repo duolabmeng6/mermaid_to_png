@@ -682,6 +682,13 @@ watch(
   .text-button { padding-inline: 5px; }
 }
 
+@container (width < 412px) {
+  .example-label { padding-inline: 4px; gap: 3px; }
+  .example-button { padding-inline: 3px; }
+  .editor-actions { flex-shrink: 0; }
+  .editor-actions .text-button { gap: 3px; padding-inline: 3px; }
+}
+
 @container (354px <= width < 412px) {
   .editor-header .panel-icon {
     display: none;
