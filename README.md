@@ -1,6 +1,6 @@
 # Mermaid 图像工坊
 
-一个中文界面的 Mermaid 图片工具。粘贴 Mermaid 代码或带多个图块的 Markdown，即可在浏览器本地编辑、预览和导出 PNG、SVG 或 PNG 压缩包。可选的 AI 助手通过你配置的模型服务生成和修改图表。
+用中文界面绘制和编辑 Mermaid 图表。可以直接在画布上创建节点，也可以粘贴 Mermaid 源码或包含多张图的 Markdown，在浏览器本地预览和导出 PNG、SVG 或 PNG 压缩包。可选的 AI 助手通过你配置的模型服务生成和修改图表。
 
 ## 在线使用
 
@@ -9,6 +9,12 @@
 [![Mermaid 图像工坊界面截图](docs/images/mermaid-to-png-screenshot.png)](https://my.rongyiapi.com/mermaid_to_png/)
 
 [交互验收清单](docs/acceptance.md) · [离线使用和 WebDAV 配置](docs/offline-webdav.md) · [测试与性能报告](docs/verification.md)
+
+## 第一次画流程图
+
+首页点「画流程图」，输入第一步并回车。选中节点后，点「下一步」继续，点「添加判断」创建菱形，再点「生成是/否」。双击节点文字即可改名。已有文档时，可以新建空白文档，点「画第一个节点」并勾选「创建后只看画布」。
+
+[从零画报销审批图](docs/acceptance.md#从零画报销审批图)演示了驳回、补交、重新审批、检查分支和交付可编辑图片的完整操作。在应用里点「帮助」并搜索「报销 重新提交」也能找到教程。
 
 ## 快速示例
 
