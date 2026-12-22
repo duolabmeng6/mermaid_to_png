@@ -1,3 +1,4 @@
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import * as fc from 'fast-check'
 import { readFile } from 'node:fs/promises'
@@ -191,6 +192,7 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
 })
 
 await studio(async ({ page, editor, node, inline, button, ready, shot }) => {
+  await saveSample(page)
   const name = '信息部操作手册'
   await button('新建文档').click()
   await page.locator('dialog[open] input').first().fill(name)
