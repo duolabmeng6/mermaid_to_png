@@ -70,3 +70,26 @@ export function reviewFlow(source: string, rendered: ReadonlySet<string>, edgeCo
   }
   return issues
 }
+
+// Follow only a single incoming route. Never guess across a merge or a loop.
+export function suggestedReview(graph: ReturnType<typeof flowchartStructure>, id: string) {
+  const { labels, edges, partial } = graph
+  if (partial || !isResubmission(labels.get(id) ?? '')) return
+  const previous = new Map<string, string | null>()
+  for (const { from, to, arrow } of edges) {
+    if (from === id) return
+    const directed = arrow.endsWith('>') && !arrow.startsWith('<')
+    previous.set(to, directed && !previous.has(to) ? from : null)
+  }
+  const visited = new Set([id])
+  let candidate = previous.get(id)
+  while (candidate && !visited.has(candidate)) {
+    visited.add(candidate)
+    const label = labels.get(candidate) ?? ''
+    if (/(审批|审核|复核|审查|核准|审签)$/.test(label.trim())) {
+      if (Array.from(labels.values()).filter(value => value.trim() === label.trim()).length === 1) return candidate
+      return
+    }
+    candidate = previous.get(candidate)
+  }
+}

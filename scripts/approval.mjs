@@ -61,3 +61,17 @@ await studio(async ({ page, node, button, load, editor, ready }) => {
   await ready()
   assert.match(await editor.inputValue(), /A --> D/)
 })
+
+await studio(async ({ page, button, ready, load, editor }) => {
+  const source = 'flowchart TD\n A[主管审批] --> B{通过吗}\n B -->|通过| C[打款]\n B -->|驳回| D[补材料] --> E[重新提交]'
+  await load(source)
+  await button('完成绘图').click()
+  await page.getByText(/是否需要连回审批/).click()
+  await button('虚线连回「主管审批」').click()
+  await ready()
+  assert.match(await editor.inputValue(), /E -\.-> A/)
+  assert.match(await editor.inputValue(), /stroke:#7c3aed/)
+  await button('撤销上一步操作').click()
+  await ready()
+  assert.equal(await editor.inputValue(), source)
+})

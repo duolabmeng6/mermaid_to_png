@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
-import { ArrowRight, Search, Waypoints, X } from '@lucide/vue'
+import { ArrowRight, CornerLeftUp, Search, Waypoints, X } from '@lucide/vue'
 import { isComposingKey } from '../utils/editorInteraction'
+import { suggestedReview } from '../utils/flowReview'
 import { flowchartStructure } from '../utils/editFlowchartNode'
 
 const props = defineProps<{
@@ -10,15 +11,20 @@ const props = defineProps<{
   caption: string
   nodes: readonly { id: string; label: string }[]
 }>()
-const emit = defineEmits<{ choose: [id: string]; cancel: [] }>()
+const emit = defineEmits<{ choose: [id: string, asReturn?: boolean]; cancel: [] }>()
 const listId = useId()
 const field = ref<HTMLInputElement>()
 const results = ref<HTMLElement>()
 const query = ref('')
 const open = ref(false)
 const index = ref(0)
+const graph = computed(() => flowchartStructure(props.source))
+const suggestion = computed(() => {
+  const id = suggestedReview(graph.value, props.from)
+  return id && props.nodes.find(n => n.id === id)
+})
 const choices = computed(() => {
-  const { edges } = flowchartStructure(props.source)
+  const { edges } = graph.value
   const exclude = new Set([props.from])
   const previous = new Map<string, string>()
   for (const { from, to } of edges) {
@@ -101,6 +107,10 @@ function keydown(event: KeyboardEvent) {
         <p v-else-if="matches.length > 50" role="status">仅展示前 50 项，请输入更多文字筛选</p>
       </div>
     </div>
+    <button v-if="suggestion" type="button" class="back-link"
+      :title="'用虚线连回「' + suggestion.label + '」'" @click="emit('choose', suggestion.id, true)">
+      <CornerLeftUp :size="15" /><span>虚线连回「{{ suggestion.label }}」</span>
+    </button>
     <span class="instruction">点击要连接的节点 · Esc 取消</span>
     <button type="button" aria-label="取消连接" title="取消连接 (Esc)" @click="emit('cancel')"><X :size="16" />取消</button>
   </div>
@@ -122,6 +132,9 @@ input:focus-visible { outline: none; }
 input { color: var(--text-primary); border: none; outline: none; padding: 6px 0; width: 100%; min-width: 0; font: inherit; }
 .instruction { color: #586481; font-size: 12px; }
 button { margin-left: auto; display: flex; align-items: center; gap: 4px; border: none; border-radius: 7px; padding: 7px; color: inherit; background: none; cursor: pointer; }
+.back-link { margin-left: 0; max-width: 33%; color: #6d28d9; background: #ede9fe; font-weight: 600; }
+.back-link span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+@container (width < 850px) { .back-link + .instruction { display: none; } }
 button:hover { background: #e2e7ff; }
 .results {
   position: absolute; inset: calc(100% + 6px) -1px auto; min-width: min(220px, 48cqw); max-height: min(40vh, 280px);

@@ -600,12 +600,23 @@ export function deleteFlowchartEdge(
   return preserveLinkStyles(lines, /[\r\n]$/.test(source) ? next : next.replace(/(?:\r\n?|\n)$/, ''), match.link)
 }
 
-export function insertFlowchartEdge(source: string, fromNodeId: string, toNodeId: string): string | null {
+export const routeStyles = [
+  { name: '通过', color: '#15803d', dashed: false },
+  { name: '驳回', color: '#dc2626', dashed: false },
+  { name: '返回', color: '#7c3aed', dashed: true },
+] as const
+
+export function insertFlowchartEdge(source: string, fromNodeId: string, toNodeId: string, asReturn = false): string | null {
   if (fromNodeId === toNodeId || !isEditableFlowchartNodeId(fromNodeId) || !isEditableFlowchartNodeId(toNodeId)) return null
   const lines = flowchartLines(source)
   if (parentNodeIds(lines, toNodeId).includes(fromNodeId)) return null
   if (!labelRanges(lines, new Set([toNodeId])).size) return null
-  return appendOutgoingEdges(source, lines, [fromNodeId], toNodeId)
+  const next = appendOutgoingEdges(source, lines, [fromNodeId], toNodeId)
+  if (!asReturn || !next) return next
+  const edge = { fromNodeId, toNodeId }
+  const dashed = updateEdgeOperator(next, edge, '-.->')
+  if (!dashed) return null
+  return updateEdgePaint(dashed, edge, { color: routeStyles[2].color, width: 2 }) ?? dashed
 }
 
 export function reorderFlowchartNode(source: string, nodeId: string, targetNodeId: string): string | null {

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { isResubmission, reviewFlow } from './flowReview'
+import { flowchartStructure, insertFlowchartEdge } from './editFlowchartNode'
+import { isResubmission, reviewFlow, suggestedReview } from './flowReview'
 
 it('flags a missing return without treating valid endings as errors', () => {
   const ids = new Set(['A', 'B', 'C', 'D'])
@@ -30,4 +31,20 @@ it('reports uncertainty when actual nodes or edges do not match the editable gra
   const ids = new Set(['A', 'B'])
   expect(reviewFlow('flowchart TD\nA --> B', ids, 2)).toMatchObject([{ id: '' }])
   expect(reviewFlow('flowchart TD\nA --> X', ids, 1)).toMatchObject([{ id: '' }])
+})
+
+it('suggests a single unambiguous upstream reviewer and creates a styled loop on request', () => {
+  const source = 'flowchart TD\n A[主管审批] --> B{通过吗}\n B -->|驳回| C[补充材料] --> D[重新提交]\n B -->|通过| E[打款]\n linkStyle 3 stroke:red'
+  const suggestion = (extra = '') => suggestedReview(flowchartStructure(source + extra), 'D')
+  expect(suggestion()).toBe('A')
+  expect(suggestion('\n  F[另一审批] --> C')).toBeUndefined()
+  expect(suggestion('\n  F[主管审批]')).toBeUndefined()
+  expect(suggestion('\n  D --> B')).toBeUndefined()
+  expect(suggestion('\n  C --> B')).toBeUndefined()
+  const after = insertFlowchartEdge(source, 'D', 'A', true)!
+  expect(after).toContain('D -.-> A')
+  expect(after).toContain('linkStyle 4 stroke:red')
+  expect(after).toContain('linkStyle 3 stroke:#7c3aed')
+  expect(insertFlowchartEdge(after, 'D', 'A', true)).toBeNull()
+  expect(insertFlowchartEdge(source, 'D', 'A')).toContain('D --> A')
 })

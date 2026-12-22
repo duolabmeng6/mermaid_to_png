@@ -898,11 +898,11 @@ function moveNode(nodeId: string, newParentNodeId: string) {
   showToast('节点及其子树已移动，可在左侧撤销。', 'success', true)
 }
 
-function connectNodes(fromNodeId: string, toNodeId: string) {
+function connectNodes(fromNodeId: string, toNodeId: string, asReturn = false) {
   const diagram = viewBlock.value
   if (!diagram) return
 
-  const nextDiagramCode = insertFlowchartEdge(diagram.code, fromNodeId, toNodeId)
+  const nextDiagramCode = insertFlowchartEdge(diagram.code, fromNodeId, toNodeId, asReturn)
   if (nextDiagramCode === null) {
     showToast(
       '无法建立连线：请检查节点是否有效，且不能自连接或重复连线；已有路径和回路允许建立。',

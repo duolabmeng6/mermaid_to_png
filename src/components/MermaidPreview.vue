@@ -38,7 +38,7 @@ import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/p
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
-  canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator,
+  canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator, routeStyles,
   insertDecisionPair, hasFlowchartChildren, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
@@ -199,7 +199,7 @@ const emit = defineEmits<{
   locateEdge: [edge: FlowchartEdge]
   editEdgeLabel: [edge: FlowchartEdge, label: string]
   deleteEdge: [fromNodeId: string, toNodeId: string, occurrence: number]
-  connectNodes: [fromNodeId: string, toNodeId: string]
+  connectNodes: [fromNodeId: string, toNodeId: string, asReturn?: boolean]
   reorderNode: [nodeId: string, targetNodeId: string]
   shiftNode: [nodeId: string, direction: -1 | 1]
   toggleBranch: [nodeId: string]
@@ -518,12 +518,12 @@ function beginLink(id: string) {
   stopFullscreenHeaderTimer()
   linking.value = { id }
 }
-function endLink(to?: string) {
+function endLink(to?: string, asReturn = false) {
   const from = linking.value?.id
   linking.value = undefined
   if (!from || !isDiagramInteractionCurrent()) return
   findEditableNodeById(from)?.focus({ preventScroll: true })
-  if (to && to !== from && findEditableNodeById(to)) emit('connectNodes', from, to)
+  if (to && to !== from && findEditableNodeById(to)) emit('connectNodes', from, to, asReturn)
   startFullscreenHeaderTimer()
 }
 watch([svgMarkup, dragMode, contextMenu, () => props.activeDiagramCode, () => props.activeDiagramIndex], () => { linking.value = undefined })
@@ -1318,11 +1318,6 @@ const paintChanged = ref(false)
 const originalOperator = computed(() => paintTarget.value && edgeOperator(paintTarget.value.source, paintTarget.value.edge))
 const nextOperator = computed(() => edgeOperators[lineType.value]?.[arrowType.value])
 
-const routeStyles = [
-  { name:'通过', color:'#15803d', dashed:false },
-  { name:'驳回', color:'#dc2626', dashed:false },
-  { name:'返回', color:'#7c3aed', dashed:true },
-]
 function chooseRoute(route: typeof routeStyles[number]) {
   paint.value = { color:route.color, width:2 }
   paintChanged.value = true
