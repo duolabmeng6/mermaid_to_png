@@ -1,3 +1,4 @@
+import { metadataId } from './editableImage'
 import { Zip, ZipPassThrough } from 'fflate'
 import { downloadBase } from './exportNames'
 import { RenderCache } from './renderCache'
@@ -122,7 +123,12 @@ export function createSvgBlob(svgSource: string, backgroundColor: string): Blob 
   return new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
 }
 
-export function downloadSvg(svgSource: string, backgroundColor: string, base: string): void {
+export function downloadSvg(svgSource: string, backgroundColor: string, base: string, payload?: string): void {
+  if (payload) {
+    const end = svgSource.lastIndexOf('</svg>')
+    if (end < 0) throw new Error('无法写入 SVG 源码包。')
+    svgSource = svgSource.slice(0, end) + '<metadata id="' + metadataId + '">' + payload + '</metadata>' + svgSource.slice(end)
+  }
   saveBlob(createSvgBlob(svgSource, backgroundColor), base + '.svg')
 }
 

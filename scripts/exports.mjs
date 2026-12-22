@@ -276,3 +276,24 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     'PNG size fallback, actual pixel dimensions, excessive inputs, ZIP isolation, reports and batch limits OK',
   )
 })
+
+await studio(async ({ page, button, exportSvg }) => {
+  const download = async control => {
+    const [file] = await Promise.all([page.waitForEvent('download'), control.click()])
+    assert.match(file.suggestedFilename(), /\.svg$/)
+    return readFile(await file.path(), 'utf8')
+  }
+  const plain = await download(exportSvg)
+  assert.doesNotMatch(plain, /mermaid-image-studio-document/)
+  await button('修改导出文件名').click()
+  const option = page.getByLabel('包含可编辑源码')
+  assert.equal(await option.isChecked(), false)
+  await option.check()
+  await page.keyboard.press('Escape')
+  await button('修改导出文件名').click()
+  assert.equal(await option.isChecked(), false)
+  await option.check()
+  const editable = await download(button('下载 SVG'))
+  assert.match(editable, /<metadata id="mermaid-image-studio-document">/)
+  assert.equal(editable.replace(/<metadata id="mermaid-image-studio-document">[^<]*<\/metadata>/, ''), plain)
+})

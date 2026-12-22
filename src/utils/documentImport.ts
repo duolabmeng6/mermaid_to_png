@@ -1,12 +1,14 @@
+import { svgPayload, decodeImageDocument } from './editableImage'
 import {
   availableTitle, createWorkDocument, importWorkDocument, MAX_SOURCE_LENGTH, readSettings, type WorkDocument,
 } from './workDocuments'
 
-export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown'
+export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown,.svg'
 const textExtension = /\.(?:md|markdown|mmd|mermaid)$/i
 export const isSourceFile = (name: string) => textExtension.test(name)
 
 export function readDocumentFile(name: string, source: string) {
+  if (/\.svg$/i.test(name)) return decodeImageDocument(svgPayload(source))
   if (!isSourceFile(name)) return importWorkDocument(source)
   if (source.length > MAX_SOURCE_LENGTH) throw new Error('源码超过文档大小上限，请拆分后导入。')
   if (!source.trim()) throw new Error('文件里没有内容，请选择包含源码的文件。')

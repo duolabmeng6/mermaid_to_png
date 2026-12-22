@@ -11,7 +11,7 @@
 | [02A](tasks/02A.md) | 01B | 单条连线外观 | 待远端验证 | [60ba4b1](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50961895009) 表单冲突已修，刷新早于保存。等待写入后 targets 通过 |
 | [02B](tasks/02B.md) | 02A | 线型与箭头 | 待远端验证 | [370f7b8](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50961223572) 九种组合实测，480 项、标签、目标、分组、双图隔离与撤销通过 |
 | [02C](tasks/02C.md) | 01B | 手绘风格 | 待远端验证 | [6e674ab](https://github.com/duolabmeng6/mermaid_to_png/actions/runs/50962471417) 刷新早于保存，修正后 17 主题、手绘拾取、刷新、导出、配对 JSON 通过 |
-| [03A](tasks/03A.md) | 02A、02B、02C | 可编辑 SVG 往返 | 待前置 | — |
+| [03A](tasks/03A.md) | 02A、02B、02C | 可编辑 SVG 往返 | 待远端验证 | 485 项、生产/离线构建、文档交换及导出通过。F1–F3 在线与断网单文件六次往返通过 |
 | [03B](tasks/03B.md) | 03A | 可编辑 PNG 往返 | 待前置 | — |
 | [04A](tasks/04A.md) | 03B | 编辑时锁定视图 | 待前置 | — |
 | [04B](tasks/04B.md) | 04A | ELK 对照试验 | 待前置 | — |

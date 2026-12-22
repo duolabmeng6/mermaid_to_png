@@ -27,6 +27,10 @@ export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
   plugins: [vue(), mode !== 'offline' && diagramAssets()],
   build: {
+    // Keep the editor entry under budget without changing the standalone HTML.
+    rolldownOptions: mode === 'offline' ? {} : {
+      output: { codeSplitting: { groups: [{ name: 'icons', test: /\/@lucide\// }] } },
+    },
     chunkSizeWarningLimit: 670,
     // Keep the original quick picks in one chunk and defer the large case collection.
     assetsInlineLimit: file => file.includes('/assets/examples/') ? !file.includes('/cn-') : undefined,

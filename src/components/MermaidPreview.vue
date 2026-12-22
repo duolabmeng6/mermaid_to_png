@@ -184,7 +184,7 @@ const emit = defineEmits<{
   locateSource: []
   startDiagram: [source: string]
   assistant: []
-  exportSvg: [name: string]
+  exportSvg: [name: string, editable?: boolean]
   exportZip: []
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
   deleteNodes: [nodeIds: string[]]
@@ -444,11 +444,14 @@ const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 &
 const filename = ref(props.downloadTitle)
 const nameDialog = ref<HTMLDialogElement>()
 const svgName = ref('')
+const includeSource = ref(false)
+const embedDisabled = computed(() => !props.fullCode || (exportScope.value === 'visible' && props.fullCode !== props.activeDiagramCode))
 watch([() => props.downloadTitle, () => props.activeDiagramIndex], () => {
   nameDialog.value?.close()
   filename.value = props.downloadTitle
 })
 async function editDownloadName() {
+  includeSource.value = false
   svgName.value = filename.value
   nameDialog.value?.showModal()
   await nextTick()
@@ -458,7 +461,7 @@ function exportNamedSvg() {
   if (!canExport.value) return
   filename.value = downloadBase(svgName.value, props.downloadTitle)
   nameDialog.value?.close()
-  emit('exportSvg', filename.value)
+  emit('exportSvg', filename.value, includeSource.value)
 }
 
 const baseSizeLabel = computed(() => {
@@ -2417,7 +2420,10 @@ onBeforeUnmount(() => {
       <form @submit.prevent="exportNamedSvg">
         <h3>导出 SVG</h3>
         <ExportNameField v-model="svgName" :suggestion="downloadTitle" extension="svg" />
-        <p>本次打开的这张图会沿用此名称导出 PNG 和 SVG，文档名保持不变。</p>
+        <label><input v-model="includeSource" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
+        <p v-if="embedDisabled">仅完整脑图可包含源码，请先确认折叠范围。</p>
+        <p v-else-if="includeSource">仅包含当前图「{{ diagramTitle }}」的标题、源码和出图设置。源码、手写注释及折叠内容会公开。工坊备注和资料链接会移除，第三方处理可能丢失源码包。</p>
+        <p v-else>本次打开的这张图会沿用此名称导出 PNG 和 SVG，文档名保持不变。</p>
         <footer>
           <button type="button" class="button button--secondary" @click="nameDialog?.close()">取消</button>
           <button type="submit" class="button button--primary" :disabled="!canExport"><FileDown :size="15" />下载 SVG</button>

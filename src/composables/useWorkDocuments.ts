@@ -381,6 +381,12 @@ export function useWorkDocuments(
       catch { throw new Error('文件不是有效的 UTF-8 文本，请检查源码或 JSON 编码。') }
       if (all || file.name.toLowerCase().endsWith(LIBRARY_EXTENSION)) return parseLibraryFile(source)
       const incoming = readDocumentFile(file.name, source)
+      if (/\.svg$/i.test(file.name)) {
+        const { renderMermaidDiagram } = await import('./useMermaidRenderer')
+        const { theme, layout, nodeSizing } = incoming.settings
+        try { await renderMermaidDiagram(incoming.code, theme, layout, nodeSizing) }
+        catch { throw new Error('图片中的源码无法渲染，当前文档已保留。') }
+      }
       if (!disposed) return await write(() => {
         capture()
         const local = library.value.documents

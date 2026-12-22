@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { encodeImageDocument } from './utils/editableImage'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
@@ -442,15 +443,23 @@ function locateFailure(position: number) {
   if (failure && batchCurrent.value) selectDiagram(failure.index, failure.message)
 }
 
-async function exportAsSvg(name: string) {
+function imagePayload() {
+  const source = fullCode.value
+  if (!source || (exportScope.value === 'visible' && source !== viewCode.value)) {
+    throw new Error('请切换到完整脑图后再包含可编辑源码。')
+  }
+  return encodeImageDocument(source, activeDiagram.value?.title || exportTitle.value, documentContent.value.settings)
+}
+
+async function exportAsSvg(name: string, editable = false) {
   const svg = exportImage.value?.exportSvg
   if (!svg || isRendering.value || displayedErrorMessage.value) return
 
   isExporting.value = true
   exportingType.value = 'svg'
   try {
-    await Promise.resolve()
-    downloadSvg(svg, backgroundColor.value, name)
+    const payload = editable ? imagePayload() : undefined
+    downloadSvg(svg, backgroundColor.value, name, payload)
     showToast('SVG 矢量图已导出', 'success')
   } catch (error) {
     showToast(getErrorMessage(error), 'error')

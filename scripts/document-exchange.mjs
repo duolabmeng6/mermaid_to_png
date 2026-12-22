@@ -148,6 +148,47 @@ try {
   const accept = await b.l('.document-bar > input[type=file]').getAttribute('accept')
   for (const suffix of ['.json', '.mmd', '.mermaid', '.md', '.markdown']) assert.ok(accept.split(',').includes(suffix))
   console.log('Markdown and Mermaid import · same document, distinct copy, same title, BOM, line endings and invalid UTF-8 OK')
+  const cases = (await readFile('docs/roadmap/CASES.md','utf8')).split(/^## F[123] ·/m).slice(1,4)
+    .map(section => section.match(/^(`{3,4})(?:markdown|text)\n([\s\S]*?)\n\1$/m)[2])
+  const from = await device()
+  const to = await device()
+  for (const code of cases) {
+    const expected = code.match(/```mermaid\n([\s\S]*?)\n```/)?.[1] ?? code
+    await from.editor.fill(code)
+    await from.ready()
+    if (code.startsWith('mindmap')) {
+      await from.menu('node_2', '备注与链接')
+      await from.l('dialog[open] textarea').fill('隐藏备注')
+      await from.click('保存备注')
+      await from.ready()
+      await from.menu('node_1', '折叠下级分支')
+      await from.click('保存为共享视图')
+      await from.ready()
+    }
+    await from.click('修改导出文件名')
+    await from.page.getByLabel('包含可编辑源码').check()
+    const [d] = await Promise.all([from.page.waitForEvent('download'), from.click('下载 SVG')])
+    const file = { name: d.suggestedFilename(), mimeType: 'image/svg+xml', buffer: await readFile(await d.path()) }
+    const xml = file.buffer.toString()
+    const metadata = xml.match(/<metadata id="mermaid-image-studio-document">([^<]+)<\/metadata>/)
+    const payload = JSON.parse(Buffer.from(metadata[1], 'base64'))
+    assert.doesNotMatch(JSON.stringify(payload), /隐藏备注|第二图专用|这段正文|node-note|flow-note/)
+    assert.equal(payload.code.trim(), expected)
+    await to.upload(file)
+    await to.manager.waitFor({state:'hidden'})
+    await to.ready()
+    assert.equal((await to.editor.inputValue()).trim(), expected)
+    await to.upload(file)
+    await to.click('另存副本', to.l('.action-dialog[open]'))
+    await to.manager.waitFor({state:'hidden'})
+    assert.equal((await to.editor.inputValue()).trim(), expected)
+    const bad = xml.replace(metadata[0], metadata[0] + metadata[0])
+    await to.upload({...file, buffer:Buffer.from(bad)})
+    await to.page.getByText(/找不到唯一的工坊源码包/).waitFor()
+    assert.equal((await to.editor.inputValue()).trim(), expected)
+    await to.page.keyboard.press('Escape')
+  }
+  console.log('Editable SVG F1–F3 isolated round trips, duplicates and invalid files OK')
   assert.deepEqual(errors, [])
 } catch (e) {
   if (process.env.SHOTS) for (const [i, c] of browser.contexts().entries()) {
