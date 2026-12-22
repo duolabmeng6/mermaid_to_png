@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
-import { Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
+import { CornerDownRight, Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
+import type { decisionTools } from '../utils/flowReview'
 
-const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string; pair: boolean }>()
-defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
+const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
+defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
   const element = bar.value
@@ -82,10 +83,16 @@ watchEffect(cleanup => {
     <button v-if="!mindmap" type="button" @click="$emit('appearance')" title="外观"><SlidersHorizontal />外观</button>
     <button v-if="!multiple && shape !== 'diamond'" type="button" class="add-child"  title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
     <template v-if="!multiple && !mindmap">
-      <template v-if="shape === 'diamond'">
-        <button v-if="pair" type="button" title="一键生成是和否两条分支，双击可改名" @click="$emit('pair')"><GitBranch />生成是/否</button>
-        <button class="yes" title="添加绿色通过分支，输入通过后做什么" @click="$emit('named', '通过')"><Plus />通过分支</button>
-        <button class="no" title="添加红色驳回分支，输入驳回后做什么" @click="$emit('named', '驳回')"><Plus />驳回分支</button>
+      <template v-if="tools">
+        <button v-if="tools.pair" type="button" title="一键生成是和否两条分支，双击可改名" @click="$emit('pair')"><GitBranch />生成是/否</button>
+        <template v-for="{ label, target } in tools.shortcuts" :key="label">
+          <button v-if="target" type="button" :class="label === '通过' ? 'yes' : 'no'"
+            :title="'选中「' + target.name + '」，双击节点可改名'" @click="$emit('follow', target.id)">
+            <CornerDownRight />去「{{ target.condition }}」分支
+          </button>
+          <button v-else type="button" :class="label === '通过' ? 'yes' : 'no'"
+            :title="'添加' + label + '分支，输入' + label + '后做什么'" @click="$emit('named', label)"><Plus />{{ label }}分支</button>
+        </template>
       </template>
       <button v-else type="button" @click="$emit('decision')" title="添加判断"><Diamond />添加判断</button>
       <button v-if="shape && shape !== 'diamond'" type="button" title="将当前节点转换为判断" @click="$emit('convert')"><Diamond />转为判断</button>

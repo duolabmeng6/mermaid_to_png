@@ -96,6 +96,31 @@ export interface BranchPath {
   continues: boolean
 }
 
+export interface DecisionShortcut {
+  label: '通过' | '驳回'
+  target?: { id: string; name: string; condition: string }
+}
+
+// Never suggest adding the same outcome twice. Do not choose between
+// parallel or grouped targets on the user's behalf.
+export function decisionTools({ labels, edges, partial }: Graph, id: string) {
+  const outgoing = edges.filter(edge => edge.from === id)
+  const shortcuts: DecisionShortcut[] = []
+  for (const label of ['通过', '驳回'] as const) {
+    const other = label === '通过' ? '是' : '否'
+    const matches = outgoing.filter(edge => [label, other].includes(edge.label.trim()))
+    if (!matches.length) {
+      shortcuts.push({ label })
+      continue
+    }
+    const { to, arrow, grouped, label: condition } = matches[0]
+    if (!partial && matches.length === 1 && !grouped && to !== id && !arrow.startsWith('<') && arrow.endsWith('>')) {
+      shortcuts.push({ label, target: { id: to, name: labels.get(to) || to, condition: condition.trim() } })
+    }
+  }
+  return { pair: !outgoing.length && !partial, shortcuts }
+}
+
 // Follow actual arrows up to the next decision or merge. Bound each walk
 // individually, even for a cycle with no terminal node.
 export function branchPaths({ partial, labels, edges, decisions }: Graph) {

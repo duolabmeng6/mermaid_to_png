@@ -6,14 +6,26 @@ await studio(async({page,button,ready,node,inline,editor})=>{
  await button('拖动连接节点').dragTo(node('E'))
  await page.waitForFunction(()=> /A\s*-->\s*E/.test(document.querySelector('.code-input').value))
  await ready()
- for(const [name,label] of [['添加判断','需要审批吗'], ['通过分支','提交报销']]){
-   await node(name === '添加判断' ? 'A' : 'B').click()
-   await button(name).click()
-   await inline.fill(label)
-   await inline.press('Enter')
-   await ready()
-   assert.ok((await editor.inputValue()).includes(label))
- }
+ await node('A').click()
+ await button('添加判断').click()
+ await inline.fill('需要审批吗')
+ await inline.press('Enter')
+ await ready()
+ assert.ok((await editor.inputValue()).includes('需要审批吗'))
+ // The built-in example already has yes/no. A third outcome is still
+ // available through the explicit form rather than another one-click add.
+ await node('B').click()
+ await button('去「是」分支').click()
+ await node('C').and(page.locator(':focus')).waitFor()
+ await node('B').click()
+ await button('自定义分支').click()
+ const custom=page.getByRole('dialog',{name:'自定义分支'})
+ await custom.getByLabel('分支条件').fill('通过')
+ await custom.getByLabel('下一步名称').fill('提交报销')
+ await button('添加分支').click()
+ await custom.waitFor({state:'hidden'})
+ await ready()
+ assert.match(await editor.inputValue(),/B -->\|"通过"\| newNode\d+\["提交报销"\]/)
 })
 
 
@@ -58,6 +70,14 @@ await studio(async({node,editor,button,load,page,ready})=>{
  await button('生成是/否').click()
  await page.locator('.diagram .edgeLabel').filter({hasText:'否'}).first().waitFor()
  await ready()
+ const paired=await editor.inputValue()
+ for(const [label,result] of [['是','通过'],['否','驳回']]){
+   assert.equal(await button(result+'分支').count(),0)
+   await button('去「'+label+'」分支').click()
+   await page.locator('.diagram g.is-node-selected:focus').filter({hasText:result}).waitFor()
+   assert.equal(await editor.inputValue(),paired)
+   await node('B').click()
+ }
  await button('撤销上一步操作').click()
  assert.equal(await editor.inputValue(),initial)
 })

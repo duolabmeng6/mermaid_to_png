@@ -35,7 +35,7 @@ import type {
 import BlankCanvas from './BlankCanvas.vue'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import FlowPaths from './FlowPaths.vue'
-import { branchPaths, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
+import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
 import { previewSourceLine } from '../utils/previewSource'
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
@@ -43,7 +43,7 @@ import {
   flowchartStructure, indexFlowchartNodes,
   canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator, routeStyles,
   insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
-  insertDecisionPair, hasFlowchartChildren, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
+  insertDecisionPair, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartEdgeLabel, getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
   isFlowchartSource,
@@ -1215,7 +1215,14 @@ async function makeDecisionPair() {
 }
 const selectedShape = computed(() => isFlowchart.value && selectedIds.value.length === 1
   ? flowchartShapeRange(props.activeDiagramCode, selectedIds.value[0])?.shape : undefined)
-const canMakePair = computed(() => selectedShape.value === 'diamond' && !hasFlowchartChildren(props.activeDiagramCode, selectedIds.value[0]))
+const decision = computed(() => selectedShape.value === 'diamond'
+  ? decisionTools(flowchartStructure(props.activeDiagramCode), selectedIds.value[0]) : undefined)
+
+function followBranch(id: string) {
+  if (!isDiagramInteractionCurrent()) return
+  locateNode(id)
+  findEditableNodeById(id)?.focus({ preventScroll: true })
+}
 
 function locateShapeSource(id: string) {
   closeContextMenu()
@@ -2331,7 +2338,7 @@ onBeforeUnmount(() => {
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="branchFrom = selectedIds[0]"
         @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
-        :shape="selectedShape" :pair="canMakePair" @pair="makeDecisionPair"
+        :shape="selectedShape" :tools="decision" @pair="makeDecisionPair" @follow="followBranch"
         @named="insertAndFocus('rectangle', '新节点', selectedIds[0], 'child', true, $event)"
         @convert="changeShape(selectedIds[0], 'diamond')"
         @menu="openSelectedNodeMenu" @appearance="openNodeAppearance" @colors="toggleColors" @dismiss="dismissQuickBar" />

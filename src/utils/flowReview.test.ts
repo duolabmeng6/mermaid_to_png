@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { flowchartStructure, insertFlowchartEdge } from './editFlowchartNode'
-import { branchPaths, isResubmission, reviewFlow, suggestedReview } from './flowReview'
+import { branchPaths, decisionTools, isResubmission, reviewFlow, suggestedReview } from './flowReview'
 
 it('flags a missing return without treating valid endings as errors', () => {
   const ids = new Set(['A', 'B', 'C', 'D'])
@@ -85,4 +85,17 @@ it('keeps route previews bounded at decisions, cycles and long paths', () => {
   expect(cycle.steps.map(x => x.id)).toEqual(['B', 'A'])
   expect(long.steps).toHaveLength(8)
   expect(long.continues).toBe(true)
+})
+
+it('offers only missing outcomes and follows the actual edge, even after renaming a step', () => {
+  const tools = (suffix: string) => decisionTools(flowchartStructure('flowchart TD\nA{审批}' + suffix), 'A')
+  expect(tools('')).toEqual({ pair: true, shortcuts: [{ label: '通过' }, { label: '驳回' }] })
+  expect(tools(' -->|是| B[财务打款]')).toEqual({
+    pair: false,
+    shortcuts: [{ label: '通过', target: { id: 'B', name: '财务打款', condition: '是' } }, { label: '驳回' }],
+  })
+  expect(tools(' -->|驳回| B[核对凭证]').shortcuts[1].target?.id).toBe('B')
+  for (const suffix of [' -->|通过| B\nA -->|是| C', ' -->|通过| B & C', ' -->|通过| A', ' <-->|通过| B']) {
+    expect(tools(suffix).shortcuts).toEqual([{ label: '驳回' }])
+  }
 })
