@@ -104,7 +104,15 @@ const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
 const SourceCanvas = defineAsyncComponent(() => import('./SourceCanvas.vue'))
-const thumbnails = ref(false)
+const thumbnailKey = 'mermaid-image-studio:document-thumbnails'
+const thumbnails = ref(true)
+try {
+  thumbnails.value = localStorage.getItem(thumbnailKey) !== 'false'
+} catch { /* Keep the default in storage-restricted browsers. */ }
+watch(thumbnails, enabled => {
+  try { localStorage.setItem(thumbnailKey, String(enabled)) }
+  catch { /* The toggle still works for this session. */ }
+})
 const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
 const choosing = ref(false)
 const picked = shallowRef<import('../types/diagram').DiagramExample>()
@@ -470,7 +478,9 @@ async function submitAction() {
                 <Search :size="16" aria-hidden="true" />
                 <input v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
               </label>
-              <button type="button" :aria-pressed="thumbnails" title="预览每份文档的第一张图" @click="thumbnails = !thumbnails">{{ thumbnails ? '隐藏缩略图' : '显示缩略图' }}</button>
+              <label class="thumbnail-toggle" title="预览每份文档的第一张图">
+                <input v-model="thumbnails" type="checkbox" />显示缩略图
+              </label>
               <div v-if="!showTrash" role="group" aria-label="按同步状态筛选">
                 <button v-for="(label, key) in filters" :key="key" type="button" :aria-pressed="filter === key"
                   @click="filter = key">{{ label }}</button>
@@ -723,6 +733,8 @@ button.primary { color: white; border-color: var(--primary-strong); background: 
 button.primary:hover:not(:disabled) { color: white; background: #423eba; }
 button.destructive { color: white; border-color: #ba2540; background: #ba2540; }
 button.destructive:hover:not(:disabled) { color: white; background: #981431; }
+.thumbnail-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 8px; cursor: pointer; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
+.thumbnail-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary-strong); cursor: pointer; }
 .filters, footer { justify-content: space-between; padding: 8px 22px 16px; }
 [role=group] { gap: 3px; padding: 3px; border-radius: 9px; background: var(--surface-hover); }
 [role=group] button { border-color: transparent; min-height: 30px; background: transparent; }
