@@ -63,7 +63,7 @@ jobs:
         if: matrix.browser == 'chrome'
         shell: bash
         run: |
-          pnpm dev --host 127.0.0.1 --port 5173 --strictPort &
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort &
           server=$!
           trap 'kill "$server" || true' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$STUDIO_URL" -o /dev/null
