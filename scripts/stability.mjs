@@ -144,13 +144,11 @@ await studio(async ({ page, load, nodes, node, editor, inline, exportSvg, ready,
 })
 
 await studio(async ({page, editor, node, inline, load, ready}) => {
-  await page.setViewportSize({width:2560,height:1080})
+  await page.setViewportSize({width:5120,height:1440})
   const source = (await readFile('docs/roadmap/CASES.md','utf8')).replaceAll('\r\n','\n').match(/```mermaid\n([\s\S]*?)\n```/)[1]
   await load(source)
   const zoom = page.getByLabel('预览缩放',{exact:true})
   await pick(zoom,'1.25')
-  await page.getByRole("button", {name:"全屏预览",exact:true}).click()
-  await page.getByRole("button", {name:"退出全屏",exact:true}).waitFor()
   await pick(zoom,'lock')
   const center = () => node('B').evaluate(el => {
     const box = el.getBoundingClientRect()
@@ -175,6 +173,8 @@ await studio(async ({page, editor, node, inline, load, ready}) => {
   }
   console.log('F4-01',movement,typing)
   assert.ok([...movement,...typing].every(delta => delta <= 8))
+  await page.getByRole("button", {name:"全屏预览",exact:true}).click()
+  await page.getByRole("button", {name:"退出全屏",exact:true}).waitFor()
   await page.mouse.move(300,4)
   await page.getByRole('button',{name:'退出全屏',exact:true}).click()
   await page.getByText('已锁定',{exact:true}).waitFor()

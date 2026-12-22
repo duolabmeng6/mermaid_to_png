@@ -203,9 +203,14 @@ try {
     const select = page.getByLabel(field, { exact: true })
     const initial = await select.getAttribute('value')
     for (const value of await choices(select)) {
+      const previous = await select.getAttribute('value')
       await pick(select, value)
       await ready()
-      assert.equal(await select.getAttribute('value'), value)
+      if (field === '预览缩放' && value === 'lock') {
+        // Lock is a command; it must keep the chosen numerical scale.
+        await page.getByText('已锁定', { exact: true }).waitFor()
+        assert.equal(await select.getAttribute('value'), previous)
+      } else assert.equal(await select.getAttribute('value'), value)
       if (field === '图表主题') {
         const label = page.locator('.diagram .edgeLabel rect.background').first()
         const alpha = await label.evaluate(rect => {
