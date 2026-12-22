@@ -35,7 +35,7 @@ function difference(left: string[], right: string[]) {
     return false
   })
 }
-type Graph = ReturnType<typeof flowchartStructure>
+type Graph = Omit<ReturnType<typeof flowchartStructure>, 'decisions'>
 function structure(source: string): Graph | undefined {
   if (isFlowchartSource(source)) return flowchartStructure(source)
   if (!isMindmapSource(source)) return

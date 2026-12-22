@@ -250,13 +250,19 @@ function flowchartLines(source: string): FlowLine[] {
 
 /** Reuse the edit parser so a quoted arrow or a comment never becomes a new edge. */
 export function flowchartStructure(source: string) {
+  const decisions = new Set<string>()
   const labels = new Map<string, string>()
   const edges: { from: string; to: string; label: string; arrow: string }[] = []
   let partial = false
   for (const line of flowchartLines(source)) {
     for (const { text, groups, links } of line.statements) {
       if (text && !groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) partial = true
-      for (const group of groups) for (const { id, label } of group) {
+      for (const group of groups) for (const { id, label, start } of group) {
+        if (label.kind !== 'bare') {
+          const open = text.slice(skipSpace(text, start + id.length), label.start)
+          if (open === '{') decisions.add(id)
+          else decisions.delete(id)
+        }
         if (label.kind !== 'bare' || !labels.has(id)) labels.set(id, label.label)
       }
       for (const [i, link] of links.entries()) {
@@ -268,7 +274,7 @@ export function flowchartStructure(source: string) {
       }
     }
   }
-  return { labels, edges, partial }
+  return { labels, edges, partial, decisions }
 }
 
 function labelRanges(lines: FlowLine[], ids: ReadonlySet<string>) {

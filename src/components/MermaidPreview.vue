@@ -32,6 +32,7 @@ import type {
 } from '../types/diagram'
 import BlankCanvas from './BlankCanvas.vue'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
+import { reviewFlow, type FlowIssue } from '../utils/flowReview'
 import { previewSourceLine } from '../utils/previewSource'
 import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
@@ -209,37 +210,21 @@ const emit = defineEmits<{
 
 const finishPanel = ref<HTMLDialogElement>()
 const pngPanel = ref<InstanceType<typeof PngExportPreview>>()
-const checks = ref<{id:string; message:string}[]>([])
+const checks = ref<FlowIssue[]>([])
+const checkedEdges = ref(0)
 function finishDrawing() {
   const diagram = diagramElement.value
   if (!diagram || !isDiagramInteractionCurrent()) return
-  const warnings: typeof checks.value = []
-  const outgoing = new Map<string, number>()
-  const joined = new Set<string>()
-  const unnamed = new Set<string>()
-  for (const path of diagram.querySelectorAll('path.edge-hit-area')) {
-    const target = getEditableEdge(path)
-    if (!target) continue
-    const {fromNodeId: from, toNodeId: to} = target.edge
-    joined.add(from)
-    joined.add(to)
-    outgoing.set(from,(outgoing.get(from) ?? 0) + 1)
-    if (target.anchor instanceof SVGPathElement) unnamed.add(from)
-  }
-  const nodes = diagram.querySelectorAll<SVGGElement>('g.is-node-editable[data-id]')
-  const incomplete = diagram.querySelectorAll('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight):not(.edge-hit-area)').length !== diagram.querySelectorAll('path.edge-hit-area').length
-  if (incomplete || !nodes.length) warnings.push({ id:'', message:'有部分图形无法识别，请手动检查连线。' })
-  else for (const node of nodes) {
-    const id = node.dataset.id!
-    const name = node.textContent?.trim() || id
-    const count = outgoing.get(id) ?? 0
-    if (nodes.length > 1 && !joined.has(id)) warnings.push({id,message:'「'+name+'」还没有连接其他步骤'})
-    else if (count < 2 && node.querySelector('polygon') && flowchartShapeRange(props.activeDiagramCode,id)?.shape === 'diamond')
-      warnings.push({id,message:'「'+name+'」是否还需要另一条分支？'})
-    else if (count > 1 && unnamed.has(id)) warnings.push({id,message:'「'+name+'」有分支未标注条件'})
-  }
-  checks.value = warnings
+  checkedEdges.value = diagram.querySelectorAll('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight):not(.edge-hit-area)').length
+  checks.value = reviewFlow(props.activeDiagramCode, new Set(editableNodes.value.keys()), checkedEdges.value)
   finishPanel.value?.showModal()
+}
+function visitIssue(item: FlowIssue) {
+  finishPanel.value?.close()
+  if (!item.id) return
+  dragMode.value = null
+  locateNode(item.id)
+  if (item.connect) void nextTick(() => beginLink(item.id))
 }
 const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
 const {
@@ -1366,7 +1351,10 @@ async function saveEdgePaint(reset = false) {
   if (next === source || await props.applyFlowEdit(source, next)) paintDialog.value?.close()
 }
 
-watch(() => props.activeDiagramCode, () => paintDialog.value?.close())
+watch(() => props.activeDiagramCode, () => {
+  paintDialog.value?.close()
+  finishPanel.value?.close()
+})
 
 const canSplitEdge = computed(() => {
   const edge = contextMenu.value?.edge
@@ -2493,11 +2481,15 @@ onBeforeUnmount(() => {
 
     <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查">
       <div class="flow-check-form">
-        <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '可以导出流程图了' }}</h3>
-        <p>检查当前图的孤立节点、判断出口和分支文字。审批规则请自行核对。</p>
+        <div>
+          <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '未发现明显的结构问题' }}</h3>
+          <p>{{ editableNodes.size }} 个节点 · {{ checkedEdges }} 条连线　审批规则请自行核对。</p>
+        </div>
         <div v-if="checks.length" class="check-list">
-          <button v-for="item in checks" :key="item.id" type="button"
-            @click="finishPanel?.close(); if (item.id) locateNode(item.id)">{{ item.message }} {{ item.id ? '· 定位' : '' }}</button>
+          <button v-for="(item, i) in checks" :key="i" type="button" @click="visitIssue(item)">
+            <AlertTriangle :size="16" aria-hidden="true" /><span>{{ item.message }}</span>
+            <strong>{{ item.connect ? '连接到…' : item.id ? '定位' : '返回画布' }}</strong>
+          </button>
         </div>
         <div class="edge-paint">
           <button class="button button--secondary" @click="finishPanel?.close()">继续编辑</button>
@@ -3522,5 +3514,12 @@ onBeforeUnmount(() => {
 @keyframes show-drag { 50% { transform:translateX(9px) } }
 .reset-view-button.finish { width:auto; color:#4338ca; background:#eef2ff; padding-inline:10px; font-weight:600 }
 .check-list { display:grid; gap:6px; max-height:40vh; overflow:auto }
-.check-list button { padding:10px; background:#f4f6fc; color:#42487c; border:none; border-radius:8px; text-align:left; cursor:pointer }
+.check-list button {
+  display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; padding: 12px;
+  background: #f6f7fc; color: #344361; border: 1px solid transparent; border-radius: 9px;
+  text-align: left; overflow-wrap: anywhere; cursor: pointer; line-height: 1.6; font-size: 13px;
+}
+.check-list button:is(:hover, :focus-visible) { background: #eef2ff; border-color: #c7d2fe; outline-offset: -2px; }
+.check-list svg { color: #b45309; }
+.check-list strong { color: var(--primary-strong); }
 </style>
