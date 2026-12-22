@@ -24,6 +24,7 @@ export interface FlowchartEdge {
   toNodeId: string
   occurrence?: number
   parallelCount?: number
+  renderedCount?: number
 }
 
 const NODE_SHAPES: NodeShape[] = [
@@ -410,6 +411,10 @@ function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink
       if (indices.length) parts.push(rule[1] + indices.join(',') + rule[3])
       if (indices.join(',') !== rule[2]) changed = true
     }
+    if (changed && !parts.length && paintRule.test(line.content.trim()) &&
+        result.trimEnd().endsWith('\n' + paintMarker)) {
+      result = result.trimEnd().slice(0, -paintMarker.length)
+    }
     result += changed ? rewriteLine(line, parts) : line.content + line.ending
   }
   return result
@@ -765,4 +770,55 @@ export function updateFlowchartNodeShape(source: string, id: string, shape: Flow
   if (range.shape === shape) return source
   const [open, close] = delimiters[shape]
   return source.slice(0, range.start) + open + range.raw + close + source.slice(range.end)
+}
+
+export interface EdgePaint { color: string; width: number }
+const paintMarker = '%% mermaid-studio:edge-paint'
+const paintRule = /^linkStyle (\d+(?:,\d+)*) stroke:(#[a-fA-F0-9]{6}),stroke-width:([1-6])px$/
+
+export function edgePaintState(source: string, edge: FlowchartEdge) {
+  const lines = flowchartLines(source)
+  const match = findLink(lines, edge)
+  if (!match || (edge.occurrence === undefined && matchingLinks(lines, edge).length !== 1)) return null
+  let count = 0
+  let index = -1
+  for (const line of lines) {
+    for (const { text, groups, links } of line.statements) {
+      if (!groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) return null
+      if (groups.some(group => group.length > 1) || /@[<ox=.-]/.test(text)) return null
+      for (const link of links) {
+        if (link === match.link) index = count
+        count++
+      }
+    }
+  }
+  if (index < 0 || (edge.renderedCount !== undefined && count !== edge.renderedCount)) return null
+  let managed
+  for (const [i, line] of lines.entries()) {
+    if (line.protected) continue
+    const rule = line.content.trim().match(paintRule)
+    if (rule && lines[i-1]?.content.trim() === paintMarker) {
+      if (!rule[1].split(',').includes(String(index))) continue
+      if (managed) return null
+      managed = { start: lines[i-1].start, end: line.start + line.content.length,
+        remaining: rule[1].split(',').filter(id => id !== String(index)),
+        paint: { color: rule[2], width: Number(rule[3]) } }
+    } else if (managed && line.statements.some(s => /^linkStyle\b/.test(s.text))) return null
+  }
+  return { index, managed }
+}
+
+export function updateEdgePaint(source: string, edge: FlowchartEdge, paint: EdgePaint | null) {
+  const state = edgePaintState(source, edge)
+  if (!state || (paint && (!/^#[a-fA-F0-9]{6}$/.test(paint.color) || !Number.isInteger(paint.width) || paint.width < 1 || paint.width > 6))) return null
+  const { index, managed } = state
+  const nl = source.match(/\r\n?|\n/)?.[0] ?? '\n'
+  const format = (ids: string, value: EdgePaint) =>
+    nl + paintMarker + nl + 'linkStyle ' + ids + ' stroke:' + value.color + ',stroke-width:' + value.width + 'px'
+  if (managed) {
+    const keep = managed.remaining.length ? format(managed.remaining.join(','), managed.paint) : ''
+    const before = source.slice(0, managed.start).replace(/(?:\r\n?|\n)$/, '')
+    source = before + keep + source.slice(managed.end)
+  }
+  return paint ? source + format(String(index), paint) : source
 }

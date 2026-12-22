@@ -16,7 +16,8 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
     if (label.textContent?.trim()) labels.set(label.dataset.id!, label.closest('g.edgeLabel') ?? label)
   }
   const groups = new Map<string, Array<{ path: SVGPathElement; edge: FlowchartEdge }>>()
-  for (const path of diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id]')) {
+  const paths = diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id]')
+  for (const path of paths) {
     const edge = getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, ids)
     if (!edge) continue
     const pair = edge.fromNodeId + '\0' + edge.toNodeId
@@ -24,10 +25,16 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
     group.push({ path, edge })
     groups.set(pair, group)
   }
+  // Mermaid assigns the first pair suffix 0 and later ones increasing IDs
+  // with gaps. SVG paint order can differ from declaration order.
+  const suffix = (path: SVGPathElement) => Number(/(\d+)$/.exec(path.dataset.id ?? path.id)?.[1])
   for (const group of groups.values()) {
+    group.sort((a, b) => suffix(a.path) - suffix(b.path))
+    if (new Set(group.map(item => suffix(item.path))).size !== group.length) continue
     for (const [occurrence, { path, edge }] of group.entries()) {
       edge.occurrence = occurrence
       edge.parallelCount = group.length
+      edge.renderedCount = paths.length
       const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path')
       hit.setAttribute('d', path.getAttribute('d') ?? '')
       if (path.hasAttribute('transform')) hit.setAttribute('transform', path.getAttribute('transform')!)

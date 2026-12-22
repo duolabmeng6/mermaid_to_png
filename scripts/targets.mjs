@@ -316,3 +316,34 @@ await studio(async ({page, node, load, editor, ready}) => {
   await page.keyboard.press('Escape')
   await bar.waitFor({state:'hidden'})
 })
+
+await studio(async ({ page, load, editor, ready, button }) => {
+  const source = 'flowchart LR\n S --> A\n A -->|通过| B\n A -->|驳回| B\n B --> A\n B --> E\n linkStyle 1 stroke:#187854,stroke-width:2px'
+  await load(source)
+  const open = async () => {
+    await page.locator('.diagram path[data-id="L_A_B_2"] + .edge-hit-area').press('Shift+F10')
+    await page.getByRole('menuitem', {name:'连线外观'}).click()
+  }
+  await open()
+  await button('应用外观').click()
+  await page.waitForFunction(() => document.querySelector('.code-input').value.includes('linkStyle 2 '))
+  await ready()
+  const strokes = await page.locator('.diagram path.flowchart-link').evaluateAll(paths =>
+    Object.fromEntries(paths.map(p => [p.dataset.id, [p.style.stroke, p.style.strokeWidth]])))
+  assert.deepEqual(strokes.L_A_B_0, ['rgb(24, 120, 84)', '2px'])
+  assert.deepEqual(strokes.L_A_B_2, ['rgb(239, 68, 68)', '3px'])
+  assert.equal(strokes.L_B_A_0[0], '')
+  const painted = await editor.inputValue()
+  for (const [action, expected] of [['撤销（Cmd/Ctrl+Z）', source], ['重做（Cmd/Ctrl+Shift+Z）', painted]]) {
+    await page.getByTitle(action).click()
+    await ready()
+    assert.equal(await editor.inputValue(), expected)
+  }
+  await page.reload()
+  await ready()
+  assert.equal(await editor.inputValue(), painted)
+  await open()
+  await button('恢复原样').click()
+  await page.waitForFunction(s => document.querySelector('.code-input').value === s, source)
+  assert.equal(await editor.inputValue(), source)
+})

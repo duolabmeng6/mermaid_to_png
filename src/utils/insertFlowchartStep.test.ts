@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
+import { updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
 
 const edge = { fromNodeId: 'A', toNodeId: 'B' }
 describe('在指定连线上插入步骤', () => {
@@ -35,4 +35,11 @@ describe('在指定连线上插入步骤', () => {
       for (let j = 0; j < n; j++) if (i !== j) expect(added.source.split('\n')[j+2]).toBe(rows[j])
     }))
   })
+})
+
+it('拆分继承工坊颜色，两段可独立恢复', () => {
+  const painted = updateEdgePaint('flowchart LR\n A --> B', edge, { color: '#ff0000', width: 3 })!
+  const split = insertFlowchartStep(painted, edge, '检查')!.source
+  expect(split).toContain('linkStyle 0,1 stroke:#ff0000')
+  expect(updateEdgePaint(split, { ...edge, toNodeId: 'newNode1' }, null)).toContain('linkStyle 1 stroke:#ff0000')
 })

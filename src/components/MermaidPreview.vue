@@ -37,7 +37,7 @@ import { edgeAtPointer, getEditableEdge, prepareEditableEdges } from '../utils/p
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
-  canInsertFlowchartStep,
+  canInsertFlowchartStep, edgePaintState, updateEdgePaint,
   flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
@@ -1200,6 +1200,27 @@ function handlePreviewContextMenu(event: MouseEvent) {
   void openContextMenu(event.clientX, event.clientY, id, edge?.edge ?? null, node ?? edge?.element ?? previewStage.value)
 }
 
+const paintDialog = ref<HTMLDialogElement>()
+const paintTarget = shallowRef<{ source: string; edge: FlowchartEdge }>()
+const paint = ref({ color: '#ef4444', width: 3 })
+const paintState = computed(() => paintTarget.value && edgePaintState(paintTarget.value.source, paintTarget.value.edge))
+
+function openEdgePaint(edge: FlowchartEdge) {
+  closeContextMenu(true)
+  paintTarget.value = { source: props.activeDiagramCode, edge }
+  paint.value = { ...paintState.value?.managed?.paint ?? { color: '#ef4444', width: 3 } }
+  paintDialog.value?.showModal()
+}
+
+async function saveEdgePaint(reset = false) {
+  if (!paintTarget.value || !paintState.value) return
+  const { source, edge } = paintTarget.value
+  const next = updateEdgePaint(source, edge, reset ? null : paint.value)
+  if (next === source || await props.applyFlowEdit(source, next)) paintDialog.value?.close()
+}
+
+watch(() => props.activeDiagramCode, () => paintDialog.value?.close())
+
 const canSplitEdge = computed(() => {
   const edge = contextMenu.value?.edge
   return edge && canInsertFlowchartStep(props.activeDiagramCode, edge)
@@ -2139,6 +2160,7 @@ onBeforeUnmount(() => {
         <template v-else-if="contextMenu.edge">
           <DiagramMenuItem v-if="canSplitEdge" :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">在此插入步骤</DiagramMenuItem>
           <DiagramMenuItem v-else :icon="CodeXml" @click="locateContextEdge">定位连线源码</DiagramMenuItem>
+          <DiagramMenuItem :icon="Palette" @click="openEdgePaint(contextMenu.edge)">连线外观</DiagramMenuItem>
           <DiagramMenuItem :icon="Pencil" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
           <DiagramMenuItem :icon="Trash2" danger @click="deleteContextEdge">删除这条连线</DiagramMenuItem>
           <p class="diagram-context-menu__hint">
@@ -2212,6 +2234,25 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <dialog ref="paintDialog" class="node-edit-dialog" aria-label="连线外观" @close="paintTarget = undefined">
+      <form class="node-edit-form" @submit.prevent="saveEdgePaint()">
+        <h3>连线外观</h3>
+        <template v-if="paintState">
+          <div class="edge-paint">
+            <label>线条颜色 <input v-model="paint.color" type="color"></label>
+            <label>粗细 <input v-model.number="paint.width" type="range" min="1" max="6"> {{ paint.width }} px</label>
+          </div>
+          <div :style="{ borderTop: paint.width + 'px solid ' + paint.color }" />
+          <p>仅覆盖这条连线的样式，恢复后使用源码中的原有样式。</p>
+        </template>
+        <p v-else>无法唯一定位连线或确认样式顺序。请在源码中编辑分组、带 ID 的连线或自定义规则。</p>
+        <div class="edge-paint">
+          <button v-if="paintState?.managed" type="button" class="button button--secondary" @click="saveEdgePaint(true)">恢复原样</button>
+          <button type="button" class="button button--secondary" @click="paintDialog?.close()">取消</button>
+          <button v-if="paintState" class="button button--primary" type="submit">应用外观</button>
+        </div>
+      </form>
+    </dialog>
     <EdgeLabelDialog ref="edgeLabelDialog" :source="activeDiagramCode" @apply="(edge, label) => emit('editEdgeLabel', edge, label)" />
     <NodeAnnotationDialog ref="nodeAnnotationDialog" :source="activeDiagramCode"
       @apply="(id, value) => emit('annotateNode', id, value)" @closed="schedulePendingNodeFocusRestore" />
@@ -2980,6 +3021,9 @@ onBeforeUnmount(() => {
   height: 13px;
   border-radius: 50%;
 }
+
+.edge-paint, .edge-paint label { display: flex; align-items: center; gap: 10px; }
+.edge-paint { justify-content: space-between; }
 
 .node-edit-dialog {
   width: min(520px, calc(100vw - 32px));

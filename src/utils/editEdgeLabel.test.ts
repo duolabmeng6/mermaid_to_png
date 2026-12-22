@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getFlowchartEdgeLabel, updateFlowchartEdgeLabel } from './editFlowchartNode'
+import { updateEdgePaint, deleteFlowchartEdge, getFlowchartEdgeLabel, updateFlowchartEdgeLabel } from './editFlowchartNode'
 const edge = { fromNodeId: 'A', toNodeId: 'B' }
 describe('连接线文字', () => {
   it.each(['-->|旧文字|', '-- 旧文字 -->', '-- old label -->', '-. old label .->', '== old label ==>'])('替换 %s 并保持节点声明', operator => {
@@ -28,4 +28,19 @@ describe('连接线文字', () => {
     expect(getFlowchartEdgeLabel(source,edge)).toBe('真实')
     expect(updateFlowchartEdgeLabel(source,{...edge,occurrence:5},'失败')).toBeNull()
   })
+})
+
+it('只覆盖第二条平行线，删除前置边重编号，恢复保留手写规则', () => {
+  const source = 'flowchart LR\n S --> A\n A -->|通过| B\n A -->|驳回| B\n B --> A\n B --> E\n linkStyle default stroke:blue\n linkStyle 1,3 stroke:green'
+  const second = { ...edge, occurrence: 1, parallelCount: 2 }
+  const paint = { color: '#ef4444', width: 3 }
+  const next = updateEdgePaint(source, second, paint)!
+  expect(next).toContain('linkStyle 2 stroke:#ef4444,stroke-width:3px')
+  expect(updateEdgePaint(next, second, null)).toBe(source)
+  const removed = deleteFlowchartEdge(next, 'S', 'A')!
+  expect(removed).toContain('linkStyle 1 stroke:#ef4444')
+  expect(updateEdgePaint(removed, second, null)).toContain('linkStyle 0,2 stroke:green')
+  expect(updateEdgePaint(source, edge, paint)).toBeNull()
+  expect(updateEdgePaint('flowchart TD\n A & C --> B', edge, paint)).toBeNull()
+  expect(updateEdgePaint('flowchart TD\n X e1@--> Y\n A --> B', edge, paint)).toBeNull()
 })
