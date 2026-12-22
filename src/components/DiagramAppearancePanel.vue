@@ -111,9 +111,9 @@ async function importSettings(event: Event) {
         <span v-else>由源码指定 · {{ explicitEngine }}，请在源码中修改</span>
       </template>
       <template v-else>
-        <button type="button" :aria-pressed="!modelValue.engine" @click="setEngine(false)">新版标准</button>
-        <button type="button" :aria-pressed="modelValue.engine === 'elk'" @click="setEngine(true)">ELK</button>
-        <span v-if="modelValue.engine === 'elk'">部分图在新增节点时可能重新排列；适合试用复杂图。</span>
+        <button type="button" :aria-pressed="!modelValue.engine" @click="setEngine(false)" aria-label="新版标准">日常绘图 · 新版标准</button>
+        <button type="button" :aria-pressed="modelValue.engine === 'elk'" @click="setEngine(true)" aria-label="ELK">尝试减少交叉 · ELK</button>
+        <span v-if="modelValue.engine === 'elk'">适合多分支流程，交叉数量取决于图的结构，新增节点可能重新排版。</span>
         <span v-else>速度快，适合日常流程图。</span>
       </template>
     </div>
@@ -131,7 +131,7 @@ async function importSettings(event: Event) {
     <div class="appearance-presets" role="group" aria-label="排版方案">
       <button v-for="preset in appearancePresets" :key="preset.id" type="button"
         :aria-pressed="presetId === preset.id" :title="preset.description"
-        @click="applyPreset(preset.settings)">{{ preset.name }}</button>
+        :aria-label="preset.name" @click="applyPreset(preset.settings)">{{ preset.id === 'balanced' ? '舒展清晰' : preset.name }}</button>
       <div class="appearance-files">
         <button type="button" :disabled="!past.length" @click="undo"><Undo2 :size="14" aria-hidden="true" />撤销排版</button>
         <button type="button" :disabled="!future.length" @click="redo"><Redo2 :size="14" aria-hidden="true" />重做</button>
