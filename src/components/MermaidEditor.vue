@@ -282,7 +282,7 @@ watch(
 
     <div id="editor-content" v-show="!collapsed" class="editor-content">
       <div class="example-bar">
-        <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="浏览全部图表示例" @click="browsing = true">
+        <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="搜索并试用示例，确认替换前不会修改当前文档" @click="browsing = true">
           <LayoutGrid :size="15" /><span>快速示例</span><b v-if="exampleCount" class="example-count">{{ exampleCount }}</b>
         </button>
         <ExampleGallery v-if="browsing" @close="browsing = false" @choose="emit('example', $event)" />
@@ -303,7 +303,7 @@ watch(
             <History :size="15" />
             版本
           </button>
-          <button class="text-button text-button--danger" type="button" :disabled="!modelValue" @click="emit('clear')">
+          <button title="清空整份源码，操作前会保留历史版本" class="text-button text-button--danger" type="button" :disabled="!modelValue" @click="emit('clear')">
             <Trash2 :size="15" />
             清空
           </button>

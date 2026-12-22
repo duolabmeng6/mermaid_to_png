@@ -1971,7 +1971,7 @@ onBeforeUnmount(() => {
 
     <div class="settings-bar" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
       <div class="select-control">
-        <span>主题</span>
+        <span title="更改整张图的配色和画风">主题</span>
         <StudioSelect v-model="theme" label="图表主题" compact palette :options="themeOptions" />
       </div>
 
@@ -1981,14 +1981,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="select-control">
-        <span>背景</span>
+        <span title="设置预览和导出图片的背景，可选择透明">背景</span>
         <StudioSelect v-model="background" label="图片背景" compact :options="backgroundOptions" style="--choice-width: 92px" />
       </div>
 
       <button v-if="supportsNodes" type="button"
         class="reset-view-button" :aria-expanded="appearancePanelOpen" aria-controls="diagram-appearance-panel"
         @click="appearancePanelOpen = !appearancePanelOpen"
-        title="图片排版设置"><SlidersHorizontal :size="14" />图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
+        title="调整文字大小、节点间距和排版方式"><SlidersHorizontal :size="14" />图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
 
       <div v-if="supportsNodes" class="node-tools" role="group" aria-label="节点工具">
         <button type="button" class="reset-view-button node-actions"
@@ -2028,7 +2028,7 @@ onBeforeUnmount(() => {
 
       <div v-if="supportsNodes" class="node-search" role="search">
         <Search :size="14" aria-hidden="true" />
-        <input v-model="nodeSearch" type="search" aria-label="查找节点" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
+        <input v-model="nodeSearch" type="search" aria-label="查找节点" title="输入节点文字，按 Enter 定位下一处，Shift + Enter 返回上一处" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
           @keydown="handleSearchKeydown" />
         <template v-if="nodeSearch.trim()">
           <span role="status">{{ !searchMatches.length ? '无匹配' : searchIndex < 0 ? '共 ' + searchMatches.length + ' 处' : (searchIndex + 1) + '/' + searchMatches.length }}</span>
