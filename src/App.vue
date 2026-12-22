@@ -652,6 +652,20 @@ function editPreviewText(original: string, next: string | null) {
   return commitDiagram(diagram, next, '无法应用此文字，请检查字段格式或特殊字符。')
 }
 
+async function applyFlowEdit(original: string, next: string | null) {
+  const diagram = viewBlock.value
+  const version = editVersion.value
+  if (!diagram || diagram.code !== original || draftNode.value || next === original || next === null) return false
+  try {
+    await renderMermaidDiagram(next, theme.value, layout.value, nodeSizing.value)
+  } catch {
+    showToast('修改后的图表无法渲染，已保留原稿。', 'error')
+    return false
+  }
+  if (version !== editVersion.value || draftNode.value) return false
+  return commitDiagram(diagram, next, '图表已变化，请重新选择。')
+}
+
 function editNodeLabel(nodeId: string, nextLabel: string) {
   const diagram = viewBlock.value
   if (!diagram) return false
@@ -1050,6 +1064,7 @@ onBeforeUnmount(() => {
           @export-zip="exportAllAsZip"
           :edit-preview-text="editPreviewText"
           :edit-node-label="editNodeLabel"
+          :apply-flow-edit="applyFlowEdit"
           :style-nodes="styleNodes"
           @annotate-node="annotateNode"
           :insert-node="insertNode"

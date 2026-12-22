@@ -124,3 +124,20 @@ for (const fallback of [false, true])
       fallback ? 'fallback' : 'browser default',
     )
   })
+
+await studio(async ({ editor, page, node, load, button, ready }) => {
+  const original = '# 审核\n~~~mermaid\nflowchart LR\n A --> B["客服审核"] --> C["客服审核"]\n style C fill:#dcfce7\n~~~\n# 其他\n~~~mermaid\nflowchart LR\n B[另一图]\n~~~'
+  await load(original)
+  await node('B').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '更换形状' }).click()
+  await page.getByRole('menuitem', { name: '判断节点', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.code-input').value.includes('B{'))
+  await ready()
+  assert.equal(await editor.inputValue(), original.replace('B["客服审核"]', 'B{"客服审核"}'))
+  await node('B').locator('polygon, path').first().waitFor()
+  await button('撤销上一步操作').click()
+  await ready()
+  assert.equal(await editor.inputValue(), original)
+  await node('A').click({ button: 'right' })
+  assert.ok(await page.getByRole('menuitem', { name: '更换形状' }).isDisabled())
+})

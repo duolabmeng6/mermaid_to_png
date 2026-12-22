@@ -6,6 +6,7 @@ import {
   getFlowchartEdgeFromDomId,
   deleteFlowchartNode,
   deleteFlowchartNodes,
+  updateFlowchartNodeShape,
   deleteFlowchartEdge,
   insertFlowchartNode,
   insertFlowchartSiblingNode,
@@ -543,5 +544,26 @@ describe('流程图节点文字编辑', () => {
       source: 'flowchart LR\r  A --> B\r  C\r  C --> newNode1["新增"]\r',
       nodeId: 'newNode1',
     })
+  })
+})
+
+describe('更换已有节点形状', () => {
+  const shapes = { rectangle: '[]', circle: '(())', diamond: '{}', rounded: '()' } as const
+  const names = Object.keys(shapes) as (keyof typeof shapes)[]
+  const diagram = (name: keyof typeof shapes) => {
+    const pair = shapes[name], half = pair.length / 2
+    return ['flowchart TD', '%% B[假声明]', 'subgraph group', ' A --> B', ' B ' +
+      pair.slice(0, half) + '"客服#quot;审核"' + pair.slice(half) + ':::review --> C["客服#quot;审核"]',
+      'end', 'C --> B', 'style B fill:#ffc', '%% 备注'].join('\r\n')
+  }
+  for (const from of names) it(from + ' 保留其他源码与原始标签', () => {
+    for (const to of names) {
+      expect(updateFlowchartNodeShape(diagram(from), 'B', to)).toBe(diagram(to))
+    }
+  })
+  it('拒绝不明确或不支持的声明', () => {
+    for (const body of ['B --> C', 'B[一]; B[二]', 'B@{ shape: rect, label: "标题" }', 'B[(数据库)]', 'B[[子程序]]']) {
+      expect(updateFlowchartNodeShape('flowchart LR\n' + body, 'B', 'circle')).toBeNull()
+    }
   })
 })

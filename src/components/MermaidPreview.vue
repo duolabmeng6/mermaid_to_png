@@ -38,7 +38,7 @@ import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   indexFlowchartNodes,
   canInsertFlowchartStep,
-  flowchartLabelRanges,
+  flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartNodeIdFromDomId,
   isEditableFlowchartNodeId,
   isFlowchartSource,
@@ -156,6 +156,7 @@ const props = defineProps<{
   activeDiagramIndex: number
   styleNodes: (nodeIds: string[], change: NodeStyleChange) => string | undefined
   editPreviewText: (original: string, next: string | null) => boolean
+  applyFlowEdit: (original: string, next: string | null) => Promise<boolean>
   editNodeLabel: (nodeId: string, label: string) => boolean
   insertStep: (edge: FlowchartEdge, label: string) => string | null
   insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean) => string | null
@@ -1074,6 +1075,34 @@ function isDiagramInteractionCurrent() {
   return previewReady.value && preparedDiagramCode === props.activeDiagramCode
 }
 
+const shapeMenu = ref(false)
+const currentShape = computed(() => {
+  const id = contextMenu.value?.nodeId
+  return id && isFlowchart.value ? flowchartShapeRange(props.activeDiagramCode, id)?.shape : undefined
+})
+
+function showShapeMenu() {
+  contextMenuElement.value?.focus({ preventScroll: true })
+  shapeMenu.value = true
+  void nextTick(focusMenu)
+}
+
+async function changeShape(id: string, shape: FlowchartNodeShape) {
+  closeContextMenu(true)
+  if (!isDiagramInteractionCurrent()) return
+  const source = props.activeDiagramCode
+  const next = updateFlowchartNodeShape(source, id, shape)
+  if (await props.applyFlowEdit(source, next)) setPendingNodeFocus(id)
+}
+
+function locateShapeSource(id: string) {
+  closeContextMenu()
+  const source = props.activeDiagramCode
+  const offset = flowchartLabelRanges(source, new Set([id])).get(id)?.start
+  if (offset === undefined) emit('locateSource')
+  else emit('previewLine', source.slice(0, offset).split(/\r?\n/).length, false)
+}
+
 function openSelectedNodeMenu(event: Event) {
   if (!canOpenDiagramContextMenu()) return
   const id = selectedNodeIds.values().next().value ?? null
@@ -1097,6 +1126,7 @@ async function openContextMenu(
   enter = true,
 ) {
   const current = { invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
+  shapeMenu.value = false
   contextMenu.value = current
   await nextTick()
   const menu = contextMenuElement.value
@@ -2069,7 +2099,14 @@ onBeforeUnmount(() => {
              : contextMenu.nodeId ? nodeCaption(contextMenu.nodeId)
              : !contextMenu.edge && !isMindmapDiagram ? '插入独立节点' : menuTitle }}
         </p>
-        <template v-if="contextMenu.edge">
+        <template v-if="shapeMenu && contextMenu.nodeId">
+          <DiagramMenuItem v-for="option in nodeShapeOptions" :key="option.value"
+            :disabled="currentShape === option.value" @click="changeShape(contextMenu.nodeId, option.value)">
+            <span class="node-shape-icon" :class="'node-shape-icon--' + option.value" />
+            {{ option.label }}{{ currentShape === option.value ? '（当前）' : '' }}
+          </DiagramMenuItem>
+        </template>
+        <template v-else-if="contextMenu.edge">
           <DiagramMenuItem v-if="canSplitEdge" :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">在此插入步骤</DiagramMenuItem>
           <DiagramMenuItem v-else :icon="CodeXml" @click="locateContextEdge">定位连线源码</DiagramMenuItem>
           <DiagramMenuItem :icon="Pencil" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
@@ -2099,6 +2136,10 @@ onBeforeUnmount(() => {
             <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
             <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
             <DiagramMenuItem :icon="Pencil" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
+            <template v-if="isFlowchart">
+              <DiagramMenuItem :icon="RectangleHorizontal" :disabled="!currentShape" @click="showShapeMenu">更换形状</DiagramMenuItem>
+              <DiagramMenuItem v-if="!currentShape" :icon="CodeXml" @click="locateShapeSource(contextMenu.nodeId)">需单一常用形状 · 定位源码</DiagramMenuItem>
+            </template>
             <DiagramMenuItem :icon="Info" @click="openNodeInspector">查看节点信息</DiagramMenuItem>
             <hr aria-hidden="true" />
           </template>

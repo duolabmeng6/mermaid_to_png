@@ -728,16 +728,41 @@ export function getNextFlowchartNodeId(source: string): string {
   return `newNode${index}`
 }
 
+const delimiters = {
+  rectangle: ['[', ']'], rounded: ['(', ')'], diamond: ['{', '}'], circle: ['((', '))'],
+} as const
+
 function createNodeDeclaration(nodeId: string, shape: FlowchartNodeShape, label: string): string {
-  const encodedLabel = `"${encodeLabel(label)}"`
-  switch (shape) {
-    case 'rounded':
-      return `${nodeId}(${encodedLabel})`
-    case 'diamond':
-      return `${nodeId}{${encodedLabel}}`
-    case 'circle':
-      return `${nodeId}((${encodedLabel}))`
-    default:
-      return `${nodeId}[${encodedLabel}]`
+  const [open, close] = delimiters[shape]
+  return nodeId + open + '"' + encodeLabel(label) + '"' + close
+}
+
+export function flowchartShapeRange(source: string, nodeId: string) {
+  let result: { shape: FlowchartNodeShape; start: number; end: number; raw: string } | undefined
+  for (const line of flowchartLines(source)) {
+    for (const { text, offset, groups } of line.statements) {
+      if (!groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) return
+      for (const group of groups) for (const node of group) {
+        if (node.id !== nodeId || node.label.kind === 'bare') continue
+        if (result) return
+        const start = skipSpace(text, node.start + nodeId.length)
+        const open = text.slice(start, node.label.start)
+        const shape = (Object.keys(delimiters) as FlowchartNodeShape[]).find(key => delimiters[key][0] === open)
+        if (!shape) return
+        const end = node.label.end + delimiters[shape][1].length
+        const raw = text.slice(node.label.start, node.label.end)
+        if (!raw.trim() || (!raw.startsWith('"') && /[()[\]{}]/.test(raw))) return
+        result = { shape, start: offset + start, end: offset + end, raw }
+      }
+    }
   }
+  return result
+}
+
+export function updateFlowchartNodeShape(source: string, id: string, shape: FlowchartNodeShape) {
+  const range = flowchartShapeRange(source, id)
+  if (!range) return null
+  if (range.shape === shape) return source
+  const [open, close] = delimiters[shape]
+  return source.slice(0, range.start) + open + range.raw + close + source.slice(range.end)
 }
