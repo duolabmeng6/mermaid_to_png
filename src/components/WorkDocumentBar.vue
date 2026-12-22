@@ -340,6 +340,32 @@ function askAiCopy(source: string) {
   return true
 }
 
+const office = [
+  ['请假', '提交请假申请', '主管批准', '人事备案', '通知申请人'],
+  ['报销', '提交报销申请', '主管批准', '财务复核', '财务打款'],
+  ['退款', '申请退款', '客服审核通过', '原路退款', '通知客户'],
+  ['审批', '提交审批材料', '初审通过', '负责人签批', '归档'],
+].map(([id, start, check, next, end]) => ({
+  id, name: id + '流程图',
+  code: `flowchart TD
+  A[${start}] --> B{${check}？}
+  B -->|是| C[${next}] --> D[${end}]
+  B -->|否| E[补充材料] --> A`,
+}))
+function chooseTemplate(example: typeof office[number]) {
+  if (title.value === availableTitle(library.value.documents, picked.value?.name ?? '未命名文档'))
+    title.value = availableTitle(library.value.documents, example.name)
+  picked.value = example
+  templateId.value = 'custom'
+}
+const suggested = computed(() => {
+  const source = (aiSource.value ?? target.value?.code ?? '').slice(0, 2048)
+  const label = source.match(/^\s*title:\s*([^\n]+)/m)?.[1]
+    ?? source.match(/^\s*root\(\(([^)]+)\)\)/m)?.[1]
+    ?? source.match(/^\s*[\w-]+\["?([^"\]\n]+)"?\]/m)?.[1]
+  return label?.trim().slice(0, MAX_TITLE_LENGTH)
+})
+
 async function ask(next: keyof typeof actions, document?: WorkDocument, source?: string) {
   aiSource.value = source
   actionError.value = ''
@@ -613,6 +639,7 @@ async function submitAction() {
             <input ref="nameInput" v-model="title" :maxlength="MAX_TITLE_LENGTH" autofocus
               :aria-invalid="invalid" :aria-describedby="invalid ? 'name-error' : undefined" @input="invalid = false" />
           </label>
+          <button v-if="suggested && suggested !== title" class="pick-template" type="button" @click="title = suggested">使用建议名称 · {{ suggested }}</button>
           <p v-if="action === 'rename' && target?.sync" class="details">同步后远端文档内的标题也会更新，文件名保持不变。</p>
           <p v-if="invalid" id="name-error" class="danger" role="alert">请输入文档名称。</p>
           <p v-if="aiSource" class="details">将这张图保存到新文档，原文档保持不变。</p>
@@ -622,8 +649,13 @@ async function submitAction() {
               <input v-model="templateId" @change="picked = undefined" type="radio" name="template" :value="item.id" class="visually-hidden" />
               <component :is="templateIcons[item.id]" :size="18" aria-hidden="true" />{{ item.name }}
             </label>
+            <div class="office" role="group" aria-label="办公流程">
+              <button v-for="item in office" :key="item.id" type="button" class="pick-template"
+                :aria-pressed="picked === item" @click="chooseTemplate(item)">{{ item.id }}</button>
+            </div>
             <button type="button" class="pick-template" @click="choosing = true">{{ picked ? '已选模板 · ' + picked.name + '（更换）' : '浏览全部模板' }}</button>
           </fieldset>
+          <p v-if="action === 'create' && !destination" class="details">保存位置 · 当前浏览器。跨电脑编辑可在系统设置中连接 WebDAV。</p>
           <label v-if="action === 'create' && destination" class="cloud-choice">
             <input v-model="createInCloud" type="checkbox" :disabled="busy" :aria-label="choiceLabel" />
             <span>{{ choiceLabel }}<small :title="destination.base">{{ createInCloud
@@ -659,11 +691,14 @@ async function submitAction() {
         </div>
       </form>
     </dialog>
-    <ExampleGallery v-if="choosing" creating @choose="picked = $event; templateId = 'custom'" @close="choosing = false" />
+    <ExampleGallery v-if="choosing" creating @choose="chooseTemplate" @close="choosing = false" />
   </section>
 </template>
 
 <style scoped>
+.office { grid-column:1/-1; display:flex; gap:6px }
+.office button { flex:1 }
+.office button[aria-pressed=true] { background:var(--primary-strong); color:white }
 .pick-template { grid-column:1/-1; color:var(--primary-strong); background:#eff1ff; padding:8px; border:none; border-radius:8px; cursor:pointer }
 .document-bar, button, header, footer, .filters, [role=group], .row-actions, .doc-info, .doc-name, .confirm-buttons {
   display: flex;
