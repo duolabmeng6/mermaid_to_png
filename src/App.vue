@@ -463,8 +463,17 @@ function handleGlobalHistoryShortcut(event: KeyboardEvent) {
   if (navigateHistory(action)) event.preventDefault()
 }
 
-const exportTitle = computed(() => diagramName(documents.active.value?.title ?? '图表',
-  activeDiagram.value?.title ?? null, activeDiagramIndex.value, diagrams.value.length))
+const exportTitle = computed(() => {
+  let name = documents.active.value?.title ?? '图表'
+  if (/^未命名文档(?: \d+)?$/.test(name) && diagrams.value.length === 1 && !activeDiagram.value?.title) {
+    const source = activeDiagramCode.value.slice(0, 2048)
+    const label = source.match(/^\s*title:\s*([^\n]+)/m)?.[1]
+      ?? source.match(/^\s*root\(\(([^)]+)\)\)/m)?.[1]
+      ?? source.match(/^\s*[\w-]+\["?([^"\]\n]+)"?\]/m)?.[1]
+    if (label) name = downloadBase(label, name, 90)
+  }
+  return diagramName(name, activeDiagram.value?.title ?? null, activeDiagramIndex.value, diagrams.value.length)
+})
 const batchReport = shallowRef<BatchReport>()
 const batchCurrent = computed(() => !!batchReport.value && canRetryBatch(batchReport.value, diagrams.value))
 watch([documentId, loadedRevision], () => { batchReport.value = undefined })
