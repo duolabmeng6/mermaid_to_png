@@ -35,6 +35,22 @@ describe('渲染入口与原生配置集成', () => {
     expect(config.secure).toContain('layout')
     expect(mocked.render.mock.lastCall![1]).toBe(source)
   })
+  it('系统字体就绪时跳过布局读取，有字体加载时等待后再绘图', async () => {
+    let finish!: () => void
+    const ready = new Promise<void>(resolve => { finish = resolve })
+    const read = vi.fn(() => ready)
+    const fonts = { status: 'loaded', get ready() { return read() } }
+    vi.stubGlobal('document', { fonts })
+    await renderMermaidDiagram('graph LR\n IdleFont', 'default')
+    expect(read).not.toHaveBeenCalled()
+    fonts.status = 'loading'
+    const rendering = renderMermaidDiagram('graph LR\n PendingFont', 'default')
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce())
+    expect(mocked.render).toHaveBeenCalledOnce()
+    finish()
+    await rendering
+    expect(mocked.render).toHaveBeenCalledTimes(2)
+  })
   it('旧文档的排版标记不选择额外引擎或产生重复缓存', async () => {
     const code = 'flowchart LR\n A --> B\n B --> C'
     const old = readDiagramAppearance({ engine: 'elk' })

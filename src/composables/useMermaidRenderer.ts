@@ -204,7 +204,9 @@ async function renderDiagram(
     sequence: { useMaxWidth: true },
   })
 
-  await document.fonts?.ready
+  // Reading .ready can force a full editor layout. Mermaid 13 also loads
+  // any web fonts declared by the diagram during its own preparation.
+  if (document.fonts?.status === 'loading') await document.fonts.ready
   activeMindmap = radial ? { source, radial } : undefined
   try {
     const { svg } = await mermaid.render(id, source)
