@@ -35,6 +35,36 @@ describe('Mermaid 13 流程图兄弟顺序', () => {
       expect(latest).not.toBe(reference)
     }
   })
+  it('长短标题交替时复用最近两次排版，第三种尺寸淘汰最久不用的一份', async () => {
+    const render = (label: string) => mermaid.render('toggle', 'flowchart LR\nA[提交] --> B[' + label + ']')
+    await render('审批')
+    const small = latest
+    await render('补齐发票<br/>重新审批')
+    const large = latest
+    expect(large).not.toBe(small)
+    const { svg } = await render('通过')
+    expect(svg).toContain('通过')
+    expect(svg).not.toContain('审批')
+    expect(latest).toBe(small)
+    await render('财务复核<br/>确认账号<br/>完成打款')
+    expect(latest).not.toBe(small)
+    expect(latest).not.toBe(large)
+    await render('补齐发票<br/>重新审批')
+    expect(latest).toEqual(large)
+    expect(latest).not.toBe(large)
+  })
+  it('两份排版合计超过限额时只留最新一份，单份超限不缓存', () => {
+    const run = studioLayered(layered)
+    const graph = (length: number): LayoutGraph => ({
+      direction: 'TB', groups: [], spacing: { node: 24, rank: 60, edge: 10 },
+      nodes: [{ id: 'a'.repeat(length), width: length, height: 40 }], edges: [],
+    })
+    const first = run(graph(65_000))
+    const second = run(graph(66_000))
+    expect(run(graph(66_000))).toBe(second)
+    expect(run(graph(65_000))).not.toBe(first)
+    expect(run(graph(130_000))).not.toBe(run(graph(130_000)))
+  })
   it('只改编号时按声明顺序复用，每条边的路线与重新布局一致', () => {
     fc.assert(fc.property(
       fc.constantFrom('TB', 'BT', 'LR', 'RL'),
@@ -66,6 +96,7 @@ describe('Mermaid 13 流程图兄弟顺序', () => {
     expect(latest!.nodes.get('step_one')).toBe(first.nodes.get('A'))
     expect(latest!.nodes.has('A')).toBe(false)
     await mermaid.render('reset', 'flowchart TD\nX --> Y')
+    await mermaid.render('reset2', 'flowchart LR\nX --> Y --> Z')
     expect(updated.svg).toBe((await mermaid.render('next', renamed)).svg)
   })
 

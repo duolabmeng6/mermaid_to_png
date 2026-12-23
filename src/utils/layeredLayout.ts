@@ -16,19 +16,27 @@ function rename<T>(placed: Map<string, T>, items: { id: string }[]) {
   return new Map(items.map(({ id }) => [id, values.next().value!]))
 }
 
-/** Reuse one measured placement. Always draw fresh labels, styles and SVG IDs. */
+const keyBudget = 128_000
+type Placement = { key: string; shape?: string; layout: LayoutModel }
+
+/** Share the key budget across two recent sizes. Always redraw the SVG. */
 export function studioLayered(layered: LayoutEngine): LayoutEngine {
-  let previous: { key: string; shape?: string; layout: LayoutModel } | undefined
+  let previous: Placement | undefined, alternate: Placement | undefined
   return (graph, context) => {
     const key = JSON.stringify(graph)
     if (previous?.key === key) return previous.layout
-    const cacheable = key.length <= 128_000
+    if (alternate?.key === key) {
+      [previous, alternate] = [alternate, previous]
+      return previous.layout
+    }
+    const cacheable = key.length <= keyBudget
     const shape = cacheable ? geometry(graph) : undefined
     const input = { ...graph, __studioKeepSiblingOrder: true }
     const last = shape && previous?.shape === shape ? previous.layout : undefined
     const layout = last
       ? { ...last, nodes: rename(last.nodes, graph.nodes), edges: rename(last.edges, graph.edges) }
       : layered(input, context)
+    alternate = previous && previous.key.length + key.length <= keyBudget ? previous : undefined
     previous = cacheable ? { key, shape, layout } : undefined
     return layout
   }
