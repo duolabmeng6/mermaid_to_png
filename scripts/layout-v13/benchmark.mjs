@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import { engines, median } from './engines.mjs'
 
 const output = process.argv[2] || 'layout-v13-results'
 await mkdir(output, { recursive: true })
@@ -8,18 +9,10 @@ const cases = JSON.parse(await readFile('scripts/layout-lab/f4.json', 'utf8'))
 const browser = await chromium.launch({ executablePath: process.env.STUDIO_EXECUTABLE || '/usr/bin/chromium' })
 const viewport = { width: 1440, height: 900 }
 const data = { browser: browser.version(), viewport, engines: {} }
-const plans = [
-  { engine: 'dagre11', url: process.env.STUDIO_V11_URL || 'http://127.0.0.1:5428/layout-bench.html', mode: 'dagre' },
-  { engine: 'layered13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'layered' },
-  { engine: 'studio13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'studio' },
-  { engine: 'elk13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'elk' },
-]
-if (process.env.STUDIO_CURRENT_URL)
-  plans.push({ engine: 'current13', url: process.env.STUDIO_CURRENT_URL, mode: 'studio' })
+const plans = Object.keys(engines).filter(key => key !== 'current13' || process.env.STUDIO_CURRENT_URL)
 // Rotate the starting engine between runs to balance warm-up effects.
-const start = plans.findIndex(plan => plan.engine === process.env.STUDIO_FIRST_ENGINE)
+const start = plans.indexOf(process.env.STUDIO_FIRST_ENGINE)
 if (start > 0) plans.push(...plans.splice(0, start))
-const median = values => [...values].sort((a,b) => a-b)[Math.floor(values.length / 2)]
 async function open(url) {
   const page = await browser.newPage({ viewport })
   page.on('pageerror', error => console.error('PAGE ERROR', error.message))
@@ -65,7 +58,8 @@ async function checkOrder(page, mode) {
 }
 try {
   data.order = {}
-  for (const {engine,url,mode} of plans) {
+  for (const engine of plans) {
+    const { url, mode } = engines[engine]
     if (process.env.ORDER_ONLY) {
       const page = await open(url)
       data.order[engine] = await checkOrder(page, mode)

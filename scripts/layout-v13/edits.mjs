@@ -1,20 +1,21 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
+import { engines, median } from './engines.mjs'
 
-const output = process.argv[2] || 'layout-v13-results'
+const all = process.argv.includes('--all')
+const output = process.argv.slice(2).find(arg => arg !== '--all') || 'layout-v13-results'
 await mkdir(output, { recursive: true })
 const cases = JSON.parse(await readFile('scripts/layout-lab/f4.json', 'utf8'))
-const plans = {
-  previous: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html',
-  current: process.env.STUDIO_CURRENT_URL || 'http://127.0.0.1:5173/scripts/layout-v13/current.html',
-}
+const plans = all ? engines : { previous: engines.studio13, current: engines.current13 }
+const order = Object.entries(plans)
+const file = output + (all ? '/all-edits.json' : '/edits.json')
 const viewport = { width: 1440, height: 900 }
 const browser = await chromium.launch({ executablePath: process.env.STUDIO_EXECUTABLE || '/usr/bin/chromium' })
 const results = { browser: browser.version(), viewport, runs: [] }
 
 // Change the source on every render. Verify the new content outside the timer.
-async function run(cases) {
+async function run({ cases, mode }) {
   const host = document.createElement('div')
   const records = []
   for (const [index, base] of cases.entries()) {
@@ -31,7 +32,7 @@ async function run(cases) {
         let code = tail + ' --> New[' + title + ']'
         if (action === 'color') code = 'style ' + tail + ' fill:' + color
         if (action === 'grow') code = chain
-        const { ms, svg } = await window.layoutBench('studio', base + '\n' + code)
+        const { ms, svg } = await window.layoutBench(mode, base + '\n' + code)
         // Inspect the trusted local fixtures, never arbitrary user input.
         host.innerHTML = svg
         const nodes = host.querySelectorAll('g.node')
@@ -47,33 +48,27 @@ async function run(cases) {
 }
 
 try {
-  for (let n = 0; n < 6; n++) {
-    const pair = {}
-    const order = Object.entries(plans)
-    if (n % 2) order.reverse()
-    for (const [name, url] of order) {
+  for (let n = 0; n < (all ? order.length : 6); n++) {
+    const round = {}
+    for (const [name, { url, mode }] of order) {
       const page = await browser.newPage({ viewport })
       await page.goto(url)
       await page.waitForFunction(() => window.layoutBench)
-      pair[name] = await page.evaluate(run, cases)
-      assert.equal(pair[name].length, 5)
+      round[name] = await page.evaluate(run, { cases, mode })
+      assert.equal(round[name].length, 5)
       await page.close()
     }
-    results.runs.push(pair)
-    console.log('Completed changed-source pair', n + 1, Object.keys(pair))
-    await writeFile(output + '/edits.json', JSON.stringify(results, null, 2))
+    results.runs.push(round)
+    console.log('Completed changed-source round', n + 1, Object.keys(round))
+    order.push(order.shift())
+    await writeFile(file, JSON.stringify(results, null, 2))
   }
 } finally { await browser.close() }
 
-const median = samples => {
-  const sorted = samples.toSorted((a, b) => a - b)
-  const middle = sorted.length / 2
-  return (sorted[middle - 1] + sorted[middle]) / 2
-}
 for (const mode of Object.keys(plans)) {
   const totals = {}
   for (const key of Object.keys(results.runs[0][mode][0])) {
-    const times = cases.map((_, i) => median(results.runs.map(pair => median(pair[mode][i][key]))))
+    const times = cases.map((_, i) => median(results.runs.map(round => median(round[mode][i][key]))))
     totals[key] = Number(times.reduce((a, b) => a + b).toFixed(2))
   }
   console.log(mode, 'five-chart totals (ms)', totals)
