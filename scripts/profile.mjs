@@ -1,6 +1,11 @@
 import { launch } from './launch.mjs'
 import assert from 'node:assert/strict'
 
+// Optional physical press. Include its entire duration instead of timing
+// only the work left after mouse-up. Preserve the historical click metrics.
+const hold = process.argv.includes('--hold')
+const exportEvent = hold ? 'pointerdown' : 'click'
+const clickExport = control => hold ? control.click({ delay: 70 }) : control.click()
 const browser = await launch()
 const url = process.env.STUDIO_URL || 'http://localhost:5173'
 const median = (samples) => {
@@ -103,11 +108,12 @@ try {
   const png = page.getByRole('button', { name: '导出 PNG', exact: true })
   for (let i = 0; i < 6; i++) {
     await timers(
-      i === 0 ? 'openPNG' : 'reopenPNG',
+      (hold ? 'hold-' : '') + (i === 0 ? 'openPNG' : 'reopenPNG'),
       '.png-check-button',
       '.png-preview-actions a[download]',
       '',
-      () => png.click(),
+      () => clickExport(png),
+      exportEvent,
     )
     await page.locator('.png-preview-dialog img').evaluate((img) => img.decode())
     await page.keyboard.press('Escape')
@@ -117,18 +123,19 @@ try {
   await page.locator('.thumbnail-svg').nth(7).waitFor()
   const zipButton = page.getByRole('button', { name: '全部 ZIP', exact: true })
   for (let i = 0; i < 4; i++) {
-    await zipButton.evaluate((el) =>
+    await zipButton.evaluate((el, event) =>
       el.addEventListener(
-        'click',
+        event,
         () => {
           window.start = performance.now()
         },
         { capture: true, once: true },
-      ),
+      ), exportEvent,
     )
-    const [file] = await Promise.all([page.waitForEvent('download'), zipButton.click()])
+    const [file] = await Promise.all([page.waitForEvent('download'), clickExport(zipButton)])
     await file.path()
-    record(i === 0 ? 'zip8' : 'repeatZip8', await page.evaluate(() => performance.now() - window.start))
+    const wait = await page.evaluate(() => performance.now() - window.start)
+    record((hold ? 'hold-' : '') + (i === 0 ? 'zip8' : 'repeatZip8'), wait)
   }
   // Each call edits an uncached source, as in an interactive Tab session.
   // Measure through creation of the inline editor and the next frame callback.
