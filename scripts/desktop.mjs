@@ -138,6 +138,23 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await frame()
   const [x, y] = await scroll()
   assert.ok(x >= 220 && y > 220)
+  // Only consume keys that move the preview. At either boundary the host
+  // page must receive the original unhandled key.
+  const handled = await stage.evaluate(el => {
+    function send(key) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    el.scrollTo(0, 0)
+    const origin = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Home'].map(send)
+    const moved = ['ArrowRight', 'ArrowDown', 'PageDown', 'PageUp', 'ArrowLeft'].map(send)
+    el.scrollTo(el.scrollWidth, el.scrollHeight)
+    return { origin, moved, end: ['ArrowRight', 'ArrowDown', 'PageDown'].map(send) }
+  })
+  assert.deepEqual(handled.origin, Array(4).fill(false))
+  assert.deepEqual(handled.moved, Array(5).fill(true))
+  assert.deepEqual(handled.end, Array(3).fill(false))
   await fc.assert(
     fc.asyncProperty(
       fc.integer({ min: 65, max: 450 }),

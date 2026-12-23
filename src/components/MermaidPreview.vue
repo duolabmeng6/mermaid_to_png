@@ -1794,167 +1794,85 @@ function releaseTabGuard() {
   window.removeEventListener('keyup', guardHeldTab, true)
 }
 
+function openKeyboardMenu(event: KeyboardEvent, stage: HTMLElement) {
+  if (!canOpenDiagramContextMenu()) return
+  const edge = getEditableEdge(event.target)
+  const node = edge ? null : getEditableNode(event.target)
+  if (!edge && !node && event.target instanceof Element && event.target.closest('g.node, g.rough-node')) return
+
+  event.preventDefault()
+  const id = node?.dataset.id ?? null
+  selectNodeForContextMenu(id)
+  const anchor = node ?? edge?.element ?? stage
+  const rect = anchor.getBoundingClientRect()
+  const offset = (size: number) => node ? Math.min(24, size / 2) : size / 2
+  void openContextMenu(rect.left + offset(rect.width), rect.top + offset(rect.height), id, edge?.edge ?? null, anchor)
+}
+
+function scrollByKey(stage: HTMLElement, event: KeyboardEvent) {
+  const { key } = event
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight'
+  const page = key === 'PageUp' || key === 'PageDown'
+  if (!horizontal && !page && key !== 'ArrowUp' && key !== 'ArrowDown') return
+  const step = page ? Math.max(160, stage.clientHeight * 0.8) : event.shiftKey ? 240 : 80
+  const axis = horizontal ? 'scrollLeft' : 'scrollTop'
+  const before = stage[axis]
+  // The browser clamps the scroll position. Hand the key back at an edge.
+  stage[axis] += key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' ? -step : step
+  if (stage[axis] !== before) event.preventDefault()
+}
+
 function handlePreviewKeydown(event: KeyboardEvent) {
-  if (linking.value && event.key === 'Escape') {
-    endLink()
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event
+  if (key === 'Escape' && linking.value) {
+    event.preventDefault()
+    return endLink()
+  }
+  const stage = previewStage.value
+  if (!stage || isComposingKey(event)) return
+
+  if (key === 'Escape') {
+    if (props.draftNode) cancelNewNode(true)
+    else if (nodeDrag.value) cancelNodeDrag()
+    else if (contextMenu.value) return
+    else if (colorBarOpen.value && !inlineEditingNode.value && !isFullscreen.value) toggleColors()
+    else if (quickAnchor.value) dismissQuickBar()
+    else return
     event.preventDefault()
     return
   }
-  if (isComposingKey(event)) return
-  const stage = previewStage.value
-  if (!stage) return
-
-  if (
-    (event.metaKey || event.ctrlKey) &&
-    !event.altKey &&
-    event.key === 'Backspace' &&
-    selectedNodeIds.size > 0 &&
-    isDiagramInteractionCurrent()
-  ) {
-    const nodeIds = [...selectedNodeIds]
+  if (key === 'Backspace' && (metaKey || ctrlKey) && !altKey && selectedNodeIds.size && isDiagramInteractionCurrent()) {
     event.preventDefault()
     event.stopPropagation()
+    const ids = [...selectedNodeIds]
     closeContextMenu()
     clearNodeSelection()
-    emit('deleteNodes', nodeIds)
-    return
+    return emit('deleteNodes', ids)
   }
-
-  if (event.key === 'Escape' && props.draftNode) {
+  if (key === 'F10' && altKey && !ctrlKey && !metaKey && !shiftKey && quickAnchor.value && !contextMenu.value) {
     event.preventDefault()
-    cancelNewNode(true)
-    return
+    return stage.querySelector<HTMLButtonElement>('.node-quick button:enabled')?.focus({ preventScroll: true })
   }
-  if (event.key === 'Escape' && nodeDrag.value) {
+  if (key === 'ContextMenu' || (shiftKey && key === 'F10')) return openKeyboardMenu(event, stage)
+  if (key !== 'Tab' && key !== 'Enter' && key !== ' ') return scrollByKey(stage, event)
+  if (key !== ' ' && (hasModifier(event) || event.repeat)) return
+  if (!isDiagramInteractionCurrent()) return
+
+  const edge = key === 'Enter' && getEditableEdge(event.target)
+  if (edge) {
     event.preventDefault()
-    cancelNodeDrag()
-    return
+    return openEdgeLabelEditor(edge)
   }
-
-  if (event.key === 'Escape' && colorBarOpen.value && !contextMenu.value && !inlineEditingNode.value && !isFullscreen.value) {
-    event.preventDefault()
-    toggleColors()
-    return
+  const id = getEditableNode(event.target)?.dataset.id
+  if (!id || connectionMode.value) return
+  event.preventDefault()
+  if (key === ' ') return
+  if (key === 'Tab') {
+    window.addEventListener('keydown', guardHeldTab, true)
+    window.addEventListener('keyup', guardHeldTab, true)
   }
-
-  if (quickAnchor.value && !contextMenu.value) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      return dismissQuickBar()
-    }
-    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10') {
-      event.preventDefault()
-      stage.querySelector<HTMLButtonElement>('.node-quick button:enabled')?.focus({ preventScroll: true })
-      return
-    }
-  }
-
-  if ((event.key === 'Tab' || event.key === 'Enter') && (hasModifier(event) || event.repeat)) return
-  if (event.key === 'Enter' && isDiagramInteractionCurrent()) {
-    const edge = getEditableEdge(event.target)
-    if (edge) { event.preventDefault(); openEdgeLabelEditor(edge); return }
-  }
-
-  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-    if (!canOpenDiagramContextMenu()) return
-    const edge = getEditableEdge(event.target)
-    if (edge) {
-      clearNodeSelection()
-      event.preventDefault()
-      const rect = edge.element.getBoundingClientRect()
-      void openContextMenu(
-        rect.left + rect.width / 2,
-        rect.top + rect.height / 2,
-        null,
-        edge.edge,
-        edge.element,
-      )
-      return
-    }
-    const node = getEditableNode(event.target)
-    const anyNode = event.target instanceof Element && event.target.closest('g.node, g.rough-node')
-    if (anyNode && !node) return
-
-    selectNodeForContextMenu(node?.dataset.id ?? null)
-
-    event.preventDefault()
-    const rect = (node ?? stage).getBoundingClientRect()
-    void openContextMenu(
-      node ? rect.left + Math.min(24, rect.width / 2) : rect.left + rect.width / 2,
-      node ? rect.top + Math.min(24, rect.height / 2) : rect.top + rect.height / 2,
-      node?.dataset.id ?? null,
-      null,
-      node ?? stage,
-    )
-    return
-  }
-
-  const node = getEditableNode(event.target)
-  if (node && !connectionMode.value && isDiagramInteractionCurrent()) {
-    const nodeId = node.dataset.id
-    if (!nodeId) return
-    if (event.key === 'Tab') {
-      event.preventDefault()
-      window.addEventListener('keydown', guardHeldTab, true)
-      window.addEventListener('keyup', guardHeldTab, true)
-      createKeyboardNode(nodeId, 'child')
-      return
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      createKeyboardNode(
-        nodeId,
-        isMindmapDiagram.value && nodeId === 'node_0' ? 'child' : 'sibling',
-      )
-      return
-    }
-    if (event.key === ' ') {
-      event.preventDefault()
-      return
-    }
-  }
-
-  const step = event.shiftKey ? 240 : 80
-  const pageStep = Math.max(160, stage.clientHeight * 0.8)
-  const scrollHorizontal = (delta: number) => {
-    const nextValue = Math.min(
-      Math.max(0, stage.scrollLeft + delta),
-      Math.max(0, stage.scrollWidth - stage.clientWidth),
-    )
-    if (nextValue === stage.scrollLeft) return false
-    stage.scrollLeft = nextValue
-    return true
-  }
-  const scrollVertical = (delta: number) => {
-    const nextValue = Math.min(
-      Math.max(0, stage.scrollTop + delta),
-      Math.max(0, stage.scrollHeight - stage.clientHeight),
-    )
-    if (nextValue === stage.scrollTop) return false
-    stage.scrollTop = nextValue
-    return true
-  }
-
-  switch (event.key) {
-    case 'ArrowLeft':
-      if (scrollHorizontal(-step)) event.preventDefault()
-      break
-    case 'ArrowRight':
-      if (scrollHorizontal(step)) event.preventDefault()
-      break
-    case 'ArrowUp':
-      if (scrollVertical(-step)) event.preventDefault()
-      break
-    case 'ArrowDown':
-      if (scrollVertical(step)) event.preventDefault()
-      break
-    case 'PageUp':
-      if (scrollVertical(-pageStep)) event.preventDefault()
-      break
-    case 'PageDown':
-      if (scrollVertical(pageStep)) event.preventDefault()
-      break
-  }
+  const child = key === 'Tab' || (isMindmapDiagram.value && id === 'node_0')
+  createKeyboardNode(id, child ? 'child' : 'sibling')
 }
 
 let lockedAnchor: { id: string; before: DOMRect } | undefined
@@ -2041,13 +1959,15 @@ function handleWindowBlur() {
   if (!props.draftNode) saveInlineNodeLabel(false)
 }
 
+const listeners = new AbortController()
 onMounted(() => {
-  document.addEventListener('fullscreenchange', syncFullscreenState)
-  document.addEventListener('pointerdown', handleDocumentPointerDown, true)
-  window.addEventListener('pointerup', handlePreviewPointerUp, true)
-  window.addEventListener('pointercancel', handlePreviewPointerCancel, true)
-  window.addEventListener('resize', handleWindowResize)
-  window.addEventListener('blur', handleWindowBlur)
+  const { signal } = listeners
+  document.addEventListener('fullscreenchange', syncFullscreenState, { signal })
+  document.addEventListener('pointerdown', handleDocumentPointerDown, { capture: true, signal })
+  window.addEventListener('pointerup', handlePreviewPointerUp, { capture: true, signal })
+  window.addEventListener('pointercancel', handlePreviewPointerCancel, { capture: true, signal })
+  window.addEventListener('resize', handleWindowResize, { signal })
+  window.addEventListener('blur', handleWindowBlur, { signal })
   prepareEditableNodes()
 })
 
@@ -2059,12 +1979,7 @@ onBeforeUnmount(() => {
   closeDeleteConfirmation()
   closeMoveNodeDialog()
   cancelPendingZoomAnchor()
-  document.removeEventListener('fullscreenchange', syncFullscreenState)
-  document.removeEventListener('pointerdown', handleDocumentPointerDown, true)
-  window.removeEventListener('pointerup', handlePreviewPointerUp, true)
-  window.removeEventListener('pointercancel', handlePreviewPointerCancel, true)
-  window.removeEventListener('resize', handleWindowResize)
-  window.removeEventListener('blur', handleWindowBlur)
+  listeners.abort()
   stopFullscreenHeaderTimer()
 })
 </script>
