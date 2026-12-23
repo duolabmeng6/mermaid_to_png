@@ -39,21 +39,26 @@ const editorValue = computed({
 const canUndo = computed(() => history.undo.length > 0)
 const canRedo = computed(() => history.redo.length > 0)
 const linkedLine = ref(0)
+const lineCount = computed(() => countBreaks(editorValue.value) + 1)
+// Build on the first jump, never in the typing path. Textareas normalize CRLF.
+const lineStarts = computed(() => {
+  const value = editorValue.value
+  const starts = new Uint32Array(lineCount.value)
+  for (let i = 1; i < starts.length; i++) starts[i] = value.indexOf('\n', starts[i - 1]) + 1
+  return starts
+})
 function locateLine(number: number, keepFocus = false) {
   const target = textarea.value
   if (!target) return
-  let start = 0
-  const value = target.value
-  for (let i = 1; i < number; i++) {
-    const end = value.indexOf('\n', start)
-    if (end < 0) break
-    start = end + 1
-  }
-  const end = value.indexOf('\n', start)
+  const value = editorValue.value
+  const starts = lineStarts.value
+  number = Math.max(1, Math.min(number, starts.length))
+  let start = starts[number - 1]
+  const end = number < starts.length ? starts[number] - 1 : value.length
   linkedLine.value = keepFocus ? number : 0
   if (!keepFocus) target.focus({ preventScroll: true })
-  else start += value.slice(start, end < 0 ? undefined : end).match(/^\s*/)?.[0].length ?? 0
-  target.setSelectionRange(start, end < 0 ? value.length : end)
+  else start = end - value.slice(start, end).trimStart().length
+  target.setSelectionRange(start, end)
   target.scrollTop = Math.max(0, (number - 1) * lineHeight - target.clientHeight / 3)
   target.scrollLeft = 0
 }
@@ -75,8 +80,6 @@ function restoreSession(session: EditorHistory) {
   restoreSelection(session.current, false)
 }
 defineExpose({ openGallery: () => { browsing.value = true }, canUndo, canRedo, navigateHistory, locateLine, resetHistory, saveSession, restoreSession })
-
-const lineCount = computed(() => countBreaks(editorValue.value) + 1)
 
 // One text run for the viewport, plus a spare line above and below for fractional scroll.
 const lineHeight = 24

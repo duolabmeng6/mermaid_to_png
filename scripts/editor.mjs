@@ -173,5 +173,18 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
   await gutter(1)
   await button('撤销上一步操作').click()
   await verifyText(text)
+  // Jump through a long prefix, then change offsets without changing line count.
+  for (const label of ['发起', '再次提交申请']) {
+    const before = '说明\r\n'.repeat(5000) + '~~~mermaid\r\nflowchart TD\r\n  A[' + label + '] --> B\r\n'
+    await editor.fill(before + '    B --> C[财务]\r\n~~~')
+    await node('A').filter({ hasText: label }).waitFor()
+    await ready()
+    for (const [id, line] of [['C', 'B --> C[财务]'], ['A', 'A[' + label + '] --> B']]) {
+      await node(id).click()
+      const selected = await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))
+      assert.equal(selected, line)
+      assert.ok((await gutter(5005)).includes(5004))
+    }
+  }
   console.log('Source editing, multiline Tab, large input, undo/redo and line numbers OK')
 })
