@@ -1,6 +1,23 @@
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+// The editor, its exports and thumbnails all consume SVG. Let Mermaid 13
+// infer SVG-only formats from its existing registry, keeping every diagram.
+const svgRegistry: Plugin = {
+  name: 'studio-svg-registry',
+  apply: 'build',
+  transform: {
+    filter: { id: /\/mermaid\/dist\/generated\/registry\.gen\.js$/ },
+    handler(code) { return code.replace(/^ +loadAscii: textLoader\(.+\),\r?\n/gm, '') },
+  },
+  generateBundle(_, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type === 'chunk' && file.moduleIds.some(id => id.includes('/mermaid/dist/ascii/')))
+        throw new Error('Unexpected Mermaid character renderer in ' + file.fileName)
+    }
+  },
+}
+
 function diagramAssets(): Plugin {
   return {
     name: 'diagram-assets',
@@ -22,7 +39,7 @@ function diagramAssets(): Plugin {
 }
 export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
-  plugins: [vue(), mode !== 'offline' && diagramAssets()],
+  plugins: [vue(), svgRegistry, mode !== 'offline' && diagramAssets()],
   build: {
     // Keep the editor entry under budget without changing the standalone HTML.
     rolldownOptions: mode === 'offline' ? {} : {
