@@ -16,11 +16,6 @@ export interface CanvasSize {
   height: number
 }
 
-interface NormalizedSvg {
-  source: string
-  dimensions: DiagramDimensions
-}
-
 export function resolveBackgroundColor(
   background: 'theme' | 'white' | 'transparent',
   theme: MermaidTheme,
@@ -121,9 +116,20 @@ export function createBatchEntryName(title: string, index: number): string {
   return `${number}-${safeTitle || `图表-${number}`}.png`
 }
 
-export function createSvgBlob(svgSource: string, backgroundColor: string): Blob {
-  const { source } = normalizeSvg(svgSource, backgroundColor)
+function svgFile(source: string) {
   return new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
+}
+
+// Only for <img> and drawImage with our own Mermaid/JSON output. Give the
+// browser intrinsic dimensions before it decodes the SVG, including JSON
+// diagrams without a width. Downloadable SVGs still go through XML validation.
+export function createRasterBlob(svg: string, { width, height }: DiagramDimensions) {
+  const root = /^<svg(?:\s+[\w:-]+="[^"]*")*>/.exec(svg)?.[0]
+  if (!root?.includes(` xmlns="${SVG_NAMESPACE}"`) || /\s(?:width=(?!"100%")|height=)/.test(root) || svg.includes('xlink:'))
+    return createSvgBlob(svg, 'transparent')
+  const fixed = root.replace(' width="100%"', '').replace(/style="max-width:[\d.]+px;/, 'style="')
+    .replace(/>$/, ` width="${width}" height="${height}">`)
+  return svgFile(prepareSvgForXmlParsing(fixed + svg.slice(root.length)))
 }
 
 export function downloadSvg(svgSource: string, backgroundColor: string, base: string, payload?: string): void {
@@ -154,14 +160,14 @@ export async function createPngBlob(
   }
 
   async function encode() {
-    // A matching SVG thumbnail was already parsed and normalized by createSvgBlob.
+    // Thumbnails and standalone PNGs decode the same full-size SVG.
     const dimensions = getSvgDimensions(svg)
     const size = calculateCanvasSize(dimensions, scale, padding)
     const canvas = batch?.canvas ?? document.createElement('canvas')
     const worker = pngEncoder(size, !!batch)
     const alpha = !/^#[0-9a-f]{6}$/i.test(background)
     try {
-      const image = batch?.image ?? await loadImage(svg)
+      const image = batch?.image ?? await loadImage(svg, dimensions)
       function paint() {
         if (canvas.width !== size.width) canvas.width = size.width
         if (canvas.height !== size.height) canvas.height = size.height
@@ -321,7 +327,7 @@ function parseLength(value: string | null): number {
   return Number.isFinite(numeric) ? numeric : 0
 }
 
-function normalizeSvg(svgSource: string, backgroundColor: string): NormalizedSvg {
+export function createSvgBlob(svgSource: string, backgroundColor: string): Blob {
   const documentNode = parseSvg(svgSource)
   const root = documentNode.documentElement as unknown as SVGSVGElement
   const dimensions = getDimensionsFromRoot(root)
@@ -345,15 +351,12 @@ function normalizeSvg(svgSource: string, backgroundColor: string): NormalizedSvg
   }
 
   const serialized = new XMLSerializer().serializeToString(documentNode)
-  return {
-    source: `<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`,
-    dimensions,
-  }
+  return svgFile(`<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`)
 }
 
-async function loadImage(source: string) {
+async function loadImage(source: string, dimensions: DiagramDimensions) {
   const image = new Image()
-  image.src = URL.createObjectURL(createSvgBlob(source, 'transparent'))
+  image.src = URL.createObjectURL(createRasterBlob(source, dimensions))
   try {
     await image.decode()
     return image

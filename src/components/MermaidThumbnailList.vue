@@ -4,7 +4,7 @@ import { type NodeSizing, renderKey, renderMermaidDiagram } from '../composables
 import type { MermaidTheme } from '../types/diagram'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import type { MermaidBlock } from '../utils/extractMermaidBlocks'
-import { createSvgBlob } from '../utils/exportDiagram'
+import { createRasterBlob } from '../utils/exportDiagram'
 
 const props = defineProps<{
   diagrams: MermaidBlock[]
@@ -88,7 +88,7 @@ watch([keys, nearby], ([next, visible], [previous], cleanup) => {
           priority: 'thumbnail', signal,
         })
         if (signal.aborted) return
-        thumbnails.set(key, { url: URL.createObjectURL(createSvgBlob(result.svg, 'transparent')), svg: result.svg })
+        thumbnails.set(key, { url: URL.createObjectURL(createRasterBlob(result.svg, result.dimensions)), svg: result.svg })
       } catch (error) {
         if (!signal.aborted) thumbnails.set(key, { url: '', failure: String(error).slice(0, 1200) })
       }

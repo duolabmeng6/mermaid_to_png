@@ -4,6 +4,7 @@ import {
   calculateCanvasSize,
   createBatchEntryName,
   createDownloadName,
+  createRasterBlob,
   createZipArchive,
   getSvgDimensions,
   prepareSvgForXmlParsing,
@@ -17,6 +18,22 @@ describe('预览根画布', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" id="图" viewBox="-5.5, 2 100.25 40"><svg viewBox="0 0 1 1"/></svg>'
     expect(getSvgDimensions(svg)).toEqual({ x: -5.5, y: 2, width: 100.25, height: 40 })
   })
+  it.each(['', ' width="100%" style="max-width:90px;fill:red"'])('图片按真实宽高解码，保留内部图形 %s', async attrs => {
+    const inner = '<svg width="100%" height="12"><text>A&nbsp;B</text></svg>'
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 0 90.5 40"${attrs}>${inner}</svg>`
+    const file = createRasterBlob(svg, getSvgDimensions(svg))
+    const xml = await file.text()
+    expect(xml).toContain(' width="90.5" height="40">')
+    expect(xml).toContain(inner.replace('&nbsp;', '&#160;'))
+    expect(xml).not.toContain('max-width')
+    if (attrs) expect(xml).toContain('style="fill:red"')
+  })
+  it.each(['width="90"', 'height="100%"', `aria-label='width="100%"'`, 'xlink:href="#n"'])(
+    '非标准尺寸或命名空间仍交给 XML 处理 %s', attrs => {
+      vi.stubGlobal('DOMParser', class { parseFromString() { throw new Error('fallback') } })
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" ${attrs}></svg>`
+      expect(() => createRasterBlob(svg, { x: 0, y: 0, width: 80, height: 30 })).toThrow('fallback')
+    })
   it.each(['<svg><svg viewBox="0 0 1 1"/></svg>', '<svg viewBox="0 0 0 1"/>',
     '<svg viewBox="0 NaN 1 1"/>', `<svg aria-label=' viewBox="0 0 9 9"'/>`])('异常根属性回退到完整解析 %s', svg => {
     vi.stubGlobal('DOMParser', class { parseFromString() { throw new Error('fallback') } })
