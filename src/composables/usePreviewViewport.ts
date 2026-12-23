@@ -55,18 +55,18 @@ export function usePreviewViewport(
     typeof previewZoom.value === 'number' ? Math.round(previewZoom.value * 100) : 0,
   )
 
-  // With a percentage SVG height, every Mermaid text measurement can
-  // relayout the entire previous diagram in Chrome. Resolve it once per resize.
-  watch(diagramElement, (element, _, cleanup) => {
-    if (!element) return
+  // A new SVG must fit its own box immediately. Once measured, pin its
+  // height in pixels so Chrome needn't lay it out on every text measurement.
+  watch([diagramElement, () => props.preview, previewZoom], ([element], _, cleanup) => {
+    if (!element || previewZoom.value !== 'fit') return
+    element.style.removeProperty('--fit-height')
     const observer = new ResizeObserver(([entry]) => {
       element.style.setProperty('--fit-height', entry.contentRect.height + 'px')
-      // Tab can open the editor before the new SVG receives its fitted height.
       syncInlineNodeEditorPosition()
     })
     observer.observe(element)
     cleanup(() => observer.disconnect())
-  })
+  }, { flush: 'post' })
 
   const diagramStyle = computed(() => {
     if (!props.preview) return
@@ -117,10 +117,7 @@ export function usePreviewViewport(
   }
 
   function restorePreviewPosition() {
-    const stage = previewStage.value
-    if (!stage) return
-    stage.scrollLeft = previewScrollPosition.left
-    stage.scrollTop = previewScrollPosition.top
+    if (previewZoom.value !== 'fit') previewStage.value?.scrollTo(previewScrollPosition)
   }
 
   function getPaintedDiagramRect() {
@@ -216,8 +213,6 @@ export function usePreviewViewport(
     const diagram = diagramElement.value
     if (!stage || !diagram) return
     const box = diagram.getBoundingClientRect()
-    // ResizeObserver hasn't seen the newly mounted SVG yet.
-    if (previewZoom.value === 'fit') diagram.style.setProperty('--fit-height', box.height + 'px')
     const after = node.getBoundingClientRect()
     const dx = before.left - after.left + (before.width - after.width) / 2
     const dy = before.top - after.top + (before.height - after.height) / 2

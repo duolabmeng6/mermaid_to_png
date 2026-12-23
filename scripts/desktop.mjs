@@ -186,7 +186,20 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await frame()
   assert.deepEqual(await scroll(), [0, 0])
   await pick(zoom, 'fit')
+  await frame()
+  await stage.evaluate(stage => {
+    const old = stage.querySelector('.diagram svg')
+    const observer = new MutationObserver(() => {
+      const svg = stage.querySelector('.diagram svg')
+      if (!svg || svg === old || !svg.querySelector('.is-node-editable')) return
+      observer.disconnect()
+      window.fitOnEdit = [svg, svg.parentElement].map(el => el.getBoundingClientRect().height)
+    })
+    observer.observe(stage, { childList: true, attributes: true, subtree: true })
+  })
   await load('flowchart TD\nAA[第一] --> BB[第二]\nAA --> CC[第三]')
+  const [svgHeight, containerHeight] = await page.evaluate(() => window.fitOnEdit)
+  assert.ok(Math.abs(svgHeight - containerHeight) < 1, 'first editable frame must fit the new diagram')
   const isSelected = () =>
     nodes.evaluateAll((items) =>
       items
