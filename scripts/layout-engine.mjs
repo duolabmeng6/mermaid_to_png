@@ -69,17 +69,23 @@ await studio(async ({ page, editor, load, ready, button }) => {
   // Old documents can also request an ELK layout outside flowcharts.
   // A valid SVG alone isn't enough if a fallback has dropped the labels.
   for (const [diagram, labels] of [
-    ['mindmap\n  root((项目))\n    设计\n    测试', ['项目', '设计', '测试']],
+    ['mindmap\n  root((项目))\n    设计\n    测试\n      新增\n    发布', ['项目', '设计', '测试', '新增', '发布']],
     ['classDiagram\n  Invoice --> Payment', ['Invoice', 'Payment']],
     ['erDiagram\n  USER ||--o{ CLAIM : submits', ['USER', 'CLAIM', 'submits']],
     ['stateDiagram-v2\n  New --> Approved : 审核', ['New', 'Approved', '审核']],
   ]) {
-    for (const layout of ['elk', 'elk.layered', 'dagre']) {
+    for (const layout of ['elk', 'elk.layered', 'dagre', 'layered']) {
       const old = '---\nconfig:\n  layout: ' + layout + '\n---\n' + diagram
       await load(old)
       assert.equal(await editor.inputValue(), old)
       const text = await svg.textContent()
       for (const label of labels) assert.ok(text.includes(label), layout + ' lost ' + label)
+      if (diagram.startsWith('mindmap')) {
+        const [root, first, second, child, last] = await svg.locator('.mindmap-node').evaluateAll(nodes =>
+          nodes.map(n => n.getBoundingClientRect().toJSON()))
+        assert.ok(first.top > root.bottom && child.top > second.bottom, layout + ' lost the top-down tree')
+        assert.ok(first.right < second.left && second.right < last.left, layout + ' changed sibling order')
+      }
     }
   }
   // A user-specified lane or compass layout is part of the document.

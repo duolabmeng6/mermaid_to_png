@@ -176,6 +176,15 @@ it('脑图布局保留保护配置，源码明确指定时仍按源码', async (
   expect(mocked.mermaidAPI.defaultConfig.secure).toEqual(['secure', 'securityLevel', 'maxEdges'])
 })
 
+it.each(['elk', 'elk.layered'])('旧脑图 %s 保持树形，仍可手动切换放射状', async layout => {
+  const source = '%%{init: {"layout":"' + layout + '"}}%%\nmindmap\n  中心\n    分支'
+  for (const mode of ['source', 'radial', 'tree'] as const) {
+    await renderMermaidDiagram(source, 'default', mode)
+    expect(mocked.initialize.mock.lastCall![0].layout).toBe(mode === 'radial' ? 'studio-radial' : 'studio-layered')
+    expect(mocked.render.mock.lastCall![1]).toBe(source)
+  }
+})
+
 it('手绘与标准缓存隔离，源码画风优先，非流程图保持原样', async () => {
   const source = 'flowchart LR\n H[手绘测试] -.-> Y{申请通过}'
   const hand = readDiagramAppearance({ look: 'handDrawn' })

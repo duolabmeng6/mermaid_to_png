@@ -56,8 +56,8 @@ export const diagramExamples: DiagramExample[] = [
 
 export const defaultDiagramCode = diagramExamples[0].code
 
-// New documents always start in "follow code" mode. The mindmap template
-// sets its initial layout in the document so exported Markdown keeps it.
+// Mermaid 11 readers need "dagre" for a top-down mindmap in exported Markdown.
+// Studio maps this portable name to its single layered engine.
 export const documentTemplates = [
   { id: 'blank', name: '空白文档', code: '' },
   ...diagramExamples.slice(0, 1),

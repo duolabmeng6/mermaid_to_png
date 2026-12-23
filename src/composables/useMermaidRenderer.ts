@@ -66,10 +66,12 @@ export async function renderMermaidDiagram(
     const ready = cached()
     if (ready) return ready
     const mindmap = isMindmapSource(source)
-    const explicit = mindmap ? sourceEngine(source) : undefined
+    const explicit = mindmap && layout === 'source' ? sourceEngine(source) : undefined
+    // Mermaid falls back to a radial tree for unregistered ELK names.
+    const tree = (mindmap && layout === 'tree') || explicit === 'elk' || explicit === 'elk.layered'
     const radial = mindmap && (layout === 'radial' || (layout === 'source' && (!explicit || explicit === 'cose-bilkent')))
     const diagram = await renderDiagram(applyDiagramLayout(source, layout), selectedTheme, sizing,
-      radial ? 'studio-radial' : mindmap && layout === 'tree' ? 'studio-layered' : undefined,
+      radial ? 'studio-radial' : tree ? 'studio-layered' : undefined,
       radial ? { previous: options.positions } : undefined)
     fresh = true
     if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120)
