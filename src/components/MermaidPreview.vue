@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   SlidersHorizontal, AlertTriangle,
@@ -212,7 +213,7 @@ const emit = defineEmits<{
   moveNode: [nodeId: string, newParentNodeId: string]
 }>()
 
-const finishPanel = ref<HTMLDialogElement>()
+const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
 const pngPanel = ref<InstanceType<typeof PngExportPreview>>()
 const checks = ref<FlowIssue[]>([])
 const paths = shallowRef<BranchPath[]>([])
@@ -224,12 +225,7 @@ function finishDrawing() {
   const graph = flowchartStructure(props.activeDiagramCode)
   checks.value = reviewFlow(graph, new Set(editableNodes.value.keys()), checkedEdges.value)
   paths.value = checks.value.length ? [] : branchPaths(graph)
-  // Let the dialog focus the first current issue, not a control left over
-  // from the last review.
-  void nextTick(() => {
-    const panel = finishPanel.value
-    if (panel && !panel.open && isDiagramInteractionCurrent()) panel.showModal()
-  })
+  void showReview(isDiagramInteractionCurrent)
 }
 function visitIssue(item: Omit<FlowIssue, 'message'>) {
   finishPanel.value?.close()
@@ -494,7 +490,7 @@ const canExport = computed(() => !props.draftNode && previewReady.value && !!pro
 const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 && !props.isExporting)
 
 const filename = ref(props.downloadTitle)
-const nameDialog = ref<HTMLDialogElement>()
+const { dialog: nameDialog, mounted: naming, show: showName, closed: nameClosed } = useLazyDialog()
 const svgName = ref('')
 const includeSource = ref(false)
 const embedDisabled = computed(() => !props.fullCode || (exportScope.value === 'visible' && props.fullCode !== props.activeDiagramCode))
@@ -505,8 +501,7 @@ watch([() => props.downloadTitle, () => props.activeDiagramIndex], () => {
 async function editDownloadName() {
   includeSource.value = false
   svgName.value = filename.value
-  nameDialog.value?.showModal()
-  await nextTick()
+  await showName()
   nameDialog.value?.querySelector('input')?.select()
 }
 function exportNamedSvg() {
@@ -2441,8 +2436,8 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
-    <dialog ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
-      @close="!finishPanel?.open && (paths = [])">
+    <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
+      @close="reviewClosed">
       <div class="flow-check-form">
         <div>
           <h3>{{ checks.length ? '有 ' + checks.length + ' 处值得检查' : '未发现明显的结构问题' }}</h3>
@@ -2585,10 +2580,10 @@ onBeforeUnmount(() => {
       aria-labelledby="delete-confirm-title"
       @close="!deleteConfirmationDialog?.open && (deleteConfirmation = null)"
     >
-      <form class="node-edit-form" @submit.prevent="confirmDeleteNode">
+      <form v-if="deleteConfirmation" class="node-edit-form" @submit.prevent="confirmDeleteNode">
         <div>
           <h3 id="delete-confirm-title">确认删除节点？</h3>
-          <p v-if="deleteConfirmation">
+          <p>
             将删除“{{ deleteConfirmation.label.replace(/\s+/g, ' ') }}”{{ deleteConfirmation.suffix }}。可通过顶部的「撤销」恢复。
           </p>
         </div>
@@ -2637,7 +2632,7 @@ onBeforeUnmount(() => {
       </form>
     </dialog>
 
-    <dialog ref="nameDialog" class="export-title" aria-label="修改导出文件名" @keydown.stop>
+    <dialog v-if="naming" ref="nameDialog" @close="nameClosed" class="export-title" aria-label="修改导出文件名" @keydown.stop>
       <form @submit.prevent="exportNamedSvg">
         <h3>导出 SVG</h3>
         <ExportNameField v-model="svgName" :suggestion="downloadTitle" extension="svg" />

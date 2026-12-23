@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
 import {
@@ -68,7 +69,7 @@ defineExpose({ importFile: () => chooseFile(false), navigate, askAiCopy })
 const picker = ref<InstanceType<typeof DocumentPicker>>()
 const manager = ref<HTMLDialogElement>()
 const managerOpen = ref(false)
-const prompt = ref<HTMLDialogElement>()
+const { dialog: prompt, mounted: promptMounted, show: showPrompt, closed: promptClosed } = useLazyDialog(resetPrompt)
 const nameInput = ref<HTMLInputElement>()
 // A title change is dispatched on pointer down. Disabling the button that
 // triggered the blur would swallow its click before the lock is granted.
@@ -322,8 +323,7 @@ function sortBy(key: DocumentSort) {
 
 const excerpts = computed(() => rows.value.map(doc => documentExcerpt(doc.code, query.value)))
 
-function promptClosed() {
-  if (prompt.value?.open) return
+function resetPrompt() {
   target.value = undefined
   aiSource.value = undefined
   incoming.value = undefined
@@ -371,8 +371,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   createInCloud.value = next === 'create' && !!destination.value && sync.directory.defaults.value.createInCloud
   title.value = document?.title ?? availableTitle(library.value.documents, source ? 'AI 图表' : '未命名文档')
   invalid.value = false
-  await nextTick()
-  prompt.value?.showModal()
+  await showPrompt()
   nameInput.value?.select()
 }
 
@@ -607,7 +606,7 @@ async function submitAction() {
       :library="library" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
       @download="downloadAll" @apply="applyImport" />
 
-    <dialog ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">
+    <dialog v-if="promptMounted" ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">
       <form @submit.prevent="submitAction">
         <h3 id="document-action-title" :class="{ 'visually-hidden': action === 'preview' }">{{ aiSource ? '将 AI 图表另存为新文档' : actions[action] }}</h3>
         <template v-if="action === 'match' && target && incoming">

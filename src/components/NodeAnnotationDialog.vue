@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { useLazyDialog } from '../composables/useLazyDialog'
 import { StickyNote } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { normalizeNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 const props = defineProps<{ source: string }>()
 const emit = defineEmits<{ apply: [id: string, value: NodeAnnotation]; closed: [] }>()
-const dialog = ref<HTMLDialogElement | null>(null)
+const { dialog, mounted, show, closed } = useLazyDialog(() => emit('closed'))
 const nodeId = ref('')
 const label = ref('')
 const annotation = ref<NodeAnnotation>({ note: '', url: '' })
@@ -17,7 +18,7 @@ function open(id: string, text: string, value: NodeAnnotation | null) {
   label.value = text
   annotation.value = { ...(value ?? { note: '', url: '' }) }
   error.value = ''
-  dialog.value?.showModal()
+  void show()
 }
 function save() {
   if (originalSource !== props.source) { error.value = '源码已变化，请关闭后重新打开备注。'; return }
@@ -30,7 +31,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="node-note-title" @close="!dialog?.open && emit('closed')">
+  <dialog v-if="mounted" ref="dialog" aria-labelledby="node-note-title" @close="closed">
     <form class="node-options" @submit.prevent="save">
       <h3 id="node-note-title"><StickyNote :size="19" aria-hidden="true" />备注与链接</h3>
       <p class="node-title">{{ label }}</p>

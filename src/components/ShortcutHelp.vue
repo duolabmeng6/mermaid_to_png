@@ -4,8 +4,10 @@ import { CircleHelp, ChevronDown, Keyboard } from '@lucide/vue'
 
 const id = useId()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
+const loaded = ref(false)
 const guidesPanel = ref<HTMLDetailsElement>()
 function showHelp() {
+  loaded.value = true
   const guides = guidesPanel.value
   if (!guides) return
   guides.open = true
@@ -64,8 +66,8 @@ const shortcuts = [
     <button v-if="native" type="button" class="history-control" title="快捷键、新手教程与帮助中心" :popovertarget="id">
       <Keyboard :size="15" aria-hidden="true" />快捷键<ChevronDown :size="13" aria-hidden="true" />
     </button>
-    <summary v-else class="history-control" @keydown.esc="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">快捷键</summary>
-    <section :id="id" class="shortcut-help__panel" :popover="native ? 'auto' : undefined" aria-label="快捷键说明">
+    <summary v-else class="history-control" @click="loaded = true" @keydown.esc="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">快捷键</summary>
+    <section :id="id" class="shortcut-help__panel" :popover="native ? 'auto' : undefined" aria-label="快捷键说明" @beforetoggle="loaded = true">
       <details class="tutorial">
         <summary>新手教程 · 三步画一张图</summary>
         <ol>
@@ -77,7 +79,7 @@ const shortcuts = [
       <details ref="guidesPanel" class="tutorial guides">
         <summary>帮助中心 · 常见问题与中文示例</summary>
         <input v-model="query" type="search" aria-label="搜索帮助" placeholder="搜索报销、驳回、脑图、导出…" />
-        <details v-for="[question, answer, sample] in results" :key="question">
+        <details v-for="[question, answer, sample] in loaded ? results : []" :key="question">
           <summary>{{ question }}</summary>
           <ol v-if="Array.isArray(answer)">
             <li v-for="line in answer" :key="line">{{ line }}</li>
@@ -88,7 +90,7 @@ const shortcuts = [
         <p v-if="!results.length">没有匹配的问题，请换个关键词。</p>
       </details>
       <strong>画布与编辑器快捷键</strong>
-      <dl>
+      <dl v-if="loaded">
         <template v-for="[keys, action] in shortcuts" :key="keys"><dt><kbd>{{ keys }}</kbd></dt><dd>{{ action }}</dd></template>
       </dl>
     </section>

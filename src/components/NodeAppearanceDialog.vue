@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLazyDialog } from '../composables/useLazyDialog'
 import { Palette, RotateCcw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { hasNodeAppearance, nodeSizeLimits, type NodeStyle } from '../utils/nodeAppearance'
@@ -6,7 +7,7 @@ import type { NodeColors } from '../utils/nodeColors'
 
 const props = defineProps<{ source: string }>()
 const emit = defineEmits<{ apply: [change: NodeStyle | null]; closed: [] }>()
-const dialog = ref<HTMLDialogElement>()
+const { dialog, mounted, show, closed } = useLazyDialog(() => emit('closed'))
 const colors = { fill: '填充色', stroke: '边框色', color: '文字色' } as const
 const numbers = { strokeWidth: '边框粗细', fontSize: '字号' } as const
 const caption = ref('')
@@ -25,7 +26,7 @@ function open(ids: string[], current: NodeStyle, label: string) {
   edits.value = {}
   canReset.value = hasNodeAppearance(props.source, ids)
   error.value = ''
-  dialog.value?.showModal()
+  void show()
 }
 
 function hex(value?: string) {
@@ -59,7 +60,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="!dialog?.open && emit('closed')">
+  <dialog v-if="mounted" ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="closed">
     <form class="node-options" @submit.prevent="apply()" @input="error = ''">
       <h3 id="node-appearance-title"><Palette :size="19" aria-hidden="true" />节点外观</h3>
       <div class="sample-stage">

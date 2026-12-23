@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useLazyDialog } from '../composables/useLazyDialog'
 import { Copy, Download, Image, Scan, Check, X } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { saveBlob, getPngOptions, createPngBlob } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 import ExportNameField from './ExportNameField.vue'
@@ -28,7 +29,7 @@ function saveDefaults() {
   documentScale.value = scale.value
   documentPadding.value = padding.value
 }
-const dialog = ref<HTMLDialogElement | null>(null)
+const { dialog, mounted, show, closed } = useLazyDialog(handleClose)
 const busy = ref(false)
 const imageUrl = ref('')
 const error = ref('')
@@ -65,8 +66,6 @@ function releaseImage() {
 }
 function close() { dialog.value?.close() }
 function handleClose() {
-  // Browsers dispatch close later. A quick reopen may already own a new URL.
-  if (dialog.value?.open) return
   revision++
   busy.value = false
   releaseImage()
@@ -120,9 +119,8 @@ async function open() {
   const next = getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
   scale.value = next.scale
   padding.value = next.padding
-  await nextTick()
-  if (props.disabled) return
-  dialog.value?.showModal()
+  await show(() => !props.disabled)
+  if (!dialog.value?.open) return
   await renderPreview()
 }
 async function copyImage() {
@@ -151,7 +149,7 @@ defineExpose({ open })
 
 <template>
   <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled || busy" @click="open"><Download :size="15" aria-hidden="true" />导出 PNG</button>
-  <dialog ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="handleClose">
+  <dialog v-if="mounted" ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="closed">
     <header>
       <Image :size="20" aria-hidden="true" />
       <h3 id="png-preview-title">PNG 导出预览</h3>
