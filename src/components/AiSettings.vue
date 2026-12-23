@@ -196,6 +196,7 @@ onBeforeUnmount(resetModels)
 </template>
 
 <style scoped>
+.ai-settings { --primary-border: transparent; }
 .ai-settings, form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 footer, button, .toggles, .toggles label, .success { display: flex; align-items: center; gap: 8px; }
 p { margin: 0; font-size: 12px; color: var(--text-faint); line-height: 1.6; }
@@ -227,9 +228,6 @@ button.icon { height: 30px; width: 30px; padding: 0; border: 0; background: tran
 .toggles input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary-strong); }
 .success { color: #047655; }
 .warn { color: #b62942; }
-footer { margin-top: auto; justify-content: flex-end; padding: 16px 26px; border-top: 1px solid var(--border); }
-footer .primary { border-color: transparent; background: var(--primary-strong); color: white; }
-footer .primary:hover:enabled { background: #413fc5; }
 footer .clear, footer strong { margin-right: auto; }
 footer .clear { padding: 0 4px; color: var(--text-faint); border: none; }
 footer .clear:hover:enabled, footer button.remove { color: #b72243; background: #fff1f5; }

@@ -313,8 +313,6 @@ small { display: block; }
 kbd { font: 550 11px var(--font-sans); padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; }
 .warning { border-radius: 8px; background: #fff4e6; color: #924b03; padding: 9px 11px; margin-top: 12px; overflow-wrap: anywhere; }
 .warning svg { flex: none; }
-footer { border-top: 1px solid var(--border); padding: 16px 26px; margin-top: auto; gap: 9px; justify-content: flex-end; }
+footer { gap: 9px; }
 .unlink { margin-right: auto; padding-inline: 5px; }
-.primary { color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
-.primary:hover:enabled { color: white; background: #413fc5; }
 </style>

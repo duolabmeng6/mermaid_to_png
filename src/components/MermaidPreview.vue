@@ -1997,7 +1997,7 @@ onBeforeUnmount(() => {
     <header class="panel-header preview-header" @pointermove="startFullscreenHeaderTimer"
       @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
       <div class="panel-title-wrap">
-        <span class="panel-icon panel-icon--blue"><ImageIcon :size="18" /></span>
+        <span class="panel-icon"><ImageIcon :size="18" /></span>
         <div class="preview-identity">
           <h2 id="preview-title" class="panel-title" :title="baseSizeLabel">{{ canvasOnly && isFlowchart ? '流程图画布' : '图片预览' }}</h2>
           <span v-if="showNodeHint && !contextMenu" class="output-size selection-hint" role="status">
@@ -2779,11 +2779,6 @@ onBeforeUnmount(() => {
   .preview-header .export-actions { gap: 3px; }
 }
 
-.preview-header .panel-icon {
-  width: 30px;
-  height: 30px;
-}
-
 .preview-header .export-actions > .svg-name { margin-left: -5px; padding: 0 3px; border-radius: 5px; color: var(--text-muted); }
 .export-title { width: min(410px, 90vw); padding: 22px; color: var(--text-secondary); font: 13px/1.6 var(--font-sans); }
 .export-title h3 { margin: 0 0 16px; font-size: 17px; color: var(--text-primary); }
@@ -2799,63 +2794,12 @@ onBeforeUnmount(() => {
   scrollbar-width: none;
 }
 
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  font: 550 13px/1 var(--font-sans);
-  cursor: pointer;
-  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease,
-    box-shadow 150ms ease;
+.button:hover:enabled { transform: translateY(-1px); }
+.button:active:enabled { transform: translateY(0); }
+.export-actions .button--secondary:not([aria-pressed=true], :hover:enabled) {
+  border-color: transparent; background: transparent; box-shadow: none;
 }
-
-.button:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.button:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.button:disabled {
-  opacity: 0.46;
-  cursor: not-allowed;
-}
-
-.button--secondary {
-  color: var(--text-secondary);
-  border-color: var(--border-strong);
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgb(25 31 58 / 4%);
-}
-
-.export-actions .button--secondary:not([aria-pressed=true]) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-.export-actions .button--secondary:hover:enabled, .button--secondary:hover:not(:disabled) {
-  color: var(--text-primary);
-  border-color: #c8c4ee;
-  background: var(--surface-hover);
-}
-
-.button--primary {
-  color: white;
-  border-color: #5253db;
-  background: linear-gradient(135deg, #6769ee, #5553d8);
-  box-shadow: 0 5px 13px rgb(86 84 218 / 20%);
-}
-
-.button--primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #5c5ee5, #4b49cf);
-  box-shadow: 0 7px 16px rgb(86 84 218 / 27%);
-}
+.export-actions .button--secondary:not([aria-pressed=true]) { box-shadow: none; }
 
 .button--danger {
   color: #fff;

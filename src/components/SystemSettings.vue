@@ -154,8 +154,9 @@ dd { font-size: 21px; font-weight: 650; margin: 5px 0 0; }
 .description { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--border); }
 .description p { margin-top: 7px; text-wrap: pretty; font-size: 13px; }
 .warning { color: #985105; }
-footer { justify-content: flex-end; margin-top: auto; padding: 16px 26px; border-top: 1px solid var(--border); }
+.system-settings :deep(footer) { justify-content: flex-end; padding: 16px 26px; border-top: 1px solid var(--border); }
+.system-settings :deep(:not(.prompt-editor) > footer) { margin-top: auto; }
+.system-settings :deep(button.primary) { color: white; background: var(--primary-strong); border-color: var(--primary-border, var(--primary-strong)); }
+.system-settings :deep(button.primary:hover:enabled) { color: white; background: #413fc5; }
 footer button { padding: 0 14px; height: 36px; border: 1px solid var(--border-strong); font-size: 12.5px; }
-.primary { color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
-.primary:hover:enabled { color: white; background: #413fc5; }
 </style>

@@ -83,6 +83,4 @@ p span, .privacy { color: var(--text-muted); }
 .attention { color: #924b03; }
 .destination { color: var(--text-secondary); }
 .confirm { justify-content: flex-end; }
-.primary { color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
-.primary:hover:enabled { background: #413fc5; color: white; }
 </style>

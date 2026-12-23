@@ -137,8 +137,5 @@ button:disabled { opacity: .5; cursor: default; }
 .locate span { display: flex; padding-left: 3px; }
 .locate i { width: 13px; height: 13px; border: 1px solid #1e285938; border-radius: 50%; margin-left: -3px; }
 .overwrite { display: inline; height: auto; padding: 0; }
-footer { padding: 16px 26px; justify-content: flex-end; border-top: 1px solid var(--border); }
 small { margin-right: auto; }
-.primary { border-color: transparent; color: white; background: var(--primary-strong); }
-.primary:hover:enabled { background: #413fc5; }
 </style>

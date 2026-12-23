@@ -61,7 +61,6 @@ dialog:modal {
   color: var(--text-primary);
   box-shadow: 0 22px 80px rgb(21 32 62 / 20%);
 }
-dialog::backdrop { background: rgb(20 30 54 / 40%); }
 dialog :is(input, textarea, select):focus-visible {
   outline: none;
   border-color: var(--primary);
@@ -73,11 +72,31 @@ dialog:modal, dialog::backdrop {
 }
 
 dialog::backdrop {
+  background: rgb(20 30 54 / 40%);
   overflow: hidden;
   backdrop-filter: blur(3px);
 }
 
 button, select, textarea { font-family: inherit; }
+
+/* The preview toolbar and its native dialogs share the same control states. */
+button.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 34px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px;
+  font: 550 13px/1 var(--font-sans); cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+button.button:disabled { opacity: .46; cursor: not-allowed; }
+button.button--secondary {
+  color: var(--text-secondary); border-color: var(--border-strong); background: var(--surface);
+  box-shadow: 0 1px 2px rgb(25 31 58 / 4%);
+}
+button.button--secondary:hover:enabled { color: var(--text-primary); border-color: #c8c4ee; background: var(--surface-hover); }
+button.button--primary {
+  color: white; border-color: #5253db; background: linear-gradient(135deg, #6769ee, #5553d8);
+  box-shadow: 0 5px 13px rgb(86 84 218 / 20%);
+}
+button.button--primary:hover:enabled { background: linear-gradient(135deg, #5c5ee5, #4b49cf); box-shadow: 0 7px 16px rgb(86 84 218 / 27%); }
 
 .node-options { display: grid; gap: 14px; }
 .node-options h3 { display: flex; align-items: center; gap: 9px; font-size: 18px; margin: 0; }
@@ -301,22 +320,8 @@ button, select, textarea { font-family: inherit; }
 }
 
 .panel-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 33px;
-  height: 33px;
-  border-radius: 9px;
-}
-
-.panel-icon--purple {
-  color: #635ed9;
-  background: #f0efff;
-}
-
-.panel-icon--blue {
-  color: #277ea0;
-  background: #e9f7fb;
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 9px; color: #277ea0; background: #e9f7fb;
 }
 
 .panel-title {
