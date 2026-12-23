@@ -20,20 +20,48 @@ let expensePng
 // Draw from the welcome screen without a template, source input or manual zoom.
 await studio(async ({ page, button, inline, shot }) => {
   const step = name => page.locator('.diagram g.is-node-editable').filter({ hasText: new RegExp('^' + name + '$') })
+  // Time existing interactions without counting Playwright's actionability waits.
+  const samples = []
+  const profile = process.env.PROFILE_APPROVAL
+  const commit = async (control, expected) => {
+    const event = control === inline ? 'keydown' : 'click'
+    if (profile) await control.evaluate((element, { event, expected }) => {
+      window.measuredStep = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Missing preview step ' + expected)), 6000)
+        element.addEventListener(event, () => {
+          const start = performance.now()
+          const observer = new MutationObserver(() => {
+            const done = typeof expected === 'number'
+              ? document.querySelectorAll('.diagram path.edge-hit-area').length === expected
+              : [...document.querySelectorAll('.diagram g.is-node-editable')].some(node => node.textContent === expected)
+            if (!done) return
+            observer.disconnect()
+            clearTimeout(timer)
+            const dom = performance.now() - start
+            requestAnimationFrame(() => resolve([dom, performance.now() - start]))
+          })
+          observer.observe(document.body, { childList: true, attributes: true, subtree: true })
+        }, { capture: true, once: true })
+      })
+    }, { event, expected })
+    if (control === inline) await control.press('Enter')
+    else await control.click()
+    if (profile) samples.push(await page.evaluate(() => window.measuredStep))
+  }
   const add = async (action, name) => {
     await button(action).click()
     await inline.fill(name)
-    await inline.press('Enter')
+    await commit(inline, name)
     await step(name).waitFor()
   }
   await shot('welcome')
   await button('画流程图').click()
   await page.getByLabel('第一个节点名称').fill('发起差旅报销')
   await shot('start')
-  await button('开始绘图').click()
+  await commit(button('开始绘图'), '发起差旅报销')
   await add('下一步', '主管审批')
   await add('添加判断', '通过吗？')
-  await button('生成是/否').click()
+  await commit(button('生成是/否'), '驳回')
   await step('驳回').waitFor()
   await step('通过吗？').and(page.locator(':focus')).waitFor()
   await unobstructed(page, '#preview-toast-host .toast')
@@ -61,7 +89,7 @@ await studio(async ({ page, button, inline, shot }) => {
   const rename = async (from, name) => {
     await step(from).dblclick()
     await inline.fill(name)
-    await inline.press('Enter')
+    await commit(inline, name)
     await step(name).waitFor()
   }
   const review = page.getByRole('dialog', { name: '绘图检查' })
@@ -82,12 +110,16 @@ await studio(async ({ page, button, inline, shot }) => {
   const back = button('虚线连回「主管审批」')
   await back.waitFor()
   await shot('return-choice')
-  await back.click()
+  await commit(back, 7)
   await checkCount(7)
-  await button('撤销上一步操作').click()
+  await commit(button('撤销上一步操作'), 6)
   await checkCount(6)
-  await button('重做上一步操作').click()
+  await commit(button('重做上一步操作'), 7)
   await checkCount(7)
+  if (profile) {
+    assert.equal(samples.length, 11)
+    console.log('Approval steps [DOM, RAF] ms', JSON.stringify(samples.map(pair => pair.map(ms => +ms.toFixed(2)))))
+  }
   await button('重新适应窗口').click()
   await page.locator('.save-status').filter({ hasText: '已保存到本地' }).waitFor()
   if (process.env.SHOTS) await page.locator('.toast').waitFor({ state: 'detached' })
