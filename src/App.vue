@@ -692,16 +692,34 @@ function commitDiagram(diagram: MermaidBlock, source: string | null, error: stri
   return true
 }
 
+// Mutations operate on the displayed block. Keep the stale-source check,
+// folded view, undo record and success notice together for every command.
+function diagramAction<Args extends unknown[]>(
+  edit: (code: string, ...args: Args) => string | null | undefined,
+  feedback: {
+    success?: string | ((code: string, ...args: Args) => string)
+    invalid?: string
+    stale?: string
+  },
+) {
+  const { success, invalid = '', stale = invalid } = feedback
+  return (...args: Args) => {
+    const diagram = viewBlock.value
+    if (!diagram) return
+    const next = edit(diagram.code, ...args)
+    if (next === undefined || !commitDiagram(diagram, next, next === null ? invalid : stale)) return
+    if (success) showToast(typeof success === 'string' ? success : success(diagram.code, ...args), 'success', true)
+  }
+}
+
+const applyAnnotation = diagramAction(
+  (code, id: string, note: NodeAnnotation) =>
+    (isMindmapSource(code) ? updateMindmapNodeAnnotation : updateFlowchartNodeAnnotation)(code, id, note),
+  { success: '备注已保存，可撤销。', invalid: '无法定位节点，请重新打开备注。' },
+)
 function annotateNode(nodeId: string, annotation: NodeAnnotation) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-  try {
-    const source = isMindmapSource(diagram.code)
-      ? updateMindmapNodeAnnotation(diagram.code, nodeId, annotation)
-      : updateFlowchartNodeAnnotation(diagram.code, nodeId, annotation)
-    if (!commitDiagram(diagram, source, '无法定位节点，请重新打开备注。')) return
-    showToast('备注已保存，可撤销。', 'success', true)
-  } catch (error) { showToast(error instanceof Error ? error.message : '备注保存失败。', 'error') }
+  try { applyAnnotation(nodeId, annotation) }
+  catch (error) { showToast(error instanceof Error ? error.message : '备注保存失败。', 'error') }
 }
 
 function styleNodes(nodeIds: string[], appearance: NodeStyleChange) {
@@ -841,64 +859,36 @@ function insertStep(edge: FlowchartEdge, label: string) {
   return step.nodeId
 }
 
-function editEdgeLabel(edge: FlowchartEdge, label: string) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-  const updated = updateFlowchartEdgeLabel(diagram.code, edge, label)
-  if (!commitDiagram(diagram, updated, '无法安全修改这条连线，请重新打开编辑。')) return
-  showToast('连接线文字已更新，可撤销。', 'success', true)
-}
-
-function deleteEdge(fromNodeId: string, toNodeId: string, occurrence = 0) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-
-  const nextDiagramCode = deleteFlowchartEdge(
-    diagram.code,
-    fromNodeId,
-    toNodeId,
-    occurrence,
-  )
-  if (nextDiagramCode === null) {
-    showToast('暂时无法安全删除这条连线，请在左侧源码中编辑。', 'error')
-    return
-  }
-
-  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新打开连线菜单后再试。')) return
-  showToast('连线已删除，可在左侧撤销。', 'success', true)
-}
-
-function moveNode(nodeId: string, newParentNodeId: string) {
-  const diagram = viewBlock.value
-  if (!diagram || !isMindmapSource(diagram.code)) return
-
-  const nextDiagramCode = moveMindmapNodeSource(diagram.code, nodeId, newParentNodeId)
-  if (nextDiagramCode === null) {
-    showToast('暂时无法移动这个节点，请重新选择目标父节点。', 'error')
-    return
-  }
-
-  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新打开节点菜单后再试。')) return
-  showToast('节点及其子树已移动，可在左侧撤销。', 'success', true)
-}
-
-function connectNodes(fromNodeId: string, toNodeId: string, asReturn = false) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-
-  const nextDiagramCode = insertFlowchartEdge(diagram.code, fromNodeId, toNodeId, asReturn)
-  if (nextDiagramCode === null) {
-    showToast(
-      '无法建立连线：请检查节点是否有效，且不能自连接或重复连线；已有路径和回路允许建立。',
-      'error',
-    )
-    return
-  }
-
-  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新拖拽连线。')) return
-  const name = (id: string) => getFlowchartNodeLabel(diagram.code, id) || id
-  showToast(`已连接「${name(fromNodeId)}」→「${name(toNodeId)}」`, 'success', true)
-}
+const editEdgeLabel = diagramAction(updateFlowchartEdgeLabel, {
+  success: '连接线文字已更新，可撤销。', invalid: '无法安全修改这条连线，请重新打开编辑。',
+})
+const deleteEdge = diagramAction(deleteFlowchartEdge, {
+  success: '连线已删除，可在左侧撤销。', invalid: '暂时无法安全删除这条连线，请在左侧源码中编辑。',
+  stale: '源码已经变化，请重新打开连线菜单后再试。',
+})
+const moveNode = diagramAction(
+  (code, id: string, parent: string) => isMindmapSource(code) ? moveMindmapNodeSource(code, id, parent) : undefined,
+  {
+    success: '节点及其子树已移动，可在左侧撤销。', invalid: '暂时无法移动这个节点，请重新选择目标父节点。',
+    stale: '源码已经变化，请重新打开节点菜单后再试。',
+  },
+)
+const shiftNode = diagramAction(shiftMindmapNode, { stale: '源码已经变化，请重新选择节点后再试。' })
+const reorderNode = diagramAction(
+  (code, id: string, target: string) => (isMindmapSource(code) ? reorderMindmapNode : reorderFlowchartNode)(code, id, target),
+  {
+    success: '节点顺序已调整，可用撤回恢复。', invalid: '暂时无法安全调整这个节点，请通过左侧源码排序。',
+    stale: '源码已经变化，请重新拖拽排序。',
+  },
+)
+const connectNodes = diagramAction(insertFlowchartEdge, {
+  success(code, from, to) {
+    const name = (id: string) => getFlowchartNodeLabel(code, id) || id
+    return `已连接「${name(from)}」→「${name(to)}」`
+  },
+  invalid: '无法建立连线，请检查节点是否有效，不能自连接或重复连线。允许已有路径和回路。',
+  stale: '源码已经变化，请重新拖拽连线。',
+})
 
 function setView(source: string | null) {
   if (source === null) { showToast('内容过大或异常，请逐个展开分支。', 'error'); return }
@@ -916,30 +906,6 @@ function shareView() {
   if (next === null) { showToast('源码已变化，请重新选择分支。', 'error'); return }
   code.value = next
   showToast('已将当前展开状态写入文档，可撤销。', 'success', true)
-}
-
-function shiftNode(nodeId: string, direction: -1 | 1) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-  const next = shiftMindmapNode(diagram.code, nodeId, direction)
-  if (next === null) return
-  commitDiagram(diagram, next, '源码已经变化，请重新选择节点后再试。')
-}
-
-function reorderNode(nodeId: string, targetNodeId: string) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-
-  const nextDiagramCode = isMindmapSource(diagram.code)
-    ? reorderMindmapNode(diagram.code, nodeId, targetNodeId)
-    : reorderFlowchartNode(diagram.code, nodeId, targetNodeId)
-  if (nextDiagramCode === null) {
-    showToast('暂时无法安全调整这个节点，请通过左侧源码排序。', 'error')
-    return
-  }
-
-  if (!commitDiagram(diagram, nextDiagramCode, '源码已经变化，请重新拖拽排序。')) return
-  showToast('节点顺序已调整，可用撤回恢复。', 'success', true)
 }
 
 function undoToast() {
