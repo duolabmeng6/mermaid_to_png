@@ -59,7 +59,7 @@ describe('WebDAV 三方同步决策', () => {
     expect(changedSettings(local, remote)).toBe('排版 跟随代码 · 背景 跟随主题 · 字号 默认')
     expect(changedSettings(remote, local)).toBe('排版 竖版 · 背景 白色 · 字号 23')
     remote.nodeSizing.engine = 'elk'
-    expect(changedSettings(remote, local)).toContain('排版引擎 ELK')
+    expect(changedSettings(remote, local)).toContain('旧版排版标记 ELK')
   })
   it('只有本机修改且明确允许上传时才会写远端，拉取只替换没有本机修改的版本', () => {
     const revision = fc.constantFrom('a', 'b', 'c', 'd')

@@ -21,7 +21,6 @@
   "dependencies": {
     "@lucide/vue": "^1.0.0",
     "@mermaid-js/core": "13.0.0",
-    "@mermaid-js/layout-elk": "13.0.0",
     "@mermaid-js/plugin-hand-drawn": "13.0.0",
     "entities": "7.0.1",
     "fflate": "^0.8.3",

@@ -51,7 +51,7 @@ const sizing = { width: '文字宽度', padding: '节点留白', fontSize: '字�
 export function changedSettings(settings: DocumentSettings, other: DocumentSettings) {
   const changes: string[] = []
   if (settings.layout !== other.layout) changes.push('排版 ' + layoutNames[settings.layout])
-  if (settings.nodeSizing.engine !== other.nodeSizing.engine) changes.push('排版引擎 ' + (settings.nodeSizing.engine === 'elk' ? 'ELK' : '新版标准'))
+  if (settings.nodeSizing.engine !== other.nodeSizing.engine) changes.push('旧版排版标记 ' + (settings.nodeSizing.engine ? 'ELK' : '无'))
   if (settings.nodeSizing.look !== other.nodeSizing.look) changes.push('画风 ' + (settings.nodeSizing.look ? '手绘' : '标准'))
   if (settings.background !== other.background) changes.push('背景 ' + backgrounds[settings.background])
   for (const key of Object.keys(sizing) as Array<keyof typeof sizing>) {

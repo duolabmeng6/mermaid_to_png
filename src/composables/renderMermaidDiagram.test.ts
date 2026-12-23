@@ -23,19 +23,26 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('渲染入口与原生配置集成', () => {
-  it('ELK 没有实际加载时明确报错，不伪装成成功', async () => {
-    mocked.render.mockResolvedValueOnce({ svg: '<svg/>', warnings: [{ code: 'ELK_NOT_INSTALLED' }] })
-    await expect(renderMermaidDiagram('flowchart LR\nMissing --> Loader', 'default', 'source',
-      readDiagramAppearance({ engine: 'elk' }))).rejects.toThrow('ELK 排版加载失败')
+  it.each([
+    'flowchart-elk LR',
+    '---\nconfig:\n  layout: elk\n---\nflowchart TD',
+    '%%{init: {"layout": "dagre"}}%%\nflowchart LR',
+  ])('旧布局指令 %s 保留源码，仅执行分层排版', async header => {
+    const source = header + '\n A --> B'
+    await renderMermaidDiagram(source, 'default')
+    const config = mocked.initialize.mock.lastCall![0]
+    expect(config.layout).toBe('studio-layered')
+    expect(config.secure).toContain('layout')
+    expect(mocked.render.mock.lastCall![1]).toBe(source)
   })
-  it('流程图在标准与 ELK 之间切换并使用各自的缓存', async () => {
+  it('旧文档的排版标记不选择额外引擎或产生重复缓存', async () => {
     const code = 'flowchart LR\n A --> B\n B --> C'
-    await renderMermaidDiagram(code, 'default', 'source', readDiagramAppearance(null))
+    const old = readDiagramAppearance({ engine: 'elk' })
+    await renderMermaidDiagram(code, 'default', 'source', old)
     expect(mocked.initialize.mock.lastCall![0].layout).toBe('studio-layered')
-    await renderMermaidDiagram(code, 'default', 'source', readDiagramAppearance({ engine: 'elk' }))
-    expect(mocked.initialize.mock.lastCall![0].layout).toBe('elk')
-    await renderMermaidDiagram(code, 'default', 'source', readDiagramAppearance(null))
-    expect(mocked.render).toHaveBeenCalledTimes(2)
+    await renderMermaidDiagram(code, 'default')
+    expect(mocked.render).toHaveBeenCalledTimes(1)
+    expect(old.engine).toBe('elk')
   })
   it('每个任务使用提交时的参数快照，不被之后的微调改变', async () => {
     const settings = readDiagramAppearance({ width: 280, fontSize: 18 })

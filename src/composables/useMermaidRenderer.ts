@@ -20,14 +20,14 @@ const FONT_FAMILY =
 let mermaidReady: Promise<typeof import('mermaid').default> | undefined
 let activeMindmap: { source: string; radial: ReturnType<typeof radialLayout> } | undefined
 async function getMermaid() {
-  mermaidReady ??= Promise.all([import('mermaid'), import('@mermaid-js/layout-elk'), import('@mermaid-js/core/layout'), import('@mermaid-js/core/layout/tree')])
-    .then(([module, elk, core, mindmap]) => {
+  mermaidReady ??= Promise.all([import('mermaid'), import('@mermaid-js/core/layout'), import('@mermaid-js/core/layout/tree')])
+    .then(([module, core, mindmap]) => {
       const mermaid = module.default
-      mermaid.registerLayoutLoaders(elk.default)
       const loader = async () => (graph: Parameters<typeof core.layered>[0], context: Parameters<typeof core.layered>[1]) => {
         const input = { ...graph, __studioKeepSiblingOrder: true }
         return core.layered(input, context)
       }
+      // The old 'dagre' name in mindmap sources resolves to the very same layout.
       mermaid.registerLayoutLoaders([{name: 'studio-layered', loader}, {name: 'dagre', loader}])
       mermaid.registerLayoutLoaders([{name: 'studio-radial', loader: async () => (graph, context) => {
         const base = mindmap.tree(graph, context)
@@ -50,7 +50,9 @@ const templates = new RenderCache<Template>(12 * 1024 * 1024)
 const priorities = { preview: 30, export: 20, thumbnail: 10 }
 
 export function renderKey(source: string, theme: MermaidTheme, layout: DiagramLayout, sizing: NodeSizing) {
-  return `${theme}\0${layout}\0${JSON.stringify(sizing)}\0${source}`
+  // An old editor's engine preference is metadata only. Share its render cache.
+  const { engine: _legacy, ...appearance } = sizing
+  return `${theme}\0${layout}\0${JSON.stringify(appearance)}\0${source}`
 }
 
 function nextId() {
@@ -88,7 +90,7 @@ export async function renderMermaidDiagram(
     const explicit = mindmap ? sourceEngine(source) : undefined
     const radial = mindmap && (layout === 'radial' || (layout === 'source' && (!explicit || explicit === 'cose-bilkent')))
     const diagram = await renderDiagram(applyDiagramLayout(source, layout), selectedTheme, sizing,
-      mindmap && (radial || layout === 'tree') ? { layoutAlgorithm: radial ? 'studio-radial' : 'studio-layered' } : undefined,
+      radial ? 'studio-radial' : mindmap && layout === 'tree' ? 'studio-layered' : undefined,
       radial ? radialLayout(options.positions) : undefined)
     fresh = true
     if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120)
@@ -162,7 +164,7 @@ async function renderDiagram(
   source: string,
   selectedTheme: MermaidTheme,
   nodeSizing: NodeSizing,
-  mindmapLayout?: { layoutAlgorithm: string },
+  mindmapLayout?: string,
   radial?: ReturnType<typeof radialLayout>,
 ): Promise<Template> {
   const selectedPreset = getThemePreset(selectedTheme)
@@ -174,6 +176,7 @@ async function renderDiagram(
   const mermaid = await getMermaid()
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
+  const layout = flow ? 'studio-layered' : mindmapLayout
   const explicit = flow ? sourceLook(source) : undefined
   const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
   if (hand) {
@@ -182,15 +185,14 @@ async function renderDiagram(
     await handDrawnReady
   }
   mermaid.initialize({
-    ...(flow ? { layout: nodeSizing.engine === 'elk' ? 'elk' : 'studio-layered' } : {}),
     ...(hand ? { look: 'handDrawn', handDrawnSeed: 42 } : {}),
     ...appearance,
-    ...(mindmapLayout ? { layout: mindmapLayout.layoutAlgorithm } : {}),
+    ...(layout ? { layout } : {}),
     // HTML labels produce foreignObject elements that block PNG export in Chromium.
     secure: [
       'secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges',
       'htmlLabels',
-      ...(mindmapLayout ? ['layout'] : []),
+      ...(layout ? ['layout'] : []),
     ],
     startOnLoad: false,
     securityLevel: 'strict',
@@ -216,9 +218,6 @@ async function renderDiagram(
   activeMindmap = radial ? { source, radial } : undefined
   let result: Awaited<ReturnType<typeof mermaid.render>>
   try { result = await mermaid.render(id, source) } finally { activeMindmap = undefined }
-  if (result.warnings?.some(warning => warning.code === 'ELK_NOT_INSTALLED')) {
-    throw new Error('ELK 排版加载失败，请重试或切换到新版标准。')
-  }
   const { svg } = result
   return {
     id,

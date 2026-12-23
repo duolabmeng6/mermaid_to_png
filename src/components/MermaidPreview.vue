@@ -2274,11 +2274,14 @@ onBeforeUnmount(() => {
       :caption="nodeCaption(selectedIds[0])" :current="selectedAppearance" :busy="!previewReady || !!draftNode"
       @apply="styleSelectedNodes" @custom="openNodeAppearance" @close="toggleColors" />
     <slot name="batch" />
-    <DiagramAppearancePanel v-show="appearancePanelOpen && supportsNodes"
-      id="diagram-appearance-panel" :source="activeDiagramCode" v-model="nodeSizing" :mindmap="isMindmapDiagram">
-      <button v-if="isFlowchart" type="button" class="reset-view-button" :disabled="!previewReady || !!draftNode"
-        aria-haspopup="dialog" @click="comparing = true">比较方向</button>
-    </DiagramAppearancePanel>
+    <!-- Keep undo history on close, but do not parse appearance options for a hidden panel. -->
+    <KeepAlive>
+      <DiagramAppearancePanel v-if="appearancePanelOpen && supportsNodes"
+        id="diagram-appearance-panel" :source="activeDiagramCode" v-model="nodeSizing" :mindmap="isMindmapDiagram">
+        <button v-if="isFlowchart" type="button" class="reset-view-button" :disabled="!previewReady || !!draftNode"
+          aria-haspopup="dialog" @click="comparing = true">比较方向</button>
+      </DiagramAppearancePanel>
+    </KeepAlive>
     <DirectionPreview v-if="comparing" :source="activeDiagramCode" :theme="theme" :sizing="nodeSizing"
       :background="backgroundColor" :initial="displayedLayout" @apply="displayedLayout = $event" @close="comparing = false" />
 

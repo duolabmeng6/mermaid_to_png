@@ -2,25 +2,16 @@
 import { FileDown, FileUp, Undo2, Redo2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { saveBlob } from '../utils/exportDiagram'
-import { sourceEngine, sourceLook, appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
+import { sourceLook, appearanceLimits, type NodeSizing } from '../utils/diagramAppearance'
 import { appearancePresets, matchAppearancePreset, parseAppearance, serializeAppearance } from '../data/appearancePresets'
 
 const props = defineProps<{ modelValue: NodeSizing; mindmap: boolean; source: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: NodeSizing] }>()
 const explicitLook = computed(() => sourceLook(props.source))
-const explicitEngine = computed(() => sourceEngine(props.source))
 function setLook(hand: boolean) {
   const settings = { ...props.modelValue }
   if (hand) settings.look = 'handDrawn'
   else delete settings.look
-  message.value = ''
-  commit(settings)
-}
-function setEngine(elk: boolean) {
-  const settings = { ...props.modelValue }
-  if (elk) settings.engine = 'elk'
-  else delete settings.engine
-  message.value = ''
   commit(settings)
 }
 
@@ -31,27 +22,22 @@ const past = ref<NodeSizing[]>([])
 const future = ref<NodeSizing[]>([])
 
 function commit(settings: NodeSizing) {
-  if (settings.look === props.modelValue.look && settings.engine === props.modelValue.engine && Object.keys(settings).every(key => settings[key as keyof NodeSizing] === props.modelValue[key as keyof NodeSizing])) return
+  message.value = ''
+  const keys = Object.keys({ ...settings, ...props.modelValue }) as (keyof NodeSizing)[]
+  if (keys.every(key => settings[key] === props.modelValue[key])) return
   past.value.push({ ...props.modelValue })
   if (past.value.length > 50) past.value.shift()
   future.value = []
   emit('update:modelValue', { ...settings })
 }
 
-function undo() {
-  const settings = past.value.pop()
+function step(redo: boolean) {
+  const settings = (redo ? future : past).value.pop()
   if (!settings) return
-  future.value.push({ ...props.modelValue })
+  const destination = redo ? past : future
+  destination.value.push({ ...props.modelValue })
   emit('update:modelValue', settings)
-  message.value = '已撤销上一次排版调整。'
-}
-
-function redo() {
-  const settings = future.value.pop()
-  if (!settings) return
-  past.value.push({ ...props.modelValue })
-  emit('update:modelValue', settings)
-  message.value = '已重做排版调整。'
+  message.value = redo ? '已重做排版调整。' : '已撤销上一次排版调整。'
 }
 const presetId = computed(() => matchAppearancePreset(props.modelValue, props.mindmap))
 const fields = computed(() => [
@@ -67,14 +53,11 @@ const fields = computed(() => [
 function update(key: keyof NodeSizing, event: Event) {
   const input = event.target as HTMLInputElement
   if (!input.checkValidity()) { input.reportValidity(); return }
-  message.value = ''
   commit({ ...props.modelValue, [key]: input.value === '' ? null : Number(input.value) })
 }
 
 function applyPreset(settings: NodeSizing) {
-  message.value = ''
-  commit({ ...settings, ...(props.modelValue.look && { look: props.modelValue.look }),
-    ...(props.modelValue.engine && { engine: props.modelValue.engine }) })
+  commit({ ...props.modelValue, ...settings })
 }
 
 function exportSettings() {
@@ -104,19 +87,6 @@ async function importSettings(event: Event) {
 
 <template>
   <section class="appearance-panel" aria-label="图片排版设置">
-    <div v-if="!mindmap" class="appearance-presets" role="group" aria-label="流程图排版引擎">
-      <span>排版引擎</span>
-      <template v-if="explicitEngine">
-        <span v-if="explicitEngine === 'dagre'">源码指定 dagre · 按新版标准兼容</span>
-        <span v-else>由源码指定 · {{ explicitEngine }}，请在源码中修改</span>
-      </template>
-      <template v-else>
-        <button type="button" :aria-pressed="!modelValue.engine" @click="setEngine(false)" aria-label="新版标准">日常绘图 · 新版标准</button>
-        <button type="button" :aria-pressed="modelValue.engine === 'elk'" @click="setEngine(true)" aria-label="ELK">尝试减少交叉 · ELK</button>
-        <span v-if="modelValue.engine === 'elk'">适合多分支流程，交叉数量取决于图的结构，新增节点可能重新排版。</span>
-        <span v-else>速度快，适合日常流程图。</span>
-      </template>
-    </div>
     <div class="appearance-presets look" role="group" aria-label="流程图画风">
       <span>画风</span>
       <span v-if="mindmap">手绘仅适用于流程图，脑图保持原样。</span>
@@ -133,8 +103,8 @@ async function importSettings(event: Event) {
         :aria-pressed="presetId === preset.id" :title="preset.description"
         :aria-label="preset.name" @click="applyPreset(preset.settings)">{{ preset.id === 'balanced' ? '舒展清晰' : preset.name }}</button>
       <div class="appearance-files">
-        <button type="button" :disabled="!past.length" @click="undo"><Undo2 :size="14" aria-hidden="true" />撤销排版</button>
-        <button type="button" :disabled="!future.length" @click="redo"><Redo2 :size="14" aria-hidden="true" />重做</button>
+        <button type="button" :disabled="!past.length" @click="step(false)"><Undo2 :size="14" aria-hidden="true" />撤销排版</button>
+        <button type="button" :disabled="!future.length" @click="step(true)"><Redo2 :size="14" aria-hidden="true" />重做</button>
         <button type="button" @click="exportSettings"><FileDown :size="14" aria-hidden="true" />导出配置</button>
         <button type="button" :disabled="importing" @click="fileInput?.click()"><FileUp :size="14" aria-hidden="true" />{{ importing ? '读取中…' : '导入配置' }}</button>
         <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="importSettings" />

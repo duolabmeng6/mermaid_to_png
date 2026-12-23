@@ -95,14 +95,14 @@ try {
   const savedTag = files.get(name).etag
   await pick(a.page.getByRole('combobox', { name: '图表主题' }), 'forest')
   await a.click('图片排版 设置')
-  await a.click('ELK')
+  await a.click('紧凑')
   await a.state('待同步')
   await a.save('Meta')
   assert.equal(puts().length, 5)
   assert.equal(puts().at(-1).match, configTag)
   assert.equal(files.get(name).etag, savedTag)
   assert.equal(JSON.parse(get(meta)).settings.theme, 'forest')
-  assert.equal(JSON.parse(get(meta)).settings.nodeSizing.engine, 'elk')
+  assert.equal(JSON.parse(get(meta)).settings.nodeSizing.nodeSpacing, 30)
   console.log('Markdown · two devices, independent If-Match per file, text only and theme only OK')
 
   // A third-party Markdown editor changes just the .md file.
@@ -112,7 +112,7 @@ try {
   await b.focus()
   await b.code(amended)
   assert.equal((await b.selected()).settings.theme, 'forest')
-  assert.equal((await b.selected()).settings.nodeSizing.engine, 'elk')
+  assert.equal((await b.selected()).settings.nodeSizing.nodeSpacing, 30)
   assert.equal((await b.selected()).code, amended.replaceAll('\n', '\r\n'))
   await b.editor.evaluate(input => {
     const position = input.value.indexOf('凭证')

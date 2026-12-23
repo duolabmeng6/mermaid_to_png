@@ -35,8 +35,6 @@ const dependencyLicense = async (owner, name, file) => {
 const notices = [
   'Mermaid 13 and @mermaid-js plugins · MIT\n' + await license('mermaid'),
   'roughjs 4.6.6 · MIT\n' + await dependencyLicense('@mermaid-js/plugin-hand-drawn', 'roughjs', 'LICENSE'),
-  'elkjs 0.12.0 · EPL-2.0 OR GPL-3.0-or-later · https://github.com/kieler/elkjs\n' +
-    await dependencyLicense('@mermaid-js/layout-elk', 'elkjs', 'LICENSE.md'),
 ].join('\n\n').replaceAll('-->', '-- >')
 const html = page.source
   .replace("script-src 'self'", "script-src 'sha256-" + digest + "'")

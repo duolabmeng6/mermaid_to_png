@@ -2,7 +2,7 @@ import { diagramHeader, scanMermaidSourceLines } from './mermaidSourceLines'
 
 export type DiagramLayout = 'source' | 'horizontal' | 'vertical' | 'radial' | 'tree'
 
-const declarationPattern = /^(\uFEFF?[ \t]*(?:flowchart|graph))(?:(?:[ \t]+)(?:TB|TD|BT|RL|LR))?([ \t]*)(?=;|%%|$)/
+const declarationPattern = /^(\uFEFF?[ \t]*(?:flowchart(?:-elk)?|graph))(?:(?:[ \t]+)(?:TB|TD|BT|RL|LR))?([ \t]*)(?=;|%%|$)/
 const directionPattern = /^([ \t]*direction[ \t]+)(?:TB|TD|BT|RL|LR)(?=[ \t]*(?:%%.*)?$)/
 const subgraphPattern = /^[ \t]*subgraph\b/
 const subgraphEndPattern = /^[ \t]*end(?:[ \t]*(?:%%.*)?)?$/

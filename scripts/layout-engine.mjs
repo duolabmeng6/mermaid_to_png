@@ -1,60 +1,72 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { studio } from './studio.mjs'
+import { reloadSaved, studio } from './studio.mjs'
 
-await studio(async ({page, editor, load, ready, button}) => {
-  const cases = JSON.parse(await readFile('scripts/layout-lab/f4.json','utf8'))
+await studio(async ({ page, editor, load, ready, button }) => {
+  const cases = JSON.parse(await readFile('scripts/layout-lab/f4.json', 'utf8'))
   const requests = []
   page.on('request', request => requests.push(request.url()))
-  await load(cases[2])
+  const svg = page.locator('.diagram svg').first()
+  const positions = () => svg.locator('g.node').evaluateAll(nodes =>
+    nodes.map(node => [node.dataset.id, node.getAttribute('transform')]))
+  async function apply(name) {
+    const before = await svg.getAttribute('id')
+    await button(name).click()
+    await page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, before)
+    await ready()
+  }
+
+  const source = cases[2]
+  await load(source)
   if (new URL(page.url()).pathname.startsWith('/mermaid_to_png/')) {
-    const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name))
     const preloaded = await page.locator('link[rel="modulepreload"][href*="mermaid-default-"]').count()
     assert.equal(preloaded, 1, 'Preload the default Mermaid pipeline once')
-    assert.ok(!resources.some(url => /\/adapter-[^/]+\.js/.test(url)), 'ELK was loaded before selection')
   }
+  const geometry = await positions()
+  assert.equal(geometry.length, 6)
   await button('图片排版 设置').click()
-  const group = page.getByRole('group', {name: '流程图排版引擎'})
-  const standard = group.getByRole('button', {name: '新版标准', exact:true})
-  const elk = group.getByRole('button', {name: 'ELK', exact:true})
-  assert.equal(await standard.getAttribute('aria-pressed'),'true')
-  const before = await page.locator('.diagram svg').getAttribute('id')
-  await elk.click()
-  await page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, before)
+  assert.equal(await page.getByRole('group', { name: '流程图排版引擎' }).count(), 0)
+  await apply('紧凑')
+  assert.notDeepEqual(await positions(), geometry)
+  await button('图片排版 收起').click()
+  await button('图片排版 设置').click()
+  await apply('撤销排版')
+  assert.deepEqual(await positions(), geometry)
+  await apply('手绘')
+  assert.ok(await svg.locator('g.node[data-id="A"] > g > path').count() >= 2)
+  await reloadSaved(page, source, 'handDrawn')
   await ready()
-  assert.equal(await elk.getAttribute('aria-pressed'),'true')
-  assert.equal(await editor.inputValue(),cases[2])
-  assert.ok(requests.some(url => /(?:adapter|elk-worker)/i.test(url)), 'ELK engine was not loaded')
-  let current = await page.locator('.diagram svg').getAttribute('id')
-  await button('手绘').click()
-  await page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, current)
+  await button('图片排版 设置').click()
+  assert.equal(await button('手绘').getAttribute('aria-pressed'), 'true')
+  await apply('标准')
+  assert.deepEqual(await positions(), geometry)
+  assert.equal(await editor.inputValue(), source)
+
+  // Exercise stored settings from the last ELK-enabled version without changing the source.
+  await reloadSaved(page, source)
   await ready()
-  assert.ok(await page.locator('.diagram g.node[data-id="A"] > g > path').count() >= 2)
-  current = await page.locator('.diagram svg').getAttribute('id')
-  await button('标准').click()
-  await page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, current)
-  await ready()
-  await page.waitForFunction(() => {
-    const library = JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1') || 'null')
-    return library?.documents.find(doc => doc.id === library.activeId)?.settings.nodeSizing.engine === 'elk'
+  await page.addInitScript(() => {
+    const key = 'mermaid-image-studio:documents:v1'
+    const library = JSON.parse(localStorage.getItem(key))
+    library.documents.find(doc => doc.id === library.activeId).settings.nodeSizing.engine = 'elk'
+    localStorage.setItem(key, JSON.stringify(library))
   })
   await page.reload()
   await ready()
-  await button('图片排版 设置').click()
-  assert.equal(await elk.getAttribute('aria-pressed'),'true')
-  assert.equal(await editor.inputValue(),cases[2])
-  const after = await page.locator('.diagram svg').getAttribute('id')
-  await standard.click()
-  await page.waitForFunction(id => document.querySelector('.diagram svg')?.id !== id, after)
-  await ready()
-  assert.equal(await standard.getAttribute('aria-pressed'),'true')
-  const explicit = '---\nconfig:\n  layout: elk\n---\n' + cases[2]
-  await load(explicit)
-  await group.getByText('由源码指定 · elk，请在源码中修改', {exact:true}).waitFor()
-  assert.equal(await editor.inputValue(),explicit)
-  const legacy = explicit.replace('layout: elk', 'layout: dagre')
-  await load(legacy)
-  await group.getByText('源码指定 dagre · 按新版标准兼容', {exact:true}).waitFor()
-  assert.equal(await editor.inputValue(),legacy)
-  console.log('Layout engine switch, lazy ELK, persistence and source override OK')
+  assert.equal(await editor.inputValue(), source)
+  assert.deepEqual(await positions(), geometry)
+  for (const old of [
+    source.replace('flowchart LR', 'flowchart-elk LR'),
+    '---\nconfig:\n  layout: elk\n---\n' + source,
+    '---\nconfig:\n  layout: dagre\n---\n' + source,
+    '%%{init: {"layout":"elk"}}%%\n' + source,
+  ]) {
+    await load(old)
+    assert.equal(await editor.inputValue(), old)
+    assert.deepEqual(await positions(), geometry)
+    assert.equal(await svg.locator('g.edge.flowchart-link').count(), 9)
+  }
+  const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name))
+  assert.ok(![...resources, ...requests].some(url => /adapter-|elk-worker|layout-elk|dagre-d3-es/i.test(url)))
+  console.log('Single layered renderer, legacy sources and settings, presets, undo, hand-drawn and reload OK')
 })

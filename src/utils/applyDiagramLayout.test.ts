@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { applyDiagramLayout } from './applyDiagramLayout'
 
 describe('applyDiagramLayout', () => {
+  it('兼容旧流程图声明，修改排版方向时保留原始标记', () => {
+    const original = 'flowchart-elk TD\n A --> B'
+    expect(applyDiagramLayout(original, 'source')).toBe(original)
+    expect(applyDiagramLayout(original, 'horizontal')).toBe('flowchart-elk LR\n A --> B')
+  })
   it('source 模式原样返回', () => {
     const source = 'flowchart TD\r\n  direction RL\r\n  A --> B\r\n'
 

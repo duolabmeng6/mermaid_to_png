@@ -2,21 +2,21 @@ import type { MermaidConfig } from 'mermaid'
 
 import { diagramHeader } from './mermaidSourceLines'
 
-export function sourceLook(source: string) {
-  const start = diagramHeader(source)?.start ?? 0
-  const header = source.slice(0, start).replace(/^\s*%%(?!\{).*$/gm, '')
-  return header.match(/(?:^|[,{\s])["']?look["']?\s*:\s*["']?(classic|handDrawn)\b/m)?.[1]
+function preamble(source: string) {
+  return source.slice(0, diagramHeader(source)?.start ?? 0).replace(/^\s*%%(?!\{).*$/gm, '')
 }
 
-/** A Mermaid preamble may choose its own engine for this diagram. */
+export function sourceLook(source: string) {
+  return preamble(source).match(/(?:^|[,{\s])["']?look["']?\s*:\s*["']?(classic|handDrawn)\b/m)?.[1]
+}
+
 export function sourceEngine(source: string) {
-  const start = diagramHeader(source)?.start ?? 0
-  const header = source.slice(0, start).replace(/^\s*%%(?!\{).*$/gm, '')
-  return header.match(/(?:^|[,{\s])["']?layout["']?\s*:\s*["']?([\w.-]+)/m)?.[1]
+  return preamble(source).match(/(?:^|[,{\s])["']?layout["']?\s*:\s*["']?([\w.-]+)/m)?.[1]
 }
 
 export interface NodeSizing {
   look?: 'handDrawn'
+  /** Preserve legacy documents on round trip. No renderer selection. */
   engine?: 'elk'
   width: number | null
   padding: number | null
