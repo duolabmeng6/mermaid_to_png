@@ -249,6 +249,25 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     standalone.push(await download(link))
     await close()
   }
+  if (await page.evaluate(() => typeof OffscreenCanvas !== 'undefined')) {
+    await load(mixed('按下后移开'))
+    await page.locator('.thumbnail-svg').nth(4).waitFor()
+    await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
+    const count = await page.evaluate(() => window.encodes)
+    const downloads = []
+    const track = file => downloads.push(file)
+    page.on('download', track)
+    await zip.dispatchEvent('pointerdown', { button: 0, isPrimary: true })
+    // The first four slots have only three distinct diagrams.
+    await page.waitForFunction(n => window.encodes >= n + 3, count)
+    await zip.dispatchEvent('pointerleave')
+    page.off('download', track)
+    assert.equal(downloads.length, 0)
+    assert.equal(await page.evaluate(() => window.encodes), count + 3)
+    const warm = unzipSync(await download(zip))
+    assert.deepEqual(Object.values(warm).map(bytes => Buffer.from(bytes)), standalone)
+    assert.equal(await page.evaluate(() => window.encodes), count + 4)
+  }
   await load(mixed('批量'))
   await page.locator('.thumbnail-svg').nth(4).waitFor()
   await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))

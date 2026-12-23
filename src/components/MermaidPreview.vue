@@ -194,6 +194,7 @@ const emit = defineEmits<{
   assistant: []
   exportSvg: [name: string, editable?: boolean]
   exportZip: []
+  prepareZip: [delay?: number]
   annotateNode: [nodeId: string, annotation: NodeAnnotation]
   deleteNodes: [nodeIds: string[]]
   cancelInsert: []
@@ -2036,7 +2037,10 @@ onBeforeUnmount(() => {
           type="button"
           :disabled="!canExportAll"
           title="将全部图表导出为 PNG 并打包成 ZIP"
-          @click="emit('exportZip')"
+          @pointerenter="emit('prepareZip', 140)" @pointerleave="emit('prepareZip')"
+          @pointerdown.left="emit('prepareZip', 16)" @pointercancel="emit('prepareZip')"
+          @keydown.space="!$event.repeat && emit('prepareZip', 16)" @blur="emit('prepareZip')"
+          @click="emit('prepareZip'); emit('exportZip')"
         >
           <LoaderCircle v-if="exportingType === 'zip'" class="spinning" :size="16" />
           <FileArchive v-else :size="16" />

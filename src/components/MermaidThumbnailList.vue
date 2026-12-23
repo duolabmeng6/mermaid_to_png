@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowReactive, shallowRef, watch } from 'vue'
 import { type NodeSizing, renderKey, renderMermaidDiagram } from '../composables/useMermaidRenderer'
-import type { MermaidTheme } from '../types/diagram'
+import type { MermaidTheme, PngPadding, PngScale } from '../types/diagram'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import type { MermaidBlock } from '../utils/extractMermaidBlocks'
-import { createRasterBlob } from '../utils/exportDiagram'
+import { createRasterBlob, createPngBlob, getSvgDimensions, calculateCanvasSize } from '../utils/exportDiagram'
 
 const props = defineProps<{
   diagrams: MermaidBlock[]
@@ -70,7 +70,10 @@ function releaseUnused(keep: Set<string>) {
     thumbnails.delete(key)
   }
 }
-onBeforeUnmount(() => releaseUnused(new Set()))
+onBeforeUnmount(() => {
+  clearTimeout(pending)
+  releaseUnused(new Set())
+})
 
 watch([keys, nearby], ([next, visible], [previous], cleanup) => {
   const controller = new AbortController()
@@ -111,7 +114,34 @@ function imageFor(index: number, svg: string) {
   const img = list.value?.children[index]?.querySelector('img')
   return img?.complete && img.naturalWidth && img.currentSrc === item.url ? img : undefined
 }
-defineExpose({ imageFor })
+
+// Warm only the first few fully loaded thumbnails, yielding after each bitmap.
+// A click still validates scope, dimensions and document state before download.
+let pending: number
+function prepareZip(scale: PngScale, padding: PngPadding, delay?: number) {
+  clearTimeout(pending)
+  if (delay === undefined || props.isExporting || typeof OffscreenCanvas === 'undefined') return
+  const sources = keys.value, color = props.backgroundColor
+  let canvas: HTMLCanvasElement | undefined
+  let index = 0, remaining = 8_000_000
+  function next() {
+    if (document.hidden || props.isExporting || keys.value !== sources || props.backgroundColor !== color) return
+    const svg = thumbnails.get(sources[index])?.svg
+    if (!svg || svg.length > 256_000) return
+    const image = imageFor(index, svg)
+    if (!image) return
+    try {
+      const { width, height } = calculateCanvasSize(getSvgDimensions(svg), scale, padding)
+      remaining -= width * height
+      if (remaining < 0) return
+      canvas ??= document.createElement('canvas')
+      void createPngBlob(svg, scale, color, padding, { canvas, image }).catch(() => {})
+      if (++index < Math.min(4, sources.length)) pending = window.setTimeout(next, 0)
+    } catch { /* Report size errors only during export. */ }
+  }
+  pending = window.setTimeout(next, delay)
+}
+defineExpose({ imageFor, prepareZip })
 
 function diagramLabel(diagram: MermaidBlock, index: number): string {
   const title = diagram.title?.trim()

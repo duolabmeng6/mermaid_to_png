@@ -585,6 +585,11 @@ function confirmBatch(sources: string[]) {
   void exportAllAsZip(retry, sources)
 }
 
+function prepareZip(delay?: number) {
+  const ready = diagrams.value.length <= MAX_BATCH_DIAGRAMS && !openFence.value && !localView.value && !chartViews.size
+  thumbnails.value?.prepareZip(pngScale.value, pngPadding.value, ready ? delay : undefined)
+}
+
 async function exportAllAsZip(retryFailed = false, sources?: string[]) {
   if (diagrams.value.length < 2 || isExporting.value) return
   if (diagrams.value.length > MAX_BATCH_DIAGRAMS) {
@@ -1131,6 +1136,7 @@ onBeforeUnmount(() => {
           :batch-progress="batchProgress"
           @export-svg="exportAsSvg"
           @export-zip="exportAllAsZip"
+          @prepare-zip="prepareZip"
           :edit-preview-text="editPreviewText"
           :edit-node-label="editNodeLabel"
           :apply-flow-edit="applyFlowEdit"
