@@ -47,7 +47,22 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await close()
   }
   const link = dialog.locator('a[download]')
-  await png.click()
+  // Close the first preview as soon as it opens, while the PNG is pending.
+  // Native close restores focus synchronously, but queues its close event.
+  assert.ok(await png.evaluate(button => new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      const modal = document.querySelector('.png-preview-dialog[open]')
+      if (!modal) return
+      observer.disconnect()
+      modal.close()
+      resolve(document.activeElement === button)
+      button.click()
+    })
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
+    button.focus()
+    button.click()
+  })))
+  await link.waitFor()
   const defaults = [await scales.getAttribute('value'), await margins.getAttribute('value')]
   await pick(scales, '1')
   await pick(margins, '16')

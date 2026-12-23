@@ -354,15 +354,13 @@ export function createSvgBlob(svgSource: string, backgroundColor: string): Blob 
   return svgFile(`<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`)
 }
 
-async function loadImage(source: string, dimensions: DiagramDimensions) {
+function loadImage(source: string, dimensions: DiagramDimensions) {
   const image = new Image()
-  image.src = URL.createObjectURL(createRasterBlob(source, dimensions))
-  try {
-    await image.decode()
-    return image
-  } catch {
-    throw new Error('浏览器无法读取渲染后的 SVG，请检查是否包含外部资源。')
-  } finally { URL.revokeObjectURL(image.src) }
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('浏览器无法读取渲染后的 SVG，请检查是否包含外部资源。'))
+    image.src = URL.createObjectURL(createRasterBlob(source, dimensions))
+  }).finally(() => URL.revokeObjectURL(image.src))
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {

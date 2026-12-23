@@ -147,9 +147,9 @@ async function saveEditable() {
   } finally { saving.value = false }
 }
 
-async function open() {
+function open() {
+  if (props.disabled || dialog.value?.open) return
   editable.value = false
-  if (props.disabled || busy.value) return
   cancelPrepare()
   const next = defaults()
   clearTimeout(expiry)
@@ -157,10 +157,11 @@ async function open() {
   actualSize.value = false
   scale.value = next.scale
   padding.value = next.padding
-  await show(() => !props.disabled)
-  if (!dialog.value?.open) return
+  // Start decoding before mounting the controls. Keep the launcher focusable
+  // so Escape can return to it even while the worker is still encoding.
   if (reuse) resetActions()
-  else await renderPreview()
+  else void renderPreview()
+  return show(() => !props.disabled)
 }
 async function copyImage() {
   if (!previewBlob || copying.value) return
@@ -179,6 +180,7 @@ async function copyImage() {
 onBeforeUnmount(() => { revision++; releaseImage() })
 watch([() => props.svg, () => props.backgroundColor, () => props.disabled], () => {
   revision++
+  busy.value = false
   close()
   releaseImage()
 })
@@ -189,7 +191,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled || busy"
+  <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled"
     @pointerenter="prepare" @focus="prepare" @pointerleave="cancelPrepare" @blur="cancelPrepare" @click="open">
     <Download :size="15" aria-hidden="true" />导出 PNG
   </button>
