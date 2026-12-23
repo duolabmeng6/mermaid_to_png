@@ -122,6 +122,22 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   // depend only on the immutable export SVG and its actual PNG settings.
   await page.evaluate(() => {
     window.encodes = 0
+    const seen = new WeakSet()
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (data, ...args) {
+      if (data?.image instanceof ImageBitmap) {
+        if (window.pngFailure === 'late') {
+          data.image.close()
+          setTimeout(() => this.dispatchEvent(new MessageEvent('messageerror')), 50)
+          return
+        }
+        if (!seen.has(this)) {
+          seen.add(this)
+          this.addEventListener('message', e => { if (e.data?.blob instanceof Blob) window.encodes++ })
+        }
+      }
+      return post.call(this, data, ...args)
+    }
     const native = HTMLCanvasElement.prototype.toBlob
     HTMLCanvasElement.prototype.toBlob = function (...args) {
       window.encodes++
@@ -195,6 +211,23 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   assert.equal(await page.evaluate(() => window.encodes) - before, new Set(syntax).size)
   assert.deepEqual(Object.values(cold).map(bytes => Buffer.from(bytes)), standalone)
   console.log('Cold transparent batch matches standalone PNGs and coalesces duplicate diagrams')
+  // Force late errors after the batch has reused the same drawing
+  // surface, then simulate a browser without workers. Every original
+  // diagram must be repainted rather than exporting the latest snapshot.
+  for (const mode of ['late', 'denied', 'unsupported']) {
+    await page.evaluate(mode => {
+      window.pngFailure = mode
+      if (mode === 'denied') {
+        window.savedWorker = window.Worker
+        window.Worker = class { constructor() { throw new DOMException('Denied', 'SecurityError') } }
+      } else if (mode === 'unsupported') window.Worker = undefined
+    }, mode)
+    await load(mixed(mode))
+    const fallback = unzipSync(await download(zip))
+    assert.deepEqual(Object.values(fallback).map(bytes => Buffer.from(bytes)), standalone)
+  }
+  await page.evaluate(() => { window.Worker = window.savedWorker; window.pngFailure = '' })
+  console.log('Late encoder errors and missing workers preserve every PNG in the batch')
   const items = fc.array(
     fc.record({ count: fc.integer({ min: 2, max: 6 }), dir: directions, bad: fc.boolean() }),
     { minLength: 3, maxLength: 7 },

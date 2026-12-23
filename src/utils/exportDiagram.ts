@@ -1,3 +1,4 @@
+import PngWorker from './png.worker?worker&inline'
 import { metadataId } from './editableImage'
 import { Zip, ZipPassThrough } from 'fflate'
 import { downloadBase } from './exportNames'
@@ -134,66 +135,115 @@ export function downloadSvg(svgSource: string, backgroundColor: string, base: st
   saveBlob(createSvgBlob(svgSource, backgroundColor), base + '.svg')
 }
 
-const pngCache = new RenderCache<{ blob: Blob; size: CanvasSize }>(16 * 1024 * 1024)
-
-const encoding = new Map<string, Promise<Blob>>()
+type Png = { blob: Blob; size: CanvasSize }
+const pngCache = new RenderCache<Png>(16 * 1024 * 1024)
+const encoding = new Map<string, Promise<Png>>()
 
 export async function createPngBlob(
-  svgSource: string, scale: PngScale, backgroundColor: string, padding: PngPadding = 0,
-  canvas?: HTMLCanvasElement,
+  svg: string, scale: PngScale, background: string, padding: PngPadding = 0,
+  target?: HTMLCanvasElement,
 ) {
-  const key = `${scale}:${padding}:${backgroundColor}\0${svgSource}`
-  const cached = pngCache.get(key)
-  if (cached) return { blob: cached.blob, size: { ...cached.size } }
-  const { source, dimensions } = normalizeSvg(svgSource, 'transparent')
-  const canvasSize = calculateCanvasSize(dimensions, scale, padding)
-  const pending = encoding.get(key)
-  if (pending) return { blob: await pending, size: canvasSize }
-  const task = encode()
-  encoding.set(key, task)
-  try {
-    const blob = await task
-    pngCache.set(key, { blob, size: canvasSize }, blob.size)
-    return { blob, size: { ...canvasSize } }
-  } finally { encoding.delete(key) }
+  const key = `${scale}:${padding}:${background}\0${svg}`
+  const { blob, size } = pngCache.get(key) ?? await (encoding.get(key) ?? start())
+  return { blob, size: { ...size } }
+
+  function start() {
+    const task = encode().finally(() => encoding.delete(key))
+    encoding.set(key, task)
+    return task
+  }
 
   async function encode() {
-    const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
-    const objectUrl = URL.createObjectURL(svgBlob)
-
+    const { source, dimensions } = normalizeSvg(svg, 'transparent')
+    const size = calculateCanvasSize(dimensions, scale, padding)
+    const canvas = target ?? document.createElement('canvas')
+    const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }))
+    const worker = pngEncoder(size)
+    const alpha = !/^#[0-9a-f]{6}$/i.test(background)
     try {
-      const image = await loadImage(objectUrl)
-      // toBlob snapshots the bitmap synchronously. One batch can reuse a
-      // canvas immediately, including when encodes finish out of order.
-      canvas ??= document.createElement('canvas')
-      if (canvas.width !== canvasSize.width) canvas.width = canvasSize.width
-      if (canvas.height !== canvasSize.height) canvas.height = canvasSize.height
-
-      const opaque = /^#[0-9a-f]{6}$/i.test(backgroundColor)
-      const context = canvas.getContext('2d', { alpha: !opaque })
-      if (!context) throw new Error('浏览器无法创建图片画布。')
-
-      if (!opaque) context.clearRect(0, 0, canvas.width, canvas.height)
-      if (backgroundColor !== 'transparent') {
-        context.fillStyle = backgroundColor
-        context.fillRect(0, 0, canvas.width, canvas.height)
+      const image = await loadImage(url)
+      function paint() {
+        if (canvas.width !== size.width) canvas.width = size.width
+        if (canvas.height !== size.height) canvas.height = size.height
+        const ctx = canvas.getContext('2d', { alpha, willReadFrequently: true })
+        if (!ctx) throw new Error('浏览器无法创建图片画布。')
+        if (alpha) ctx.clearRect(0, 0, size.width, size.height)
+        if (background !== 'transparent') {
+          ctx.fillStyle = background
+          ctx.fillRect(0, 0, size.width, size.height)
+        }
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(image, padding * scale, padding * scale, dimensions.width * scale, dimensions.height * scale)
+        return canvas
       }
-
-      context.imageSmoothingQuality = 'high'
-      const inset = padding * scale
-      context.drawImage(image, inset, inset, dimensions.width * scale, dimensions.height * scale)
-      return await canvasToBlob(canvas)
+      const blob = await encodePixels(paint, worker, alpha)
+      const png = { blob, size }
+      pngCache.set(key, png, blob.size)
+      return png
     } catch (error) {
       if (error instanceof DOMException && error.name === 'SecurityError') {
-        // Reset the origin-clean flag for the next image in this batch.
-        if (canvas) canvas.width = 0
+        canvas.width = 0
         throw new Error('图表包含浏览器不允许导出的外部资源，请移除远程图片或字体后重试。')
       }
       throw error
-    } finally {
-      URL.revokeObjectURL(objectUrl)
-    }
+    } finally { URL.revokeObjectURL(url) }
   }
+}
+
+let encoder: Worker | undefined
+let sequence = 0
+let idle: number
+const jobs = new Map<number, (blob?: Blob) => void>()
+
+function stopEncoder(event?: Event) {
+  event?.preventDefault()
+  if (event && event.target !== encoder) return
+  clearTimeout(idle)
+  encoder?.terminate()
+  encoder = undefined
+  for (const finish of jobs.values()) finish()
+}
+
+// Start the one shared worker while decoding the SVG. Keep unusually large
+// bitmaps on the native path to avoid an additional full-size snapshot.
+function pngEncoder({ width, height }: CanvasSize) {
+  if (width * height > 8_000_000 || typeof Worker === 'undefined' ||
+      typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return
+  if (!encoder) {
+    try { encoder = new PngWorker() } catch { return }
+    encoder.onmessage = ({ data }) => jobs.get(data.id)?.(data.blob)
+    encoder.addEventListener('error', stopEncoder)
+    encoder.addEventListener('messageerror', stopEncoder)
+  }
+  clearTimeout(idle)
+  idle = window.setTimeout(stopEncoder, 60_000)
+  return encoder
+}
+
+async function encodePixels(paint: () => HTMLCanvasElement, worker: Worker | undefined, alpha: boolean) {
+  if (!worker || worker !== encoder) return canvasToBlob(paint())
+  const canvas = paint()
+  let image: ImageBitmap | undefined
+  try {
+    image = await createImageBitmap(canvas)
+    if (encoder !== worker) image.close()
+    else {
+      const id = ++sequence
+      worker.postMessage({ id, image, alpha }, [image])
+      const png = await new Promise<Blob | undefined>(resolve => {
+        const timeout = setTimeout(stopEncoder, 15_000)
+        jobs.set(id, blob => {
+          clearTimeout(timeout)
+          jobs.delete(id)
+          resolve(blob)
+        })
+      })
+      if (png) return png
+    }
+  } catch { image?.close() }
+  // Another ZIP entry may already have reused the canvas. A retry must
+  // repaint the original SVG synchronously before taking the next snapshot.
+  return canvasToBlob(paint())
 }
 
 // Entries are immutable. Do not keep bytes alive after their PNG is evicted.
