@@ -29,7 +29,7 @@ export async function drawSvg(id: string, source: string, config: MermaidConfig,
   mermaid.initialize(config)
   // Reading .ready can force a full editor layout. Mermaid 13 also loads
   // any web fonts declared by the diagram during its own preparation.
-  if (document.fonts?.status === 'loading') await document.fonts.ready
+  if (globalThis.document?.fonts?.status === 'loading') await document.fonts.ready
   activeMindmap = radial
   try {
     return (await mermaid.render(id, source)).svg

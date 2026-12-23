@@ -19,6 +19,8 @@ const FONT_FAMILY =
 const RENDER_DELAY = 100
 let renderSequence = 0
 const renderQueue = new RenderQueue()
+// Even a cached dynamic import can yield to a frame between an edit and its SVG.
+let engine: typeof import('../utils/mermaidEngine') | undefined
 
 interface Diagram { svg: string; dimensions: DiagramDimensions; positions?: Position[] }
 export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
@@ -157,7 +159,7 @@ async function renderDiagram(
   const fontFamily = indigo ? 'Arimo, Arial, "Liberation Sans", Helvetica, ' + FONT_FAMILY : FONT_FAMILY
   const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
   if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
-  const { drawSvg } = await import('../utils/mermaidEngine')
+  engine ??= await import('../utils/mermaidEngine')
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
   // These document formats have their own routing and lane decorations.
@@ -166,7 +168,7 @@ async function renderDiagram(
   const layout = flow && !specialized ? 'studio-layered' : mindmapLayout
   const explicit = flow ? sourceLook(source) : undefined
   const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
-  const svg = await drawSvg(id, source, {
+  const svg = await engine.drawSvg(id, source, {
     ...(hand ? { look: 'handDrawn', handDrawnSeed: 42 } : {}),
     ...appearance,
     ...(layout ? { layout } : {}),
