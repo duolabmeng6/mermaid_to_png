@@ -3,7 +3,7 @@
 ## 开始
 
 1. 在仓库根目录查看 `git status -sb`、`git log -3 --oneline`、`git fetch origin main`、`git rev-list --left-right --count HEAD...origin/main`。落后且工作区干净时用 `git merge --ff-only origin/main`。有分叉、其他人的改动或推送竞争时先保留现场，禁止强推、清空工作区或覆盖未提交文件。
-2. Node 24，pnpm 11.11.0。首次或锁文件变化时执行 `pnpm install --frozen-lockfile`。不可换 npm。按 [工作区配置](../../pnpm-workspace.yaml)保留 **Dagre、Mermaid 和 @mermaid-js/parser 三份补丁**。只改文档无需重装。
+2. Node 24，pnpm 11.11.0。首次或锁文件变化时执行 `pnpm install --frozen-lockfile`。不可换 npm。按[工作区配置](../../pnpm-workspace.yaml)保留 Mermaid 13 的 `core`、`diagram-eventmodeling` 和 `diagram-sankey` 三份补丁。只改文档无需重装。
 3. 读[进度](STATUS.md)选卡，先记录失败用例。改动范围按卡片限定，必要时连同小型测试一起交付。只在临时环境测试，使用合成数据、模拟 AI 和临时 WebDAV，禁止读写真实用户目录或提交密钥、截图中的隐私信息。
 4. 路径均相对仓库根。卡中省略目录的 Vue 文件在 `src/components/`，工具函数在 `src/utils/`，组合函数在 `src/composables/`。浏览器脚本从根目录调用，例如 `node scripts/targets.mjs`。文件名后标「新增」的测试需要本卡编写。
 
