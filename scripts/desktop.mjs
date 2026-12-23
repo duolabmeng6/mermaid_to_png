@@ -200,6 +200,19 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await load('flowchart TD\nAA[第一] --> BB[第二]\nAA --> CC[第三]')
   const [svgHeight, containerHeight] = await page.evaluate(() => window.fitOnEdit)
   assert.ok(Math.abs(svgHeight - containerHeight) < 1, 'first editable frame must fit the new diagram')
+  await frame()
+  await stage.evaluate(stage => {
+    const diagram = stage.querySelector('.diagram')
+    window.fitChanges = new MutationObserver(records => { window.fitWrites += records.length })
+    window.fitWrites = 0
+    window.fitChanges.observe(diagram, { attributeFilter: ['style'] })
+  })
+  await load('flowchart TD\nAA[开始] --> BB[第二]\nAA --> CC[第三]')
+  await frame()
+  assert.equal(await page.evaluate(() => {
+    window.fitChanges.disconnect()
+    return window.fitWrites
+  }), 0, 'renaming a node at the same size should not reset the canvas height')
   const isSelected = () =>
     nodes.evaluateAll((items) =>
       items

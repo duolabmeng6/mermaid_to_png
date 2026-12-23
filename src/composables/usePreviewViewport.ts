@@ -55,19 +55,6 @@ export function usePreviewViewport(
     typeof previewZoom.value === 'number' ? Math.round(previewZoom.value * 100) : 0,
   )
 
-  // A new SVG must fit its own box immediately. Once measured, pin its
-  // height in pixels so Chrome needn't lay it out on every text measurement.
-  watch([diagramElement, () => props.preview, previewZoom], ([element], _, cleanup) => {
-    if (!element || previewZoom.value !== 'fit') return
-    element.style.removeProperty('--fit-height')
-    const observer = new ResizeObserver(([entry]) => {
-      element.style.setProperty('--fit-height', entry.contentRect.height + 'px')
-      syncInlineNodeEditorPosition()
-    })
-    observer.observe(element)
-    cleanup(() => observer.disconnect())
-  }, { flush: 'post' })
-
   const diagramStyle = computed(() => {
     if (!props.preview) return
     const cap = props.canvasOnly ? 1.25 : 1
@@ -81,6 +68,19 @@ export function usePreviewViewport(
       height: `${Math.max(1, props.preview.dimensions.height * previewZoom.value)}px`,
     }
   })
+
+  // Pin the measured height across edits. Clearing this inherited value
+  // restyles the entire SVG. Only a new fit limit needs a fresh first frame.
+  watch([diagramElement, () => diagramStyle.value?.maxHeight], ([element, limit], _, cleanup) => {
+    if (!element || !limit) return
+    element.style.removeProperty('--fit-height')
+    const observer = new ResizeObserver(([entry]) => {
+      element.style.setProperty('--fit-height', entry.contentRect.height + 'px')
+      syncInlineNodeEditorPosition()
+    })
+    observer.observe(element)
+    cleanup(() => observer.disconnect())
+  }, { flush: 'post' })
 
   function updatePreviewZoom(value: PreviewZoom, searchTarget?: Element) {
     if (value === 'fit') {
