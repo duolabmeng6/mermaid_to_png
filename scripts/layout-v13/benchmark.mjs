@@ -14,6 +14,11 @@ const plans = [
   { engine: 'studio13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'studio' },
   { engine: 'elk13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'elk' },
 ]
+if (process.env.STUDIO_CURRENT_URL)
+  plans.push({ engine: 'current13', url: process.env.STUDIO_CURRENT_URL, mode: 'studio' })
+// Rotate the starting engine between runs to balance warm-up effects.
+const start = plans.findIndex(plan => plan.engine === process.env.STUDIO_FIRST_ENGINE)
+if (start > 0) plans.push(...plans.splice(0, start))
 const median = values => [...values].sort((a,b) => a-b)[Math.floor(values.length / 2)]
 async function open(url) {
   const page = await browser.newPage({ viewport })
@@ -82,7 +87,7 @@ try {
       assert.ok(result.svg.includes('<svg'))
       await writeFile(`${output}/${engine}${i}.svg`, result.svg)
       data.engines[engine].push({warm, warmMedian:median(warm), warnings:result.warnings})
-      console.log(engine, i, 'warm', median(warm), JSON.stringify(result.warnings))
+      console.log(engine, i, 'warm', median(warm), JSON.stringify(result.warnings ?? []))
       await writeFile(`${output}/timing.json`, JSON.stringify(data,null,2))
     }
     await page.close()

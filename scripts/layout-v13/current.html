@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="module">
+  import { drawSvg } from '../../src/utils/mermaidEngine.ts'
+
+  // Exercise the installed adapter, below the editor's full-SVG cache.
+  window.layoutBench = async (_, source) => {
+    const start = performance.now()
+    const svg = await drawSvg('bench', source, {
+      startOnLoad: false, securityLevel: 'strict', theme: 'default',
+      fontFamily: 'Noto Sans CJK SC, Arial, sans-serif', layout: 'studio-layered',
+    })
+    return { ms: performance.now() - start, svg }
+  }
+</script>

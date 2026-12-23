@@ -98,3 +98,25 @@ node scripts/layout-v13/benchmark.mjs "$lab/results"
 node scripts/layout-v13/measure.mjs "$lab/results"
 ORDER_ONLY=1 node scripts/layout-v13/benchmark.mjs "$lab/results"
 ```
+
+### 复测工坊实际使用的排版实现
+
+保留前面两个原始对照目录及其服务，不替换旧版补丁。在当前工作目录执行 `pnpm install --frozen-lockfile`，另开终端启动 `pnpm dev --host 127.0.0.1 --port 5430 --strictPort`。测试页面直接调用 [drawSvg](../../../src/utils/mermaidEngine.ts)，会使用当前的顺序规则和上一次排版缓存。编辑器的整图缓存不参与计时。
+
+以下五轮每次轮换第一个执行的方案。每个方案在每个位置各出现一次。先取各轮内的中位数，再对五轮取中位数。热渲染为相同源码重复绘图，首次渲染为新页面第一次调用。加载测试页面的时间不计入首次渲染。
+
+```bash
+set -e
+lab="$PWD/../mermaid-layout-study"
+export STUDIO_EXECUTABLE=/usr/bin/chromium
+export STUDIO_CURRENT_URL=http://127.0.0.1:5430/scripts/layout-v13/current.html
+for first in dagre11 layered13 studio13 elk13 current13; do
+  export STUDIO_FIRST_ENGINE="$first"
+  out="$lab/round-$first"
+  node scripts/layout-v13/benchmark.mjs "$out"
+  node scripts/layout-v13/measure.mjs "$out"
+  ORDER_ONLY=1 node scripts/layout-v13/benchmark.mjs "$out"
+done
+```
+
+每轮的 `timing.json`、`geometry.json` 和 `order.json` 分别记录原始耗时、几何检查与分支顺序。对比节点、边和交叉数时使用相同的浏览器、字体和视口。上述服务仅用于本地对照，发布包不包含历史引擎。
