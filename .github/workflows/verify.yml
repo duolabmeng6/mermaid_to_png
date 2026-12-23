@@ -95,6 +95,7 @@ jobs:
             node scripts/remote-picker.mjs
             node scripts/selectors.mjs
             node scripts/layout-engine.mjs
+            node scripts/targets.mjs
             node scripts/library.mjs
             node scripts/webdav.mjs
             node scripts/dav-login.mjs

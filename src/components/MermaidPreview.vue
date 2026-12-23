@@ -1522,8 +1522,8 @@ function handleDocumentPointerDown(event: PointerEvent) {
   if (!previewPanel.value?.contains(target)) cancelPendingFocus()
   if (linking.value && !previewStage.value?.contains(target) &&
       !(target instanceof Element && target.closest('.link-targets'))) linking.value = undefined
-  if (contextMenu.value && !contextMenuElement.value?.contains(event.target as Node) &&
-      !contextMenu.value.invoker?.contains(event.target as Node)) {
+  if (contextMenu.value && !contextMenuElement.value?.contains(target) &&
+      !(selectedMenuOpen.value && contextMenu.value.invoker?.contains(target))) {
     closeContextMenu()
   }
 }
@@ -2292,12 +2292,14 @@ onBeforeUnmount(() => {
 
     </div>
 
+    <!-- Firefox opens a canvas menu on mouse-down. Let our pointer-down
+         handler dismiss it so the matching mouse-up cannot close it. -->
     <div
       v-if="contextMenu"
       ref="contextMenuElement"
       id="diagram-menu"
       class="diagram-context-menu"
-      :popover="menuPopover ? 'auto' : undefined"
+      :popover="menuPopover ? (selectedMenuOpen ? 'auto' : 'manual') : undefined"
       tabindex="-1"
       @beforetoggle="onMenuToggle"
       @contextmenu.prevent
