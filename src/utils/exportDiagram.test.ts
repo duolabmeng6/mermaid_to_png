@@ -5,11 +5,24 @@ import {
   createBatchEntryName,
   createDownloadName,
   createZipArchive,
+  getSvgDimensions,
   prepareSvgForXmlParsing,
   resolveBackgroundColor,
 } from './exportDiagram'
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('预览根画布', () => {
+  it('不创建 XML 树也能读取分数、负原点和混合分隔符', () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" id="图" viewBox="-5.5, 2 100.25 40"><svg viewBox="0 0 1 1"/></svg>'
+    expect(getSvgDimensions(svg)).toEqual({ x: -5.5, y: 2, width: 100.25, height: 40 })
+  })
+  it.each(['<svg><svg viewBox="0 0 1 1"/></svg>', '<svg viewBox="0 0 0 1"/>',
+    '<svg viewBox="0 NaN 1 1"/>', `<svg aria-label=' viewBox="0 0 9 9"'/>`])('异常根属性回退到完整解析 %s', svg => {
+    vi.stubGlobal('DOMParser', class { parseFromString() { throw new Error('fallback') } })
+    expect(() => getSvgDimensions(svg)).toThrow('fallback')
+  })
+})
 
 describe('calculateCanvasSize', () => {
   it('按指定倍率生成整数像素尺寸', () => {

@@ -76,9 +76,11 @@ export function getPngOptions(
   return { scales, paddings, scale, padding }
 }
 
-export function getSvgDimensions(svgSource: string): DiagramDimensions {
-  const documentNode = parseSvg(svgSource)
-  return getDimensionsFromRoot(documentNode.documentElement)
+// Internal preview SVGs from Mermaid and the JSON writer have a numeric root
+// viewBox. Read just that attribute. File exports still parse the complete XML.
+export function getSvgDimensions(svg: string): DiagramDimensions {
+  const root = /^<svg(?:\s+[\w:-]+="[^"]*")*?\s+viewBox="([^"]+)"/.exec(svg)
+  return readViewBox(root?.[1]) ?? getDimensionsFromRoot(parseSvg(svg).documentElement)
 }
 
 export function prepareSvgForXmlParsing(svgSource: string): string {
@@ -242,14 +244,16 @@ function parseSvg(svgSource: string): XMLDocument {
   return documentNode
 }
 
+function readViewBox(value?: string | null) {
+  const box = value?.trim().split(/[\s,]+/).map(Number)
+  if (box?.length !== 4 || !box.every(Number.isFinite)) return
+  const [x, y, width, height] = box
+  if (width > 0 && height > 0) return { x, y, width, height }
+}
+
 function getDimensionsFromRoot(root: Element): DiagramDimensions {
-  const viewBox = root.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number)
-
-  if (viewBox?.length === 4 && viewBox.every(Number.isFinite)) {
-    const [x, y, width, height] = viewBox
-    if (width > 0 && height > 0) return { x, y, width, height }
-  }
-
+  const box = readViewBox(root.getAttribute('viewBox'))
+  if (box) return box
   const width = parseLength(root.getAttribute('width'))
   const height = parseLength(root.getAttribute('height'))
   if (width > 0 && height > 0) return { x: 0, y: 0, width, height }

@@ -14,7 +14,7 @@ const asymmetricNode = /(?<=(?:^|[;&|]|[-.=~]{2}[-.=~>ox])[ \t]*[\p{L}\p{M}\p{N}
 const lines = /([^\r\n]*)(\r\n?|\n|$)/g
 
 /** Read only the first declaration, ignoring YAML, blank lines and Mermaid directives. */
-export function diagramHeader(source: string) {
+export const diagramHeader = memoizeSource(source => {
   let first = true
   let frontmatter = false
   let directive = false
@@ -35,7 +35,7 @@ export function diagramHeader(source: string) {
     }
     if (!text.startsWith('%%')) return { text, start: match.index!, end: match.index! + match[0].length }
   }
-}
+})
 
 const headers = /^(?:flowchart(?:-elk)?|graph|mindmap|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|sankey(?:-beta)?|swimlane-beta|treeView-beta|eventmodeling|ishikawa(?:-beta)?|venn-beta|wardley-beta|cynefin-beta|railroad(?:-ebnf|-abnf|-peg)?-beta|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture-beta|zenuml|requirementDiagram|radar-beta|treemap(?:-beta)?|C4(?:Context|Container|Component|Dynamic|Deployment))\b/
 

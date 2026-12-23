@@ -189,42 +189,24 @@ async function renderDiagram(
     ...appearance,
     ...(layout ? { layout } : {}),
     // HTML labels produce foreignObject elements that block PNG export in Chromium.
-    secure: [
-      'secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges',
-      'htmlLabels',
-      ...(layout ? ['layout'] : []),
-    ],
+    secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering',
+      'maxEdges', 'htmlLabels', ...(layout ? ['layout'] : [])],
     startOnLoad: false,
     securityLevel: 'strict',
     suppressErrorRendering: true,
     theme: selectedPreset.mermaidTheme,
     fontFamily,
-    themeVariables: {
-      ...selectedPreset.themeVariables,
-      fontFamily,
-      ...appearance.themeVariables,
-    },
-    flowchart: {
-      useMaxWidth: true,
-      ...appearance.flowchart,
-    },
-    mindmap: { ...appearance.mindmap },
-    sequence: {
-      useMaxWidth: true,
-    },
+    themeVariables: { ...selectedPreset.themeVariables, fontFamily, ...appearance.themeVariables },
+    flowchart: { useMaxWidth: true, ...appearance.flowchart },
+    sequence: { useMaxWidth: true },
   })
 
-  if ('fonts' in document) await document.fonts.ready
+  await document.fonts?.ready
   activeMindmap = radial ? { source, radial } : undefined
-  let result: Awaited<ReturnType<typeof mermaid.render>>
-  try { result = await mermaid.render(id, source) } finally { activeMindmap = undefined }
-  const { svg } = result
-  return {
-    id,
-    svg,
-    positions: radial?.positions,
-    dimensions: getSvgDimensions(svg),
-  }
+  try {
+    const { svg } = await mermaid.render(id, source)
+    return { id, svg, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
+  } finally { activeMindmap = undefined }
 }
 
 function formatMermaidError(error: unknown): string {
