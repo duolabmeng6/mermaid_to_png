@@ -13,6 +13,8 @@ vi.mock('../utils/exportDiagram', () => ({
 import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readDiagramAppearance } from '../utils/diagramAppearance'
 
+const lastConfig = () => mocked.render.mock.lastCall![2].config
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('document', { fonts: { ready: Promise.resolve() } })
@@ -30,7 +32,7 @@ describe('渲染入口与原生配置集成', () => {
   ])('旧布局指令 %s 保留源码，仅执行分层排版', async header => {
     const source = header + '\n A --> B'
     await renderMermaidDiagram(source, 'default')
-    const config = mocked.initialize.mock.lastCall![0]
+    const config = lastConfig()
     expect(config.layout).toBe('studio-layered')
     expect(config.secure).toContain('layout')
     expect(mocked.render.mock.lastCall![1]).toBe(source)
@@ -55,7 +57,7 @@ describe('渲染入口与原生配置集成', () => {
     const code = 'flowchart LR\n A --> B\n B --> C'
     const old = readDiagramAppearance({ engine: 'elk' })
     await renderMermaidDiagram(code, 'default', 'source', old)
-    expect(mocked.initialize.mock.lastCall![0].layout).toBe('studio-layered')
+    expect(lastConfig().layout).toBe('studio-layered')
     await renderMermaidDiagram(code, 'default')
     expect(mocked.render).toHaveBeenCalledTimes(1)
     expect(old.engine).toBe('elk')
@@ -65,7 +67,7 @@ describe('渲染入口与原生配置集成', () => {
     const pending = renderMermaidDiagram('flowchart TD\n A --> B', 'default', 'horizontal', settings)
     settings.width = 500
     await pending
-    expect(mocked.initialize).toHaveBeenCalledWith(
+    expect(lastConfig()).toEqual(
       expect.objectContaining({
         securityLevel: 'strict',
         secure: expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels']),
@@ -75,10 +77,11 @@ describe('渲染入口与原生配置集成', () => {
     )
     expect(mocked.render.mock.calls[0][1]).toContain('flowchart LR')
   })
-  it('不同任务独立初始化，保留严格模式并恢复自动配置', async () => {
+  it('不同任务使用独立配置，保留严格模式并恢复自动配置', async () => {
     await renderMermaidDiagram('flowchart LR\n A', 'default', 'source', readDiagramAppearance({ width: 280 }))
     await renderMermaidDiagram('flowchart LR\n B', 'dark')
-    const second = mocked.initialize.mock.calls[1][0]
+    const second = mocked.render.mock.calls[1][2].config
+    expect(mocked.initialize).not.toHaveBeenCalled()
     expect(second.theme).toBe('dark')
     expect(second.securityLevel).toBe('strict')
     expect(second.flowchart.wrappingWidth).toBeUndefined()
@@ -95,7 +98,7 @@ describe('渲染入口与原生配置集成', () => {
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
     controller.abort()
     await rejected
-    expect(mocked.initialize).not.toHaveBeenCalled()
+    expect(mocked.render).not.toHaveBeenCalled()
   })
   it('渲染失败后仍可处理新图，并为每次渲染生成独立 SVG 标识', async () => {
     mocked.render.mockRejectedValueOnce(new Error('syntax'))
@@ -164,15 +167,15 @@ it('脑图布局保留保护配置，源码明确指定时仍按源码', async (
   const code = 'mindmap\n 根\n  分支'
   for (const mode of ['tree', 'radial', 'source'] as const) {
     await renderMermaidDiagram(code, 'default', mode)
-    const config = mocked.initialize.mock.lastCall![0]
+    const config = lastConfig()
     expect(config.secure).toEqual(expect.arrayContaining([...mocked.mermaidAPI.defaultConfig.secure, 'htmlLabels', 'layout']))
     expect(config.layout).toBe(mode === 'tree' ? 'studio-layered' : 'studio-radial')
     expect(mocked.render.mock.lastCall![1]).toBe(code)
   }
   const explicit = '---\nconfig:\n  layout: dagre\n---\n' + code
   await renderMermaidDiagram(explicit, 'default', 'source')
-  expect(mocked.initialize.mock.lastCall![0].secure).not.toContain('layout')
-  expect(mocked.initialize.mock.lastCall![0].layout).toBeUndefined()
+  expect(lastConfig().secure).not.toContain('layout')
+  expect(lastConfig().layout).toBeUndefined()
   expect(mocked.mermaidAPI.defaultConfig.secure).toEqual(['secure', 'securityLevel', 'maxEdges'])
 })
 
@@ -180,7 +183,7 @@ it.each(['elk', 'elk.layered'])('旧脑图 %s 保持树形，仍可手动切换�
   const source = '%%{init: {"layout":"' + layout + '"}}%%\nmindmap\n  中心\n    分支'
   for (const mode of ['source', 'radial', 'tree'] as const) {
     await renderMermaidDiagram(source, 'default', mode)
-    expect(mocked.initialize.mock.lastCall![0].layout).toBe(mode === 'radial' ? 'studio-radial' : 'studio-layered')
+    expect(lastConfig().layout).toBe(mode === 'radial' ? 'studio-radial' : 'studio-layered')
     expect(mocked.render.mock.lastCall![1]).toBe(source)
   }
 })
@@ -189,13 +192,13 @@ it('手绘与标准缓存隔离，源码画风优先，非流程图保持原样'
   const source = 'flowchart LR\n H[手绘测试] -.-> Y{申请通过}'
   const hand = readDiagramAppearance({ look: 'handDrawn' })
   await renderMermaidDiagram(source, 'default', 'source', hand)
-  expect(mocked.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ look: 'handDrawn', handDrawnSeed: 42 }))
+  expect(lastConfig()).toEqual(expect.objectContaining({ look: 'handDrawn', handDrawnSeed: 42 }))
   await renderMermaidDiagram(source, 'default')
-  expect(mocked.initialize.mock.calls.at(-1)?.[0].look).not.toBe('handDrawn')
+  expect(lastConfig().look).not.toBe('handDrawn')
   await renderMermaidDiagram(source, 'default', 'source', hand)
   expect(mocked.render).toHaveBeenCalledTimes(2)
   for (const code of ['sequenceDiagram\n A->>B:你好', '---\nconfig:\n  look: classic\n---\n' + source, '%%{init: {"look":"classic"}}%%\n' + source]) {
     await renderMermaidDiagram(code, 'default', 'source', hand)
-    expect(mocked.initialize.mock.calls.at(-1)?.[0].look).not.toBe('handDrawn')
+    expect(lastConfig().look).not.toBe('handDrawn')
   }
 })

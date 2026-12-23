@@ -35,3 +35,21 @@ it('重新初始化生效，源码不能覆盖受保护的安全配置', async (
       .toEqual(['securityLevel', 'startOnLoad'])
   }), { numRuns: 40 })
 })
+
+it('按图传入配置与整站配置结果一致，样式和安全限制不会串到下一张图', async () => {
+  const header = '---\nconfig:\n  securityLevel: loose\n  layout: elk\n---\n'
+  await fc.assert(fc.asyncProperty(themes, size, async (theme, nodeSpacing) => {
+    const site = { startOnLoad: false, securityLevel: 'strict' as const }
+    const config = { ...site, theme, flowchart: { nodeSpacing },
+      secure: ['secure', 'securityLevel', 'layout'], layout: 'layered' }
+    mermaid.initialize(config)
+    const expected = await mermaid.render('per-chart', header + source)
+    mermaid.initialize(site)
+    const original = await mermaid.render('per-chart', source)
+    const current = await mermaid.render('per-chart', header + source, { config })
+    expect(current.svg).toBe(expected.svg)
+    expect(current.warnings.filter(w => w.code === 'CONFIG_SECURE_KEY').map(w => w.path).sort())
+      .toEqual(['layout', 'securityLevel'])
+    expect((await mermaid.render('per-chart', source)).svg).toBe(original.svg)
+  }), { numRuns: 20 })
+})

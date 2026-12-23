@@ -3,7 +3,9 @@ import { layered, type LayoutGraph, type LayoutModel } from '@mermaid-js/core/la
 import { tree } from '@mermaid-js/core/layout/tree'
 import { studioLayered } from './layeredLayout'
 
-// ESM initializes this lazy entry once. Legacy layout names share one engine.
+// One site snapshot lets Mermaid 13 reuse prepared text across equivalent
+// render options. Each job still supplies its own theme, limits and layout.
+mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' })
 const flowchart = studioLayered(layered)
 const loader = async () => flowchart
 type Tree = (graph: LayoutGraph) => LayoutModel
@@ -26,12 +28,11 @@ export async function drawSvg(id: string, source: string, config: MermaidConfig,
       .catch(error => { handDrawnReady = undefined; throw error })
     await handDrawnReady
   }
-  mermaid.initialize(config)
   // Reading .ready can force a full editor layout. Mermaid 13 also loads
   // any web fonts declared by the diagram during its own preparation.
   if (globalThis.document?.fonts?.status === 'loading') await document.fonts.ready
   activeMindmap = radial
   try {
-    return (await mermaid.render(id, source)).svg
+    return (await mermaid.render(id, source, { config })).svg
   } finally { activeMindmap = undefined }
 }
