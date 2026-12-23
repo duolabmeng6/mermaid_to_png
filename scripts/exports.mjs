@@ -206,9 +206,19 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   }
   await load(mixed('批量'))
   await page.locator('.thumbnail-svg').nth(4).waitFor()
-  const before = await page.evaluate(() => window.encodes)
+  await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
+  const before = await page.evaluate(() => {
+    window.drawnThumbnails = new Set()
+    const draw = CanvasRenderingContext2D.prototype.drawImage
+    CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
+      if (source.matches?.('.thumbnail-svg')) window.drawnThumbnails.add(source.currentSrc)
+      return draw.call(this, source, ...rest)
+    }
+    return window.encodes
+  })
   const cold = unzipSync(await download(zip))
   assert.equal(await page.evaluate(() => window.encodes) - before, new Set(syntax).size)
+  assert.equal(await page.evaluate(() => window.drawnThumbnails.size), new Set(syntax).size)
   assert.deepEqual(Object.values(cold).map(bytes => Buffer.from(bytes)), standalone)
   console.log('Cold transparent batch matches standalone PNGs and coalesces duplicate diagrams')
   // Force late errors after the batch has reused the same drawing

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, shallowReactive, shallowRef, watch } from 'vue'
 import { type NodeSizing, renderKey, renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { MermaidTheme } from '../types/diagram'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
@@ -22,8 +22,8 @@ const emit = defineEmits<{
 
 // One isolated image per distinct diagram. Mermaid may emit unprefixed
 // participant IDs, which would collide across inline SVGs in the same document.
-const failures = new Map<string, string>()
-const thumbnails = reactive(new Map<string, string>())
+type Thumbnail = { url: string; svg?: string; failure?: string }
+const thumbnails = shallowReactive(new Map<string, Thumbnail>())
 const keys = computed<string[]>((previous) => {
   const { diagrams, theme, layout, nodeSizing } = props
   const next = diagrams.map(diagram => renderKey(diagram.code, theme, layout, nodeSizing))
@@ -64,11 +64,10 @@ watch([list, () => props.diagrams.length], ([element, count], _, cleanup) => {
 }, { flush: 'post' })
 
 function releaseUnused(keep: Set<string>) {
-  for (const [key, url] of thumbnails) {
+  for (const [key, { url }] of thumbnails) {
     if (url && keep.has(key)) continue
     if (url) URL.revokeObjectURL(url)
     thumbnails.delete(key)
-    failures.delete(key)
   }
 }
 onBeforeUnmount(() => releaseUnused(new Set()))
@@ -89,12 +88,9 @@ watch([keys, nearby], ([next, visible], [previous], cleanup) => {
           priority: 'thumbnail', signal,
         })
         if (signal.aborted) return
-        thumbnails.set(key, URL.createObjectURL(createSvgBlob(result.svg, 'transparent')))
+        thumbnails.set(key, { url: URL.createObjectURL(createSvgBlob(result.svg, 'transparent')), svg: result.svg })
       } catch (error) {
-        if (!signal.aborted) {
-          thumbnails.set(key, '')
-          failures.set(key, String(error).slice(0, 1200))
-        }
+        if (!signal.aborted) thumbnails.set(key, { url: '', failure: String(error).slice(0, 1200) })
       }
     }
   }
@@ -106,12 +102,19 @@ watch([keys, nearby], ([next, visible], [previous], cleanup) => {
   if (timer === undefined) void render()
 }, { immediate: true })
 
-function visibleTitle(title: string | null): string {
-  return title?.trim() ?? ''
+// Only share an exact, fully loaded SVG. A fold change or a scrolled-out
+// thumbnail must use the normal export path. Key images by URL so a delayed
+// worker retry never repaints a different document through a recycled <img>.
+function imageFor(index: number, svg: string) {
+  const item = thumbnails.get(keys.value[index])
+  if (item?.svg !== svg) return
+  const img = list.value?.children[index]?.querySelector('img')
+  return img?.complete && img.naturalWidth && img.currentSrc === item.url ? img : undefined
 }
+defineExpose({ imageFor })
 
 function diagramLabel(diagram: MermaidBlock, index: number): string {
-  const title = visibleTitle(diagram.title)
+  const title = diagram.title?.trim()
   return title ? `选择第 ${index + 1} 张图：${title}` : `选择第 ${index + 1} 张图`
 }
 </script>
@@ -128,7 +131,7 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
           :disabled="isExporting"
           :aria-label="diagramLabel(diagram, index)"
           :aria-current="index === activeDiagramIndex ? 'true' : undefined"
-          @click="emit('update:activeDiagramIndex', index, failures.get(keys[index]))"
+          @click="emit('update:activeDiagramIndex', index, thumbnails.get(keys[index])?.failure)"
         >
           <span
             class="thumbnail-preview"
@@ -136,9 +139,10 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
             :style="backgroundColor === 'transparent' ? undefined : { backgroundColor }"
           >
             <img
-              v-if="thumbnails.get(keys[index])"
+              v-if="thumbnails.get(keys[index])?.url"
+              :key="thumbnails.get(keys[index])?.url"
               class="thumbnail-svg"
-              :src="thumbnails.get(keys[index])"
+              :src="thumbnails.get(keys[index])?.url"
               :loading="index < 5 ? 'eager' : 'lazy'"
               alt=""
               draggable="false"
@@ -150,8 +154,8 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
               正在渲染…
             </span>
           </span>
-          <span v-if="visibleTitle(diagram.title)" class="thumbnail-title">
-            {{ visibleTitle(diagram.title) }}
+          <span v-if="diagram.title?.trim()" class="thumbnail-title">
+            {{ diagram.title?.trim() }}
           </span>
         </button>
       </li>

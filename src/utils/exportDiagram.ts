@@ -141,7 +141,7 @@ const encoding = new Map<string, Promise<Png>>()
 
 export async function createPngBlob(
   svg: string, scale: PngScale, background: string, padding: PngPadding = 0,
-  target?: HTMLCanvasElement,
+  batch?: { canvas: HTMLCanvasElement; image?: HTMLImageElement },
 ) {
   const key = `${scale}:${padding}:${background}\0${svg}`
   const { blob, size } = pngCache.get(key) ?? await (encoding.get(key) ?? start())
@@ -154,14 +154,14 @@ export async function createPngBlob(
   }
 
   async function encode() {
-    const { source, dimensions } = normalizeSvg(svg, 'transparent')
+    // A matching SVG thumbnail was already parsed and normalized by createSvgBlob.
+    const dimensions = getSvgDimensions(svg)
     const size = calculateCanvasSize(dimensions, scale, padding)
-    const canvas = target ?? document.createElement('canvas')
-    const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }))
+    const canvas = batch?.canvas ?? document.createElement('canvas')
     const worker = pngEncoder(size)
     const alpha = !/^#[0-9a-f]{6}$/i.test(background)
     try {
-      const image = await loadImage(url)
+      const image = batch?.image ?? await loadImage(svg)
       function paint() {
         if (canvas.width !== size.width) canvas.width = size.width
         if (canvas.height !== size.height) canvas.height = size.height
@@ -186,7 +186,7 @@ export async function createPngBlob(
         throw new Error('图表包含浏览器不允许导出的外部资源，请移除远程图片或字体后重试。')
       }
       throw error
-    } finally { URL.revokeObjectURL(url) }
+    }
   }
 }
 
@@ -349,13 +349,13 @@ function normalizeSvg(svgSource: string, backgroundColor: string): NormalizedSvg
 
 async function loadImage(source: string) {
   const image = new Image()
-  image.src = source
+  image.src = URL.createObjectURL(createSvgBlob(source, 'transparent'))
   try {
     await image.decode()
     return image
   } catch {
     throw new Error('浏览器无法读取渲染后的 SVG，请检查是否包含外部资源。')
-  }
+  } finally { URL.revokeObjectURL(image.src) }
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {

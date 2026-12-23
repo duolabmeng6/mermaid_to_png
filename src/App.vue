@@ -105,6 +105,7 @@ const isExporting = computed(() => !!exportingType.value)
 const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: number } | null>(null)
+const thumbnails = ref<InstanceType<typeof MermaidThumbnailList>>()
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
 const SystemSettings = defineAsyncComponent(() => import('./components/SystemSettings.vue'))
@@ -639,7 +640,7 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
     }
   }
   try {
-    for (const diagram of batch) {
+    for (const [position, diagram] of batch.entries()) {
       if (queue.length === 4) await writeNext()
       if (limitError) break
       try {
@@ -649,7 +650,8 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
         while (!limitError && reserved && reserved + pixels > 8_000_000) await writeNext()
         if (limitError) break
         reserved += pixels
-        const result = createPngBlob(exportSvg, scale, color, padding, canvas).then(({ blob }) => blob, error => ({ error }))
+        const image = thumbnails.value?.imageFor(indices[position], exportSvg)
+        const result = createPngBlob(exportSvg, scale, color, padding, { canvas, image }).then(({ blob }) => blob, error => ({ error }))
         queue.push({ pixels, result })
       } catch (error) {
         queue.push({ pixels: 0, result: Promise.resolve({ error }) })
@@ -1112,7 +1114,7 @@ onBeforeUnmount(() => {
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>
 
-        <MermaidThumbnailList
+        <MermaidThumbnailList ref="thumbnails"
           v-if="diagrams.length > 1"
           :active-diagram-index="activeDiagramIndex"
           @update:active-diagram-index="selectDiagram"
