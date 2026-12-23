@@ -52,9 +52,15 @@ try {
   await escape()
   await click('图片排版 设置')
   await inspect('settings')
-  await page.locator('.appearance-presets > button').nth(1).click()
+  // The look and the spacing presets share their CSS, not their actions.
+  const compact = page.getByRole('group', { name: '排版方案' }).getByRole('button', { name: '紧凑' })
+  await compact.click()
+  assert.equal(await compact.getAttribute('aria-pressed'), 'true')
   await click('撤销排版')
+  assert.equal(await compact.getAttribute('aria-pressed'), 'false')
   await page.locator('.appearance-panel').getByText('重做', { exact: true }).click()
+  assert.equal(await compact.getAttribute('aria-pressed'), 'true')
+  assert.equal(await button('标准').getAttribute('aria-pressed'), 'true')
   const config = await download(button('导出配置'))
   await page
     .locator('.appearance-panel input[type=file]')

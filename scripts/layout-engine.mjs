@@ -66,6 +66,22 @@ await studio(async ({ page, editor, load, ready, button }) => {
     assert.deepEqual(await positions(), geometry)
     assert.equal(await svg.locator('g.edge.flowchart-link').count(), 9)
   }
+  // Old documents can also request an ELK layout outside flowcharts.
+  // A valid SVG alone isn't enough if a fallback has dropped the labels.
+  for (const [diagram, labels] of [
+    ['mindmap\n  root((项目))\n    设计\n    测试', ['项目', '设计', '测试']],
+    ['classDiagram\n  Invoice --> Payment', ['Invoice', 'Payment']],
+    ['erDiagram\n  USER ||--o{ CLAIM : submits', ['USER', 'CLAIM', 'submits']],
+    ['stateDiagram-v2\n  New --> Approved : 审核', ['New', 'Approved', '审核']],
+  ]) {
+    for (const layout of ['elk', 'elk.layered', 'dagre']) {
+      const old = '---\nconfig:\n  layout: ' + layout + '\n---\n' + diagram
+      await load(old)
+      assert.equal(await editor.inputValue(), old)
+      const text = await svg.textContent()
+      for (const label of labels) assert.ok(text.includes(label), layout + ' lost ' + label)
+    }
+  }
   // A user-specified lane or compass layout is part of the document.
   // Keep its geometry and follow the default again on the next document.
   for (const name of ['swimlane', 'compass']) {
