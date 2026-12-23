@@ -1,31 +1,13 @@
+import type { LayoutGraph, LayoutModel, LayoutModelEdge, LayoutModelNode, Side } from '@mermaid-js/core/layout'
+import { getMindmapNodeStructure } from './editMindmapNode'
+
 // A mindmap's numeric IDs are preorder indices. Keep a small, detached
 // snapshot, never Mermaid's DOM selections, callbacks or diagram config.
 interface Point { x: number; y: number }
 interface Size { width: number; height: number }
 interface Branch extends Size { parent: number; label: string; shape: string }
 export type Position = Branch & Point & { canvasWidth?: number; canvasHeight?: number }
-export interface Graph {
-  nodes: Array<Size & { id: string; label: string; shape: string }>
-  edges: Array<{ id: string; start: string; end: string }>
-}
-export interface Layout {
-  nodes: Array<Point & { id: string }>
-  edges: Array<{ id: string; startX: number; startY: number; midX: number; midY: number; endX: number; endY: number }>
-}
-
-function measure({ nodes, edges }: Graph) {
-  if (!nodes.length || nodes.length > 512 || edges.length !== nodes.length - 1) return
-  const parents = new Map(edges.map(edge => [edge.end, Number(edge.start)]))
-  const result: Branch[] = []
-  for (const { id, label, shape, width, height } of nodes) {
-    const i = result.length
-    const parent = parents.get(id) ?? -1
-    if (id !== String(i) || !Number.isInteger(parent) || parent >= i || (parent < 0) !== (i === 0) ||
-        !(width > 0 && height > 0 && Number.isFinite(width + height))) return
-    result.push({ label, shape, width, height, parent })
-  }
-  return result
-}
+export interface RadialState { previous?: Position[]; positions?: Position[] }
 
 const side = (a: Point, b: Point, c: Point) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
 
@@ -93,7 +75,7 @@ function locate(leaf: Branch, fixed: Position[], parent: Position, prior?: Posit
 
 // Reuse only a single added/renamed leaf. Compare the entire tree, including
 // parents after index shifts. Moving branches or changing style gets a fresh layout.
-function reuse(next: Branch[], last: Position[], valid?: (point: Point, leaf: Branch) => boolean) {
+export function stablePoints(next: Branch[], last: Position[], valid?: (point: Point, leaf: Branch) => boolean) {
   const shift = next.length - last.length
   if (shift !== 0 && shift !== 1) return
   const same = (a: Branch, b: Branch | undefined, parent: number) => b &&
@@ -113,38 +95,67 @@ function reuse(next: Branch[], last: Position[], valid?: (point: Point, leaf: Br
   if (point) return next.map((_, i) => i === index ? point : last[i > index ? i - shift : i])
 }
 
-function connect(data: Graph, points: Point[]): Layout {
-  return {
-    nodes: data.nodes.map(({ id }, i) => ({ id, x: points[i].x, y: points[i].y })),
-    edges: data.edges.map(({ id, start, end }) => {
-      const a = points[Number(start)], b = points[Number(end)]
-      return { id, startX: a.x, startY: a.y, midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, endX: b.x, endY: b.y }
-    }),
+function reconnect(graph: LayoutGraph, points: Point[], previous: Position, padding: number): LayoutModel | undefined {
+  let width = previous.canvasWidth ?? 0, height = previous.canvasHeight ?? 0
+  const nodes = new Map<string, LayoutModelNode>()
+  graph.nodes.forEach((node, i) => {
+    const { x, y } = points[i]
+    width = Math.max(width, x + node.width / 2 + padding)
+    height = Math.max(height, y + node.height / 2 + padding)
+    nodes.set(node.id, { x, y, width: node.width, height: node.height })
+  })
+  const edges = new Map<string, LayoutModelEdge>()
+  for (const edge of graph.edges) {
+    const a = nodes.get(edge.source)!, b = nodes.get(edge.target)!
+    const dx = b.x - a.x, dy = b.y - a.y
+    if (!dx && !dy) return
+    const horizontal = Math.abs(dx) >= Math.abs(dy)
+    const sourceSide: Side = horizontal ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top')
+    const targetSide: Side = horizontal ? (dx >= 0 ? 'left' : 'right') : (dy >= 0 ? 'top' : 'bottom')
+    const boundary = (box: LayoutModelNode, x: number, y: number) => {
+      const t = Math.min(x ? box.width / 2 / Math.abs(x) : Infinity, y ? box.height / 2 / Math.abs(y) : Infinity)
+      return { x: box.x + x * t, y: box.y + y * t, axis: horizontal ? 'h' as const : 'v' as const }
+    }
+    edges.set(edge.id, { points: [boundary(a, dx, dy), boundary(b, -dx, -dy)], ports: { source: sourceSide, target: targetSide } })
   }
+  return { nodes, edges, width, height, groups: new Map(), direction: graph.direction }
 }
 
-export function radialLayout(previous?: Position[]) {
-  let positions: Position[] | undefined
-  function remember(branches: Branch[], result: Layout) {
-    if (result.nodes.length === branches.length &&
-        result.nodes.every(({ id, x, y }, i) => id === String(i) && Number.isFinite(x + y))) {
-      positions = result.nodes.map(({ x, y }, i) => ({ ...branches[i], x, y }))
-    }
-    return result
+/** Mermaid 13 supplies measured boxes before placement. Only ask its tree
+ * engine for a fresh layout when an edit cannot keep the prior geometry. */
+export function radialLayout(graph: LayoutGraph, source: string, state: RadialState,
+  tree: (input: LayoutGraph) => LayoutModel): LayoutModel {
+  const { nodes, edges } = graph
+  const structure = getMindmapNodeStructure(source)
+  if (structure.length !== nodes.length || graph.groups.length) return tree(graph)
+  // Reserve space once, inside the engine, so another leaf need not shrink the canvas.
+  const fresh = () => tree({ ...graph, diagramPadding: (graph.diagramPadding ?? 0) + 160 })
+  if (!nodes.length || nodes.length > 512 || edges.length !== nodes.length - 1) return fresh()
+  const index = new Map(nodes.map((node, i) => [node.id, i]))
+  const parents = new Map(edges.map(edge => [edge.target, index.get(edge.source)]))
+  const branches = nodes.map(({ id, width, height, shape }, i) => ({
+    label: structure[i].label, parent: parents.get(id) ?? -1, shape: shape ?? '', width, height,
+  }))
+  if (index.size !== nodes.length || branches.some(({ width, height, parent }, i) =>
+    parent >= i || (parent < 0) !== (i === 0) || !(width > 0 && height > 0 && Number.isFinite(width + height)))) return fresh()
+
+  const padding = graph.diagramPadding ?? 10
+  const valid = (p: Point, b: Branch) => p.x - b.width / 2 >= padding - .01 && p.y - b.height / 2 >= padding - .01
+  const { previous } = state
+  let kept: LayoutModel | undefined
+  if (previous?.length) {
+    const points = stablePoints(branches, previous, valid)
+    if (points?.every((p, i) => valid(p, branches[i]))) kept = reconnect(graph, points, previous[0], padding)
   }
-  async function placeBranches(data: Graph, fallback: () => Promise<Layout>) {
-    const branches = measure(data)
-    if (!branches) return fallback()
-    const points = previous && reuse(branches, previous)
-    const result = points ? connect(data, points) : await fallback()
-    return remember(branches, result)
+  const result = kept ?? fresh()
+  const positions: Position[] = branches.map((branch, i) => {
+    const { x, y } = result.nodes.get(nodes[i].id)!
+    return { ...branch, x, y }
+  })
+  if (positions.every(p => Number.isFinite(p.x + p.y))) {
+    state.positions = positions
+    positions[0].canvasWidth = result.width
+    positions[0].canvasHeight = result.height
   }
-  function placeBranchesSync(data: Graph, fallback: () => Layout, valid: (point: Point, leaf: Branch) => boolean) {
-    const branches = measure(data)
-    if (!branches) return fallback()
-    const points = previous && reuse(branches, previous, valid)
-    const acceptable = !!points && points.every((point, i) => valid(point, branches[i]))
-    return remember(branches, acceptable ? connect(data, points!) : fallback())
-  }
-  return { placeBranches, placeBranchesSync, get previous() { return previous }, get positions() { return positions } }
+  return result
 }

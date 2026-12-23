@@ -10,16 +10,15 @@ import { isFlowchartSource } from '../utils/editFlowchartNode'
 import { sourceEngine, sourceLook, getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
-import { radialLayout, type Position } from '../utils/radialLayout'
+import { radialLayout, type Position, type RadialState } from '../utils/radialLayout'
 import { studioLayered } from '../utils/layeredLayout'
-import { radialLayout13 } from '../utils/radialLayout13'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
 const FONT_FAMILY =
   '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif'
 
 let mermaidReady: Promise<typeof import('mermaid').default> | undefined
-let activeMindmap: { source: string; radial: ReturnType<typeof radialLayout> } | undefined
+let activeMindmap: { source: string; radial: RadialState } | undefined
 async function getMermaid() {
   mermaidReady ??= Promise.all([import('mermaid'), import('@mermaid-js/core/layout'), import('@mermaid-js/core/layout/tree')])
     .then(([module, core, mindmap]) => {
@@ -29,8 +28,9 @@ async function getMermaid() {
       // The old 'dagre' name in mindmap sources resolves to the very same layout.
       mermaid.registerLayoutLoaders([{name: 'studio-layered', loader}, {name: 'dagre', loader}])
       mermaid.registerLayoutLoaders([{name: 'studio-radial', loader: async () => (graph, context) => {
-        const base = mindmap.tree(graph, context)
-        return activeMindmap ? radialLayout13(graph, base, activeMindmap.source, activeMindmap.radial, activeMindmap.radial.previous) : base
+        return activeMindmap
+          ? radialLayout(graph, activeMindmap.source, activeMindmap.radial, input => mindmap.tree(input, context))
+          : mindmap.tree(graph, context)
       }}])
       return mermaid
     }).catch(error => { mermaidReady = undefined; throw error })
@@ -90,7 +90,7 @@ export async function renderMermaidDiagram(
     const radial = mindmap && (layout === 'radial' || (layout === 'source' && (!explicit || explicit === 'cose-bilkent')))
     const diagram = await renderDiagram(applyDiagramLayout(source, layout), selectedTheme, sizing,
       radial ? 'studio-radial' : mindmap && layout === 'tree' ? 'studio-layered' : undefined,
-      radial ? radialLayout(options.positions) : undefined)
+      radial ? { previous: options.positions } : undefined)
     fresh = true
     if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120)
     return diagram
@@ -171,7 +171,7 @@ async function renderDiagram(
   selectedTheme: MermaidTheme,
   nodeSizing: NodeSizing,
   mindmapLayout?: string,
-  radial?: ReturnType<typeof radialLayout>,
+  radial?: RadialState,
 ): Promise<Template> {
   const selectedPreset = getThemePreset(selectedTheme)
   const id = nextId()
