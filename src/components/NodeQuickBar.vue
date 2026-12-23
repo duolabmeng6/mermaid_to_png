@@ -6,6 +6,9 @@ import type { decisionTools } from '../utils/flowReview'
 const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
 defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
+// Selecting another node doesn't change the SVG. Invalidate on a new
+// rendering or a moved/resized viewport, and always measure the minimap.
+let obstacles: { svg: SVGSVGElement; frame: string; bounds: Map<Element, DOMRect> } | undefined
 watchEffect(cleanup => {
   const element = bar.value
   const stage = element?.parentElement
@@ -43,9 +46,8 @@ watchEffect(cleanup => {
       candidates.push({ left, top: y > h - y - box.height ? 4 : Math.max(4, h - height - 4) })
     }
     const spots = candidates.map(pos => ({ ...pos, x: originX + pos.left, y: originY + pos.top, cost: 0 }))
-    function avoid(node: Element) {
+    function avoid(box: DOMRect, node: Element) {
       if (node === anchor) return
-      const box = node.getBoundingClientRect()
       for (const spot of spots) {
         const dx = Math.min(spot.x + width, box.right) - Math.max(spot.x, box.left)
         const dy = Math.min(spot.y + height, box.bottom) - Math.max(spot.y, box.top)
@@ -53,10 +55,19 @@ watchEffect(cleanup => {
         if (dx >= 0 && dy >= 0) spot.cost += node.localName === 'path' ? 35 : dx * dy
       }
     }
-    if (spots.length > 1) {
-      stage.querySelectorAll('g.is-node-editable, g.edgeLabel, path.edge-hit-area').forEach(avoid)
+    const svg = anchor.ownerSVGElement
+    if (svg && spots.length > 1) {
+      const rect = svg.getBoundingClientRect()
+      const frame = [rect.x, rect.y, rect.width, rect.height].join()
+      if (svg !== obstacles?.svg || frame !== obstacles.frame) {
+        const bounds = new Map<Element, DOMRect>()
+        svg.querySelectorAll('g.is-node-editable, g.edgeLabel, path.edge-hit-area')
+          .forEach(node => bounds.set(node, node.getBoundingClientRect()))
+        obstacles = { svg, frame, bounds }
+      }
+      obstacles.bounds.forEach(avoid)
       const map = stage.parentElement?.querySelector('.map')
-      if (map) avoid(map)
+      if (map) avoid(map.getBoundingClientRect(), map)
     }
     const best = spots.reduce((a, b) => b.cost < a.cost ? b : a)
     element.style.left = stage.scrollLeft + best.left + 'px'

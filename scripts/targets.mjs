@@ -54,6 +54,22 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   }
   await pick(zoom, 'fit')
   await load(wide)
+  // A zoom can move every obstacle without replacing the SVG. A toolbar
+  // kept open across the change must agree with a freshly measured one.
+  const quick = page.locator('.node-quick')
+  await node('Root').click()
+  for (const value of ['1', 'fit']) {
+    await pick(zoom, value)
+    await node('X12').click()
+    await quick.waitFor()
+    const moved = await quick.boundingBox()
+    await dismiss()
+    await quick.waitFor({ state: 'detached' })
+    await node('X12').click()
+    await quick.waitFor()
+    assert.deepEqual(await quick.boundingBox(), moved)
+  }
+  await dismiss()
   await node('Root').click({ button: 'right' })
   assert.ok((await menu.innerText()).includes('编辑节点文字'), await menu.innerText())
   await expectSelected(['Root'])
