@@ -54,7 +54,8 @@ export default defineConfig(({ mode }) => ({
             // Other diagrams and hand-drawn styling stay lazy.
             {
               name: 'mermaid-default',
-              test: id => /\/(?:mermaid|@mermaid-js\/diagram-flowchart)\/dist\/index\.js$/.test(id)
+              test: id => id.endsWith('/src/utils/mermaidEngine.ts')
+                || /\/(?:mermaid|@mermaid-js\/diagram-flowchart)\/dist\/index\.js$/.test(id)
                 || /\/@mermaid-js\/core\/dist\/(?:layout\/(?:tree\/)?index|theme\/specs\/base)\.js$/.test(id),
             },
           ],

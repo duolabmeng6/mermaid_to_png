@@ -11,35 +11,13 @@ import { sourceEngine, sourceLook, getAppearanceConfig, readDiagramAppearance, t
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
 import { radialLayout, type Position, type RadialState } from '../utils/radialLayout'
-import { studioLayered } from '../utils/layeredLayout'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
 const FONT_FAMILY =
   '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif'
 
-let mermaidReady: Promise<typeof import('mermaid').default> | undefined
-let activeMindmap: { source: string; radial: RadialState } | undefined
-async function getMermaid() {
-  mermaidReady ??= Promise.all([import('mermaid'), import('@mermaid-js/core/layout'), import('@mermaid-js/core/layout/tree')])
-    .then(([module, core, mindmap]) => {
-      const mermaid = module.default
-      const layered = studioLayered(core.layered)
-      const loader = async () => layered
-      // The old 'dagre' name in mindmap sources resolves to the very same layout.
-      mermaid.registerLayoutLoaders([{name: 'studio-layered', loader}, {name: 'dagre', loader}])
-      mermaid.registerLayoutLoaders([{name: 'studio-radial', loader: async () => (graph, context) => {
-        return activeMindmap
-          ? radialLayout(graph, activeMindmap.source, activeMindmap.radial, input => mindmap.tree(input, context))
-          : mindmap.tree(graph, context)
-      }}])
-      return mermaid
-    }).catch(error => { mermaidReady = undefined; throw error })
-  return mermaidReady
-}
-
 const RENDER_DELAY = 100
 let renderSequence = 0
-let handDrawnReady: Promise<unknown> | undefined
 const renderQueue = new RenderQueue()
 
 interface Diagram { svg: string; dimensions: DiagramDimensions; positions?: Position[] }
@@ -179,7 +157,7 @@ async function renderDiagram(
   const fontFamily = indigo ? 'Arimo, Arial, "Liberation Sans", Helvetica, ' + FONT_FAMILY : FONT_FAMILY
   const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
   if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
-  const mermaid = await getMermaid()
+  const { drawSvg } = await import('../utils/mermaidEngine')
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
   // These document formats have their own routing and lane decorations.
@@ -188,12 +166,7 @@ async function renderDiagram(
   const layout = flow && !specialized ? 'studio-layered' : mindmapLayout
   const explicit = flow ? sourceLook(source) : undefined
   const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
-  if (hand) {
-    handDrawnReady ??= import('@mermaid-js/plugin-hand-drawn').then(({ handDrawn }) => mermaid.registerPlugins([handDrawn]))
-      .catch(error => { handDrawnReady = undefined; throw error })
-    await handDrawnReady
-  }
-  mermaid.initialize({
+  const svg = await drawSvg(id, source, {
     ...(hand ? { look: 'handDrawn', handDrawnSeed: 42 } : {}),
     ...appearance,
     ...(layout ? { layout } : {}),
@@ -208,16 +181,8 @@ async function renderDiagram(
     themeVariables: { ...selectedPreset.themeVariables, fontFamily, ...appearance.themeVariables },
     flowchart: { useMaxWidth: true, ...appearance.flowchart },
     sequence: { useMaxWidth: true },
-  })
-
-  // Reading .ready can force a full editor layout. Mermaid 13 also loads
-  // any web fonts declared by the diagram during its own preparation.
-  if (document.fonts?.status === 'loading') await document.fonts.ready
-  activeMindmap = radial ? { source, radial } : undefined
-  try {
-    const { svg } = await mermaid.render(id, source)
-    return { id, svg, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
-  } finally { activeMindmap = undefined }
+  }, radial ? (graph, tree) => radialLayout(graph, source, radial, tree) : undefined)
+  return { id, svg, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
 }
 
 function formatMermaidError(error: unknown): string {
