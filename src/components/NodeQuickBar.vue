@@ -15,20 +15,19 @@ watchEffect(cleanup => {
     if (!element || !stage) return
     const box = anchor.getBoundingClientRect()
     const view = stage.getBoundingClientRect()
-    const x = box.left - view.left - stage.clientLeft
-    const y = box.top - view.top - stage.clientTop
-    // A short canvas (e.g. with appearance settings open) may only have room beside the node.
-    const verticalRoom = Math.max(y, stage.clientHeight - y - box.height)
-    element.classList.toggle('compact', verticalRoom < 52 || stage.clientWidth < 480)
-    const width = element.offsetWidth
-    const height = element.offsetHeight
-    const hidden = !box.width || x + box.width <= 0 || x >= stage.clientWidth ||
-      y + box.height <= 0 || y >= stage.clientHeight
+    // Keep the entire placement pass in one coordinate system. Reading
+    // clientLeft/Top inside each node × candidate pair forces layout checks.
+    const { clientWidth: w, clientHeight: h, clientLeft, clientTop } = stage
+    const originX = view.left + clientLeft, originY = view.top + clientTop
+    const x = box.left - originX, y = box.top - originY
+    const hidden = !box.width || x + box.width <= 0 || x >= w || y + box.height <= 0 || y >= h
     element.style.visibility = hidden ? 'hidden' : 'visible'
     if (hidden) return
-    const clamp = (left: number) => Math.max(4, Math.min(left, stage.clientWidth - width - 4))
+    element.classList.toggle('compact', Math.max(y, h - y - box.height) < 52 || w < 480)
+    const { offsetWidth: width, offsetHeight: height } = element
+    const clamp = (left: number) => Math.max(4, Math.min(left, w - width - 4))
     const left = clamp(x + (box.width - width) / 2)
-    const center = Math.max(4, Math.min(y + (box.height - height) / 2, stage.clientHeight - height - 4))
+    const center = Math.max(4, Math.min(y + (box.height - height) / 2, h - height - 4))
     // Near the bottom edge there can be just enough room beside the
     // incoming arrow, but not beside the full width of the selected node.
     const mid = x + box.width / 2
@@ -38,27 +37,28 @@ watchEffect(cleanup => {
       { left: x - width - 10, top: center }, { left: x + box.width + 10, top: center },
       ...sides.flatMap(left => [{ left, top: y - height - 10 }, { left, top: y + box.height + 10 }]),
       { left, top: y - height * 2 - 16 }, { left, top: y + box.height + height + 16 },
-    ].filter(pos => pos.left >= 4 && pos.top >= 4 && pos.left + width <= stage.clientWidth - 4 && pos.top + height <= stage.clientHeight - 4)
+    ].filter(pos => pos.left >= 4 && pos.top >= 4 && pos.left + width <= w - 4 && pos.top + height <= h - 4)
     if (!candidates.length) {
       // At high zoom the selected shape can fill the entire viewport.
-      candidates.push({ left, top: y > stage.clientHeight - y - box.height ? 4 : Math.max(4, stage.clientHeight - height - 4) })
+      candidates.push({ left, top: y > h - y - box.height ? 4 : Math.max(4, h - height - 4) })
     }
-    const others = [...stage.querySelectorAll<SVGGElement>('g.is-node-editable, g.edgeLabel')].filter(node => node !== anchor).map(node => node.getBoundingClientRect())
-    const map = stage.parentElement?.querySelector('.map')
-    if (map) others.push(map.getBoundingClientRect())
-    // A straight vertical or horizontal path can have a zero-area bounding box.
-    const lines = [...stage.querySelectorAll('path.edge-hit-area')].map(path => path.getBoundingClientRect())
-    const wireCost = (pos: {left:number; top:number}) => lines.reduce((sum,r) => {
-      const l = pos.left + view.left + stage.clientLeft, t = pos.top + view.top + stage.clientTop
-      return sum + (r.right >= l && r.left <= l + width && r.bottom >= t && r.top <= t + height ? 35 : 0)
-    }, 0)
-    const overlap = (pos: { left: number; top: number }) => others.reduce((sum, r) => {
-      const l = r.left - view.left - stage.clientLeft, t = r.top - view.top - stage.clientTop
-      return sum + Math.max(0, Math.min(pos.left + width, l + r.width) - Math.max(pos.left, l)) *
-        Math.max(0, Math.min(pos.top + height, t + r.height) - Math.max(pos.top, t))
-    }, wireCost(pos))
-    const best = candidates.map(pos => ({ ...pos, cost: overlap(pos) }))
-      .reduce((a,b) => b.cost < a.cost ? b : a)
+    const spots = candidates.map(pos => ({ ...pos, x: originX + pos.left, y: originY + pos.top, cost: 0 }))
+    function avoid(node: Element) {
+      if (node === anchor) return
+      const box = node.getBoundingClientRect()
+      for (const spot of spots) {
+        const dx = Math.min(spot.x + width, box.right) - Math.max(spot.x, box.left)
+        const dy = Math.min(spot.y + height, box.bottom) - Math.max(spot.y, box.top)
+        // A straight wire can have a zero-width or zero-height bounding box.
+        if (dx >= 0 && dy >= 0) spot.cost += node.localName === 'path' ? 35 : dx * dy
+      }
+    }
+    if (spots.length > 1) {
+      stage.querySelectorAll('g.is-node-editable, g.edgeLabel, path.edge-hit-area').forEach(avoid)
+      const map = stage.parentElement?.querySelector('.map')
+      if (map) avoid(map)
+    }
+    const best = spots.reduce((a, b) => b.cost < a.cost ? b : a)
     element.style.left = stage.scrollLeft + best.left + 'px'
     element.style.top = stage.scrollTop + best.top + 'px'
   }

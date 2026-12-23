@@ -94,6 +94,24 @@ try {
     selection.toSorted((a, b) => a - b)[3].toFixed(2),
     selection.map((ms) => +ms.toFixed(2)),
   )
+  // Measure the independent visible updates as well as the event burst above.
+  // Resolve Vue's update and force toolbar layout between selections.
+  const placements = await nodes.evaluateAll(async elements => {
+    const times = []
+    for (let i = 0; i < 21; i++) {
+      const node = elements[i * 11]
+      await new Promise(requestAnimationFrame)
+      const start = performance.now()
+      node.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }))
+      await Promise.resolve()
+      const rect = document.querySelector('.node-quick')?.getBoundingClientRect()
+      times.push(performance.now() - start)
+      if (!rect?.width || !node.classList.contains('is-node-selected')) throw Error('Missing node toolbar')
+    }
+    return times
+  })
+  console.log('251 nodes, select and place', placements.toSorted((a, b) => a - b)[10].toFixed(2),
+    placements.map(ms => +ms.toFixed(2)))
 } finally {
   await browser.close()
 }
