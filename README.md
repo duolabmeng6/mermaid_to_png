@@ -233,7 +233,7 @@ flowchart LR
 
 ![第三个分支按 Tab 的修复前后](docs/images/tab-branches.png)
 
-使用 pnpm 安装以应用 `pnpm-workspace.yaml` 中的两份补丁。Dagre 补丁用于分支排序。Mermaid 补丁处理文字测量、实体还原、配置读取和连线标签底色，并在测量脑图节点后提供位置复用入口。升级依赖时请核对版本和补丁，运行 `pnpm test` 与 `pnpm test:browser`。其他 Mermaid 查看器的排版可能不同。
+使用 pnpm 安装以应用 `pnpm-workspace.yaml` 中的三份 Mermaid 13 补丁，分别处理分支顺序、事件建模图的中文标识符和桑基图的中文标签。升级依赖时请核对版本和补丁，运行 `pnpm test` 与 `pnpm test:browser`。其他 Mermaid 查看器的排版可能不同。
 
 在思维导图里，排序模式支持把整个分支拖到同级节点前方。右键“分支上移/下移”可以移动到同级首尾位置。跨级移动仍使用“移动到其他父节点”，子树保持完整。
 

@@ -2,4 +2,3 @@ patchedDependencies:
   '@mermaid-js/core@13.0.0': patches/@mermaid-js__core@13.0.0.patch
   '@mermaid-js/diagram-eventmodeling@13.0.0': patches/@mermaid-js__diagram-eventmodeling@13.0.0.patch
   '@mermaid-js/diagram-sankey@13.0.0': patches/@mermaid-js__diagram-sankey@13.0.0.patch
-  dagre-d3-es@7.0.14: patches/dagre-d3-es@7.0.14.patch

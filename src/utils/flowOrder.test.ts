@@ -1,57 +1,35 @@
 import { expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { Graph } from 'dagre-d3-es/src/graphlib/graph.js'
-import { layout } from 'dagre-d3-es/src/dagre/layout.js'
+import { layered, layoutSettings, type Dir } from '@mermaid-js/core/layout'
 
-interface Box {
-  width: number
-  height: number
-  x: number
-  y: number
-  domId: string
-}
 type Link = [string, string, number?]
-const direction = fc.constantFrom('TB', 'BT', 'LR', 'RL')
+const direction = fc.constantFrom<Dir>('TB', 'BT', 'LR', 'RL')
 const names = ['17', '9', 'A_11', '2', 'A-b', 'P', '007', 'Z', '123', 'XX', 'S_0', '叶']
 
 // Exercise the actual resolved dependency. A missing or stale pnpm patch must fail CI.
-function draw(dir: string, ids: string[], edges: Link[], salt: number, orderedRoutes: string[][] = []) {
-  const g = new Graph<
-    { rankdir: string },
-    Box,
-    { width: number; height: number; selfLoop?: { order: number }; points?: { x: number; y: number }[] }
-  >({ compound: true, multigraph: true })
-  g.setGraph({ rankdir: dir })
-  for (const [i, id] of ids.entries()) {
-    g.setNode(id, {
-      domId: 'mermaid-flowchart-' + id + '-' + i,
-      x: NaN,
-      y: NaN,
-      width: 40 + ((salt + 41 * i) % 163),
-      height: 20 + ((salt + 31 * i) % 90),
-    })
-  }
-  for (const [i, [a, b, label]] of edges.entries()) {
-    if (a === b && salt % 2 === 0) {
-      const intermediate = [a + '---' + a + '---1', a + '---' + a + '---2']
-      for (const domId of intermediate) g.setNode(domId, { domId, x: NaN, y: NaN, width: 10, height: 10 })
-      const route = [a, ...intermediate, b]
-      for (let j = 0; j < 3; j++)
-        g.setEdge(route[j], route[j + 1], { width: 0, height: 0, selfLoop: { order: j } }, 'loop' + j)
-    } else g.setEdge(a, b, { width: label ?? 0, height: label ? 18 : 0 }, i.toString())
-  }
-  layout(g, {})
-  for (const edge of g.edges()) {
-    const points = g.edge(edge)!.points!
-    if (!points.length || !points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))
+function draw(direction: Dir, ids: string[], links: Link[], salt: number, orderedRoutes: string[][] = []) {
+  const nodes = ids.map((id, i) => ({
+    id,
+    width: 40 + ((salt + 41 * i) % 163),
+    height: 20 + ((salt + 31 * i) % 90),
+  }))
+  const edges = links.map(([source, target, width], i) => ({
+    id: String(i), source, target, minLen: 1,
+    label: width ? { width, height: 18 } : undefined,
+  }))
+  const graph = { direction, nodes, edges, groups: [], ...layoutSettings(), __studioKeepSiblingOrder: true }
+  const result = layered(graph)
+  const vertical = direction === 'LR' || direction === 'RL'
+  for (const { id } of edges) {
+    const route = result.edges.get(id)?.points
+    if (!route?.length || !route.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)))
       throw Error('edge missing')
   }
-  const vertical = dir === 'LR' || dir === 'RL'
   for (const targets of orderedRoutes) {
     let previous = -Infinity
     for (const target of targets) {
-      const edge = g.inEdges(target)![0]
-      const route = g.edge(edge)!.points!
+      const id = edges.find(edge => edge.target === target)!.id
+      const route = result.edges.get(id)!.points
       const middle = route[Math.floor(route.length / 2)]
       const position = vertical ? middle.y : middle.x
       expect(position, JSON.stringify({ target, route })).toBeGreaterThan(previous)
@@ -59,20 +37,26 @@ function draw(dir: string, ids: string[], edges: Link[], salt: number, orderedRo
     }
   }
   return (id: string) => {
-    const node = g.node(id)!
+    const node = result.nodes.get(id)!
     const center = vertical ? node.y : node.x
     const half = (vertical ? node.height : node.width) / 2
-    return { start: center - half, end: center + half, rank: vertical ? node.x : node.y }
+    const sign = direction === 'BT' || direction === 'RL' ? 1 : -1
+    const rank = vertical ? node.x : node.y
+    const front = rank + sign * (vertical ? node.width : node.height) / 2
+    return { start: center - half, end: center + half, rank, front }
   }
 }
 
 function checkOrder(box: ReturnType<typeof draw>, children: string[]) {
   let last = -Infinity
   if (!children.length) return
-  const rank = box(children[0]).rank
+  // Layered centers internal rows and aligns terminal rows at the incoming edge.
+  const first = box(children[0])
+  const axis = children.every(id => Math.abs(box(id).rank - first.rank) < 0.005) ? 'rank' : 'front'
+
   for (const id of children) {
     const current = box(id)
-    expect(current.rank).toBeCloseTo(rank)
+    expect(current[axis]).toBeCloseTo(first[axis])
     expect(current.start, JSON.stringify({ id, children, last, current })).toBeGreaterThan(last)
     last = current.end
   }
