@@ -126,6 +126,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     const post = Worker.prototype.postMessage
     Worker.prototype.postMessage = function (data, ...args) {
       if (data?.image instanceof ImageBitmap) {
+        window.batchEncoders?.add(this)
         if (window.pngFailure === 'late') {
           data.image.close()
           setTimeout(() => this.dispatchEvent(new MessageEvent('messageerror')), 50)
@@ -209,6 +210,8 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
   const before = await page.evaluate(() => {
     window.drawnThumbnails = new Set()
+    window.batchEncoders = new Set()
+    Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 4 })
     const draw = CanvasRenderingContext2D.prototype.drawImage
     CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
       if (source.matches?.('.thumbnail-svg')) window.drawnThumbnails.add(source.currentSrc)
@@ -220,6 +223,8 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   assert.equal(await page.evaluate(() => window.encodes) - before, new Set(syntax).size)
   assert.equal(await page.evaluate(() => window.drawnThumbnails.size), new Set(syntax).size)
   assert.deepEqual(Object.values(cold).map(bytes => Buffer.from(bytes)), standalone)
+  const workers = await page.evaluate(() => window.batchEncoders.size)
+  if (workers) assert.equal(workers, 2)
   console.log('Cold transparent batch matches standalone PNGs and coalesces duplicate diagrams')
   // Force late errors after the batch has reused the same drawing
   // surface, then simulate a browser without workers. Every original
@@ -236,7 +241,17 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     const fallback = unzipSync(await download(zip))
     assert.deepEqual(Object.values(fallback).map(bytes => Buffer.from(bytes)), standalone)
   }
-  await page.evaluate(() => { window.Worker = window.savedWorker; window.pngFailure = '' })
+  await page.evaluate(() => {
+    window.Worker = window.savedWorker
+    window.pngFailure = ''
+    window.batchEncoders.clear()
+    Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 2 })
+  })
+  await load(mixed('低配设备'))
+  const serial = unzipSync(await download(zip))
+  assert.deepEqual(Object.values(serial).map(bytes => Buffer.from(bytes)), standalone)
+  if (workers) assert.equal(await page.evaluate(() => window.batchEncoders.size), 1)
+  await page.evaluate(() => { delete navigator.hardwareConcurrency })
   console.log('Late encoder errors and missing workers preserve every PNG in the batch')
   const items = fc.array(
     fc.record({ count: fc.integer({ min: 2, max: 6 }), dir: directions, bad: fc.boolean() }),

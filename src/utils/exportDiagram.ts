@@ -158,7 +158,7 @@ export async function createPngBlob(
     const dimensions = getSvgDimensions(svg)
     const size = calculateCanvasSize(dimensions, scale, padding)
     const canvas = batch?.canvas ?? document.createElement('canvas')
-    const worker = pngEncoder(size)
+    const worker = pngEncoder(size, !!batch)
     const alpha = !/^#[0-9a-f]{6}$/i.test(background)
     try {
       const image = batch?.image ?? await loadImage(svg)
@@ -190,48 +190,52 @@ export async function createPngBlob(
   }
 }
 
-let encoder: Worker | undefined
+const encoders: Worker[] = []
+let batchSlot = 0
 let sequence = 0
 let idle: number
 const jobs = new Map<number, (blob?: Blob) => void>()
 
-function stopEncoder(event?: Event) {
+function stopEncoders(event?: Event) {
   event?.preventDefault()
-  if (event && event.target !== encoder) return
+  if (event && !encoders.some(worker => worker === event.target)) return
   clearTimeout(idle)
-  encoder?.terminate()
-  encoder = undefined
+  encoders.splice(0).forEach(worker => worker.terminate())
+  batchSlot = 0
   for (const finish of jobs.values()) finish()
 }
 
-// Start the one shared worker while decoding the SVG. Keep unusually large
-// bitmaps on the native path to avoid an additional full-size snapshot.
-function pngEncoder({ width, height }: CanvasSize) {
+// Use a second encoder only for batches on machines with spare cores.
+// Both operate within the same pixel budget. Large images avoid a snapshot.
+function pngEncoder({ width, height }: CanvasSize, batch: boolean) {
   if (width * height > 8_000_000 || typeof Worker === 'undefined' ||
       typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return
-  if (!encoder) {
-    try { encoder = new PngWorker() } catch { return }
-    encoder.onmessage = ({ data }) => jobs.get(data.id)?.(data.blob)
-    encoder.addEventListener('error', stopEncoder)
-    encoder.addEventListener('messageerror', stopEncoder)
+  const slot = batch && navigator.hardwareConcurrency >= 4 && encoders.length ? ++batchSlot % 2 : 0
+  if (!encoders[slot]) {
+    let worker: Worker
+    try { worker = new PngWorker() } catch { return encoders[0] }
+    worker.onmessage = ({ data }) => jobs.get(data.id)?.(data.blob)
+    worker.addEventListener('error', stopEncoders)
+    worker.addEventListener('messageerror', stopEncoders)
+    encoders.push(worker)
   }
   clearTimeout(idle)
-  idle = window.setTimeout(stopEncoder, 60_000)
-  return encoder
+  idle = window.setTimeout(stopEncoders, 60_000)
+  return encoders[slot]
 }
 
 async function encodePixels(paint: () => HTMLCanvasElement, worker: Worker | undefined, alpha: boolean) {
-  if (!worker || worker !== encoder) return canvasToBlob(paint())
+  if (!worker || !encoders.includes(worker)) return canvasToBlob(paint())
   const canvas = paint()
   let image: ImageBitmap | undefined
   try {
     image = await createImageBitmap(canvas)
-    if (encoder !== worker) image.close()
+    if (!encoders.includes(worker)) image.close()
     else {
       const id = ++sequence
       worker.postMessage({ id, image, alpha }, [image])
       const png = await new Promise<Blob | undefined>(resolve => {
-        const timeout = setTimeout(stopEncoder, 15_000)
+        const timeout = setTimeout(stopEncoders, 15_000)
         jobs.set(id, blob => {
           clearTimeout(timeout)
           jobs.delete(id)
