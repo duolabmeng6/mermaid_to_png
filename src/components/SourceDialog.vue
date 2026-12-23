@@ -133,7 +133,7 @@ function back() {
 header, footer, .safe, button { display: flex; align-items: center; gap: 8px; }
 header, footer { padding: 16px 22px; }
 h2 { margin: 0; font-size: 17px; }
-header { border-bottom: 1px solid var(--border); justify-content: space-between; }
+header { border-bottom: var(--line); justify-content: space-between; }
 main { padding: 20px 22px; line-height: 1.7; color: var(--text-secondary); overflow-wrap: anywhere; }
 p, pre { margin: 0; }
 p + p { margin-top: 14px; }
@@ -141,8 +141,8 @@ p + p { margin-top: 14px; }
 .hint, .entries span { color: var(--text-muted); font-size: 13px; }
 .cloud, .warning { color: #b44325; }
 .warning { padding: 0 22px 16px; }
-footer { flex-wrap: wrap; border-top: 1px solid var(--border); justify-content: flex-end; }
-button { border: 1px solid var(--border-strong); font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; color: var(--text-secondary); border-radius: 8px; background: white; cursor: pointer; }
+footer { flex-wrap: wrap; border-top: var(--line); justify-content: flex-end; }
+button { border: var(--line-strong); font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; color: var(--text-secondary); border-radius: 8px; background: white; cursor: pointer; }
 button:first-child, .close { border-color: transparent; }
 .close { padding: 6px; }
 button:hover:enabled { background: var(--surface-hover); }
@@ -164,7 +164,7 @@ button:disabled { opacity: .5; cursor: default; }
 .comparison h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .comparison pre { tab-size: 2; }
 .comparison section:last-child h3 { color: var(--primary-strong); }
-textarea, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
+textarea, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: var(--line); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-soft); }
 .entries { overflow: auto; padding-right: 6px; }
 .entries button { display: grid; width: 100%; justify-items: start; border-color: transparent; gap: 3px; margin-bottom: 4px; }

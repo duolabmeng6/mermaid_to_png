@@ -138,7 +138,7 @@ defineExpose({ open, close })
 </template>
 <style scoped>
 .edge-inline-editor {
-  position: fixed; z-index: 1000; border: 1px solid var(--border-strong); border-radius: 13px; padding: 9px;
+  position: fixed; z-index: 1000; border: var(--line-strong); border-radius: 13px; padding: 9px;
   background: var(--surface); box-shadow: 0 8px 28px #24346329, 0 1px 3px #24346312;
 }
 textarea {

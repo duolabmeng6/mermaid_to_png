@@ -165,90 +165,38 @@ function diagramLabel(diagram: MermaidBlock, index: number): string {
 
 <style scoped>
 .thumbnail-list { overflow-y: auto; }
-header { position: sticky; top: 0; z-index: 1; background: white; display: flex; justify-content: space-between; align-items: center; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
-header span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-
-ol {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 8px;
-  list-style: none;
-  grid-template-columns: minmax(0, 1fr);
+header {
+  position: sticky; top: 0; z-index: 1; background: white; display: flex; justify-content: space-between;
+  align-items: center; height: 48px; padding: 0 12px; border-bottom: var(--line); font-size: 13px;
+  font-weight: 600;
 }
+header span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; list-style: none; margin: 0; padding: 8px; }
 
 .thumbnail-card {
-  display: block;
-  width: 100%;
-  padding: 5px;
-  overflow: hidden;
-  color: var(--text-primary);
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
-  cursor: pointer;
-  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+  display: block; width: 100%; padding: 5px; overflow: hidden; color: var(--text-primary);
+  text-align: left; border: var(--line); border-radius: 10px; background: var(--surface-soft);
+  cursor: pointer; transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
 }
-
-.thumbnail-card:hover:not(:disabled) {
-  border-color: #cbc9f3;
-  background: #faf9ff;
-}
-
+.thumbnail-card:hover:not(:disabled) { border-color: #cbc9f3; background: #faf9ff; }
 .thumbnail-card.is-active {
-  border-color: var(--primary);
-  background: #eff0ff;
-  color: var(--primary-strong);
+  border-color: var(--primary); background: #eff0ff; color: var(--primary-strong);
   box-shadow: 0 0 0 2px rgb(100 100 232 / 12%);
 }
-
-.thumbnail-card:disabled {
-  cursor: wait;
-  opacity: 0.72;
-}
+.thumbnail-card:disabled { cursor: wait; opacity: 0.72; }
 
 .thumbnail-preview {
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-  width: 100%;
-  height: 100px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background-color: white;
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%;
+  height: 100px; overflow: hidden; border: var(--line); border-radius: 6px; background-color: white;
 }
-
-.thumbnail-preview.is-transparent {
-  --grid-color: #e6e7ec;
-  --grid-size: 10px;
-}
-
+.thumbnail-preview.is-transparent { --grid-color: #e6e7ec; --grid-size: 10px; }
 .thumbnail-svg {
-  display: block;
-  min-width: 0;
-  min-height: 0;
-  width: 100%;
-  height: 100%;
-  padding: 4px;
+  display: block; min-width: 0; min-height: 0; width: 100%; height: 100%; padding: 4px;
   object-fit: contain;
 }
-
-.thumbnail-status {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
+.thumbnail-status { color: var(--text-muted); font-size: 11px; }
 .thumbnail-title {
-  display: -webkit-box;
-  margin: 6px 3px 1px;
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
+  display: -webkit-box; margin: 6px 3px 1px; overflow: hidden; font-size: 11px; font-weight: 650;
+  line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
 }
 </style>

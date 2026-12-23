@@ -86,14 +86,14 @@ p { color: var(--text-secondary); font-size: 13px; line-height: 1.65; margin: 12
 fieldset { margin: 16px 0 0; border: 0; padding: 0; }
 legend { padding: 0; font-weight: 600; }
 label { cursor: pointer; font-weight: 550; margin-top: 8px; }
-fieldset label, .optional { border-radius: 10px; border: 1px solid var(--border); padding: 12px; }
+fieldset label, .optional { border-radius: 10px; border: var(--line); padding: 12px; }
 fieldset label:has(:checked) { border-color: #9390f9; background: #f6f6ff; color: var(--primary-strong); }
 input { margin: 0; accent-color: var(--primary-strong); }
 .warning { background: #fff6ef; padding: 10px 12px; margin-top: 12px; border-radius: 10px; }
 .warning p { margin: 0; color: #914326; }
 .error { color: #b82942; }
 footer { justify-content: flex-end; margin-top: 18px; }
-button { border-radius: 8px; background: white; border: 1px solid var(--border-strong); padding: 8px 14px; cursor: pointer; font: 550 13px var(--font-sans); color: var(--text-secondary); }
+button { border-radius: 8px; background: white; border: var(--line-strong); padding: 8px 14px; cursor: pointer; font: 550 13px var(--font-sans); color: var(--text-secondary); }
 .icon { padding: 6px; border: 0; }
 .link { display: inline; padding: 0; border: 0; color: var(--primary-strong); background: transparent; }
 .primary, .danger { background: var(--primary-strong); color: white; border-color: transparent; }

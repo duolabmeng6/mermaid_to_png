@@ -88,13 +88,13 @@ function navigate(event: KeyboardEvent) {
 <style scoped>
 .model-row, button, li { display: flex; align-items: center; gap: 7px; }
 .model-field { position: relative; flex: 1; min-width: 0; }
-input { width: 100%; height: 38px; padding: 0 36px 0 11px; border-radius: 8px; border: 1px solid var(--border-strong); color: var(--text-primary); font: 13px var(--font-sans); }
+input { width: 100%; height: 38px; padding: 0 36px 0 11px; border-radius: 8px; border: var(--line-strong); color: var(--text-primary); font: 13px var(--font-sans); }
 button { justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); cursor: pointer; }
 button:hover:enabled, li.highlighted { background: var(--surface-hover); }
 .model-field button { position: absolute; right: 4px; top: 4px; width: 30px; height: 30px; }
-.refresh { border: 1px solid var(--border-strong); height: 38px; padding-inline: 12px; font-size: 12.5px; font-weight: 550; }
+.refresh { border: var(--line-strong); height: 38px; padding-inline: 12px; font-size: 12.5px; font-weight: 550; }
 .refresh:disabled { cursor: wait; }
-ul { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 186px; overflow-y: auto; margin: 0; padding: 5px; border: 1px solid var(--border-strong); border-radius: 10px; background: white; box-shadow: 0 8px 25px #101b3824; scrollbar-width: thin; z-index: 2; }
+ul { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 186px; overflow-y: auto; margin: 0; padding: 5px; border: var(--line-strong); border-radius: 10px; background: white; box-shadow: 0 8px 25px #101b3824; scrollbar-width: thin; z-index: 2; }
 li { justify-content: space-between; padding: 8px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 li span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 li[aria-selected=true] { color: var(--primary-strong); font-weight: 600; }

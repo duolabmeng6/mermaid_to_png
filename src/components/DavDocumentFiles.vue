@@ -28,7 +28,7 @@ const files = [
 <style scoped>
 .dav-files { min-width: 0; border-radius: 10px; padding: 2px 12px; background: var(--surface-soft); }
 .file { display: flex; align-items: center; gap: 9px; min-height: 37px; font-size: 13px; }
-.file + .file { border-top: 1px solid var(--border); }
+.file + .file { border-top: var(--line); }
 .file > svg { color: #1185aa; flex: none; }
 .file > svg.config { color: var(--primary-strong); }
 .filename { display: flex; flex: 1; min-width: 0; white-space: nowrap; color: var(--text-secondary); }

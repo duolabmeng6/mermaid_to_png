@@ -191,7 +191,7 @@ async function submit() {
 
 <style scoped>
 dialog {
-  width: min(458px, 90vw); padding: 22px 24px; border: 1px solid var(--border); border-radius: 18px;
+  width: min(458px, 90vw); padding: 22px 24px; border: var(--line); border-radius: 18px;
   font: 400 13px/1.65 var(--font-sans); color: var(--text-primary); box-shadow: 0 30px 90px #181f4636;
   white-space: normal; max-height: 90dvh; overflow: auto;
 }
@@ -204,7 +204,7 @@ h4 { font-size: 13px; color: var(--primary-strong); margin-bottom: 9px; }
 .symbol { padding: 8px; background: #f0efff; color: var(--primary-strong); border-radius: 11px; }
 p { margin: 14px 0 18px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .field, .check { font-weight: 550; }
-.name { margin: 7px 0; border: 1px solid var(--border-strong); border-radius: 9px; padding: 0 11px; color: var(--text-muted); }
+.name { margin: 7px 0; border: var(--line-strong); border-radius: 9px; padding: 0 11px; color: var(--text-muted); }
 .name:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; }
 .name input { min-width: 0; flex: 1; height: 38px; font: inherit; color: var(--text-primary); border: 0; outline: none; }
 small, .hint, .folder { color: var(--text-muted); font-weight: 400; font-size: 12px; }
@@ -216,7 +216,7 @@ small, .hint, .folder { color: var(--text-muted); font-weight: 400; font-size: 1
 .hint { margin: 6px 0 0; }
 .warning { color: #995318; background: #fff4e3; border-radius: 9px; padding: 10px 12px; }
 footer { justify-content: flex-end; margin-top: 22px; }
-button { min-height: 34px; border-radius: 8px; padding: 5px 13px; font: 550 13px var(--font-sans); background: white; color: var(--text-secondary); border: 1px solid var(--border-strong); cursor: pointer; }
+button { min-height: 34px; border-radius: 8px; padding: 5px 13px; font: 550 13px var(--font-sans); background: white; color: var(--text-secondary); border: var(--line-strong); cursor: pointer; }
 .quiet { border: none; padding: 6px; }
 button:hover:enabled { background: var(--surface-hover); }
 button:disabled { opacity: .6; cursor: default; }
@@ -226,7 +226,7 @@ button:disabled { opacity: .6; cursor: default; }
 .danger:hover:enabled { background: #a11d34; }
 .compare { width: min(770px, 92vw); }
 .versions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 14px; }
-section { display: flex; flex-direction: column; padding: 14px; border-radius: 12px; border: 1px solid var(--border); }
+section { display: flex; flex-direction: column; padding: 14px; border-radius: 12px; border: var(--line); }
 pre {
   background: var(--surface-soft); border-radius: 7px; margin: 10px 0 0; padding: 10px; font-size: 12px;
   white-space: pre-wrap; overflow-wrap: anywhere; flex: auto; min-height: 72px; max-height: clamp(120px, 29dvh, 265px); overflow: auto; color: var(--text-secondary);

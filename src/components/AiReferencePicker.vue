@@ -68,7 +68,7 @@ button:disabled { cursor: default; opacity: .6; }
 .attachment[aria-expanded=true] svg:last-child { rotate: 180deg; }
 .choices {
   position: absolute; left: 0; bottom: calc(100% + 7px); width: 230px; padding: 5px; background: white;
-  border: 1px solid var(--border); border-radius: 13px; box-shadow: 0 6px 26px #1b20501c, 0 2px 6px #1b20500a;
+  border: var(--line); border-radius: 13px; box-shadow: 0 6px 26px #1b20501c, 0 2px 6px #1b20500a;
 }
 .choices button { width: 100%; background: white; text-align: left; gap: 10px; padding: 9px 10px; font-size: 12.5px; font-weight: 550; }
 button:hover:enabled { color: var(--primary-strong); background: var(--surface-hover); }

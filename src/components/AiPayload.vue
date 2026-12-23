@@ -71,10 +71,10 @@ function confirm() {
 .payload { width: min(590px, 90vw); padding: 0; font: 13px/1.6 var(--font-sans); overflow-wrap: anywhere; }
 header, footer, .scope p, label { display: flex; gap: 8px; align-items: center; }
 header, footer { padding: 14px 20px; }
-header { font-size: 16px; border-bottom: 1px solid var(--border); }
+header { font-size: 16px; border-bottom: var(--line); }
 header button { border: none; margin-left: auto; display: grid; padding: 4px; }
-footer { justify-content: flex-end; border-top: 1px solid var(--border); }
-button { background: white; color: var(--text-secondary); font: inherit; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+footer { justify-content: flex-end; border-top: var(--line); }
+button { background: white; color: var(--text-secondary); font: inherit; font-weight: 600; border: var(--line-strong); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
 button:hover { background: var(--surface-hover); }
 .primary { background: var(--primary-strong); color: white; }
 .primary:disabled { opacity: .55; cursor: default; }
@@ -89,6 +89,6 @@ input { margin: 0; accent-color: var(--primary-strong); }
 pre { background: var(--surface-soft); font: 12px/1.65 monospace; white-space: pre-wrap; }
 .hint, summary { color: var(--text-muted); font-size: 12px; }
 summary, label { cursor: pointer; }
-details { border-top: 1px solid var(--border); padding: 9px 0; }
+details { border-top: var(--line); padding: 9px 0; }
 summary { font-weight: 600; }
 </style>

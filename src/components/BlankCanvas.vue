@@ -85,7 +85,7 @@ function keydown(event: KeyboardEvent) {
 .starter p { margin: 0; color: var(--text-muted); font-size: 13px; }
 .options, .line, button { display: flex; justify-content: center; align-items: center; gap: 10px; }
 .options, .line { margin: 20px 0; flex-wrap: wrap; }
-button { background: white; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 12px; font: 600 13px var(--font-sans); cursor: pointer; }
+button { background: white; color: var(--text-secondary); border: var(--line); border-radius: 12px; font: 600 13px var(--font-sans); cursor: pointer; }
 .options button { flex-direction: column; min-width: 120px; min-height: 91px; box-shadow: 0 3px 9px #303e7210; }
 .options svg { color: var(--primary-strong); width: 22px; height: 22px; }
 .assistant small { color:var(--text-muted); font-size:11px }
@@ -99,7 +99,7 @@ button:hover:enabled { background: #f5f6ff; border-color: #a8aafa; color: var(--
 .preferences span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .line { flex-wrap: nowrap; gap: 7px; }
 .line input, .line button { min-height: 40px; padding: 0 11px; border-radius: 9px; }
-.line input { min-width: 0; width: min(254px, 25vw); border: 1px solid var(--border-strong); font: 14px var(--font-sans); }
+.line input { min-width: 0; width: min(254px, 25vw); border: var(--line-strong); font: 14px var(--font-sans); }
 .line button { gap: 5px; }
 .create, .create:hover:enabled { background: var(--primary-strong); color: white; }
 .create:disabled { opacity: .5; cursor: default; }

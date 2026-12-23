@@ -125,7 +125,7 @@ onMounted(() => {
   font: 13px var(--font-sans); overflow: hidden;
 }
 .system-settings[open] { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
-nav { background: var(--surface-soft); padding: 24px 13px; border-right: 1px solid var(--border); }
+nav { background: var(--surface-soft); padding: 24px 13px; border-right: var(--line); }
 h2, header, button, .status, .storage-title, footer { display: flex; align-items: center; gap: 9px; }
 h2 { padding: 0 12px; margin: 0 0 31px; font-size: 17px; }
 h2 svg, .storage-title svg { color: var(--primary-strong); }
@@ -135,7 +135,7 @@ button:hover:enabled { background: var(--surface-hover); color: var(--primary-st
 button:disabled { opacity: .6; cursor: default; }
 nav button[aria-pressed=true] { color: #4845ca; background: #e9eaff; font-weight: 650; }
 section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-header { padding: 18px 21px 16px 26px; border-bottom: 1px solid var(--border); gap: 15px; }
+header { padding: 18px 21px 16px 26px; border-bottom: var(--line); gap: 15px; }
 header div { margin-right: auto; }
 h3 { font-size: 17px; margin: 0 0 4px; }
 p { font-size: 12px; line-height: 1.7; color: var(--text-muted); margin: 0; }
@@ -151,12 +151,12 @@ p { font-size: 12px; line-height: 1.7; color: var(--text-muted); margin: 0; }
 .counts div { background: var(--surface-soft); padding: 13px 16px; border-radius: 10px; }
 dt { color: var(--text-muted); font-size: 12px; }
 dd { font-size: 21px; font-weight: 650; margin: 5px 0 0; }
-.description { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--border); }
+.description { margin-top: 26px; padding-top: 22px; border-top: var(--line); }
 .description p { margin-top: 7px; text-wrap: pretty; font-size: 13px; }
 .warning { color: #985105; }
-.system-settings :deep(footer) { justify-content: flex-end; padding: 16px 26px; border-top: 1px solid var(--border); }
+.system-settings :deep(footer) { justify-content: flex-end; padding: 16px 26px; border-top: var(--line); }
 .system-settings :deep(:not(.prompt-editor) > footer) { margin-top: auto; }
 .system-settings :deep(button.primary) { color: white; background: var(--primary-strong); border-color: var(--primary-border, var(--primary-strong)); }
 .system-settings :deep(button.primary:hover:enabled) { color: white; background: #413fc5; }
-footer button { padding: 0 14px; height: 36px; border: 1px solid var(--border-strong); font-size: 12.5px; }
+footer button { padding: 0 14px; height: 36px; border: var(--line-strong); font-size: 12.5px; }
 </style>

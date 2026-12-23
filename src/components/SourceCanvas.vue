@@ -53,7 +53,7 @@ watch(() => props.code, (code, _, cleanup) => {
 </template>
 
 <style scoped>
-.canvas { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; color: var(--text-primary); }
+.canvas { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: var(--line); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; color: var(--text-primary); }
 .canvas pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #b44325; }
 .canvas { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; }
 .canvas.multiple { grid-template-rows: none; grid-auto-rows: minmax(170px, 1fr); gap: 12px; }

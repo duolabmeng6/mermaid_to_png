@@ -59,18 +59,18 @@ function paint(colors: Partial<NodeColors>) {
 <style scoped>
 .node-colors {
   flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px;
-  border-bottom: 1px solid var(--border); background: var(--surface);
+  border-bottom: var(--line); background: var(--surface);
 }
 .target { width: clamp(114px, 19cqw, 185px); flex: none; text-align: center; }
 .hint, button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .hint { font-size: 12.5px; line-height: 24px; font-weight: 600; }
 .sample {
   display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-soft);
+  border: var(--line-strong); border-radius: 6px; background: var(--surface-soft);
   padding: 0 7px; font-size: 12px; line-height: 22px; font-weight: 600;
 }
 small { display: block; margin-top: 3px; color: var(--text-faint); font-size: 11px; line-height: 15px; }
-.presets { display: flex; gap: 8px; padding-inline: 14px; border-inline: 1px solid var(--border); }
+.presets { display: flex; gap: 8px; padding-inline: 14px; border-inline: var(--line); }
 button {
   padding: 0 8px; height: 30px; font-size: 12px; font-weight: 550; border-radius: 7px;
   white-space: nowrap; color: var(--text-secondary); border: 1px solid transparent;

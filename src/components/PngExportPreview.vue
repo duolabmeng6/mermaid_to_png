@@ -220,7 +220,7 @@ defineExpose({ open })
 </template>
 
 <style scoped>
-.png-check-button, button, a { box-sizing: border-box; min-height: 34px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.png-check-button, button, a { box-sizing: border-box; min-height: 34px; padding: 8px 12px; border: var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .png-check-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
 .png-check-button:hover:not(:disabled) { background: #4342ba; }
 button:disabled { opacity: .5; cursor: not-allowed; }
@@ -234,14 +234,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid #6366f1; outline-offs
 }
 .png-preview-dialog[open] { display: grid; }
 header, .preview-tools, .output-info span, button, a { display: flex; align-items: center; gap: 8px; }
-header { grid-column: 1 / -1; padding: 0 18px; color: var(--primary-strong); border-bottom: 1px solid var(--border); }
+header { grid-column: 1 / -1; padding: 0 18px; color: var(--primary-strong); border-bottom: var(--line); }
 .png-preview-dialog > header button { margin-left: auto; padding: 7px; border-color: transparent; }
 h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
 .png-preview-actions {
   grid-area: 2 / 2 / 4 / 3;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  border-left: 1px solid var(--border);
+  border-left: var(--line);
   font-size: 14px;
 }
 .png-options {
@@ -249,7 +249,7 @@ h3 { margin: 0; font-size: 16px; color: var(--text-primary); }
   min-width: 0; overflow-y: auto; overscroll-behavior: contain;
 }
 .png-quality, footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-footer { padding: 14px 16px; border-top: 1px solid var(--border); background: var(--surface); }
+footer { padding: 14px 16px; border-top: var(--line); background: var(--surface); }
 footer :is(button, a) { padding-inline: 6px; gap: 6px; }
 .copy-message { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .png-options > span { line-height: 1.6; }
@@ -258,7 +258,7 @@ footer :is(button, a) { padding-inline: 6px; gap: 6px; }
 .defaults { justify-content: space-between; min-height: 28px; font-size: 12px; color: var(--text-muted); }
 .png-preview-actions .defaults button { font-size: 12px; min-height: 28px; padding: 4px 8px; border: 0; background: #eef0ff; color: var(--primary-strong); }
 .output-info { display: grid; gap: 6px; border-radius: 8px; background: var(--surface-soft); padding: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.output-info i { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; }
+.output-info i { width: 14px; height: 14px; border: var(--line-strong); border-radius: 4px; }
 .output-info span, .copy-message, .png-options > span { margin: 0; font-size: 12px; color: var(--text-muted); }
 .png-preview-actions :is(button, a) { justify-content: center; min-height: 39px; font-size: 13px; }
 dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { background: var(--surface-hover); color: var(--primary-strong); }
@@ -266,7 +266,7 @@ dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { backgrou
 .embed-option input { accent-color: var(--primary-strong); margin: 0; width: 16px; height: 16px; }
 a, .save-editable { color: white; background: var(--primary-strong); border-color: transparent; }
 a:hover, dialog .save-editable:enabled:hover { background: #403ec3; color: white; }
-.preview-tools { grid-area: 3 / 1; justify-content: center; border-top: 1px solid var(--border); }
+.preview-tools { grid-area: 3 / 1; justify-content: center; border-top: var(--line); }
 .preview-tools button { border: 0; }
 .png-preview-image { grid-area: 2 / 1; overflow: auto; display: flex; padding: 20px; --grid-color: #e7eaf1; }
 .png-preview-image:not(.is-transparent) { background-color: var(--surface-soft); }

@@ -78,7 +78,7 @@ button:hover:enabled { color: var(--primary-strong); background: #eeefff; }
 button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 4px #28325221; }
 p, .controls, .viewport { font-size: 12px; color: var(--text-muted); }
 p { margin: 5px 0 14px; }
-.paper, pre { height: min(58dvh, 640px); border: 1px solid var(--border); overflow: hidden; border-radius: 10px; }
+.paper, pre { height: min(58dvh, 640px); border: var(--line); overflow: hidden; border-radius: 10px; }
 .paper { display: flex; flex-direction: column; }
 .viewport { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; container-type: size; }
 .viewport:focus-visible { outline-offset: -3px; }
@@ -88,7 +88,7 @@ p { margin: 5px 0 14px; }
   width: clamp(100%, 200cqh * var(--ratio), 200%);
   height: clamp(100%, 200cqw / var(--ratio), 200%);
 }
-.controls { min-height: 38px; padding: 3px 8px; border-top: 1px solid var(--border); background: var(--surface-soft); }
+.controls { min-height: 38px; padding: 3px 8px; border-top: var(--line); background: var(--surface-soft); }
 .controls button:last-child { margin-left: auto; flex-shrink: 0; }
 .warning { color: #974713; }
 pre { margin: 0; overflow: auto; padding: 14px; background: var(--surface-soft); font: 13px/1.7 Menlo, Consolas, monospace; }

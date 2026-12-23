@@ -181,7 +181,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 button:enabled:hover, .save-status[aria-expanded=true] { background: var(--surface-hover); color: var(--primary-strong); }
 .cloud-action {
   height: 34px; min-width: 111px; padding: 0 11px; justify-content: center;
-  border: 1px solid var(--border-strong); color: var(--primary-strong);
+  border: var(--line-strong); color: var(--primary-strong);
   font-size: 13px; font-weight: 600;
 }
 .cloud-action.attention:enabled { color: #af2642; background: #fff2f4; border-color: #f5ccd4; }
@@ -197,7 +197,7 @@ button:enabled:hover, .save-status[aria-expanded=true] { background: var(--surfa
 .warning { color: #985105; background: #fff5e5; }
 .sync-panel {
   position: fixed; inset: auto; margin: 0; z-index: 100; width: 304px; padding: 16px;
-  border-radius: 15px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary);
+  border-radius: 15px; border: var(--line); background: var(--surface); color: var(--text-primary);
   box-shadow: 0 14px 42px #19234a20, 0 3px 7px #19234a0a; overflow: auto; font-size: 13px;
 }
 .local-record { display:flex; align-items:center; justify-content:space-between; padding:10px; margin-bottom:12px; border-radius:10px; background:var(--surface-soft); }
@@ -215,5 +215,5 @@ p.warning, .note { border-radius: 8px; padding: 9px 11px; font-size: 12px; }
 .primary { background: var(--primary-strong); color: white; }
 .primary:hover:enabled { background: #453fc8; color: white; }
 .automatic { padding: 9px; background: var(--surface-soft); }
-footer { justify-content: space-between; margin: 12px -16px -10px; padding: 6px 8px 0; border-top: 1px solid var(--border); font-size: 12px; }
+footer { justify-content: space-between; margin: 12px -16px -10px; padding: 6px 8px 0; border-top: var(--line); font-size: 12px; }
 </style>

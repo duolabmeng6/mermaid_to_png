@@ -91,7 +91,7 @@ form small { color: var(--text-muted); }
 form .reset { color: var(--primary-strong); padding: 0; }
 form footer { justify-content: flex-end; gap: 8px; margin-bottom: 6px; }
 form footer button { padding: 9px 15px; font-size: 13px; }
-form footer button:first-child:enabled:not(:hover) { background: white; border: 1px solid var(--border); }
+form footer button:first-child:enabled:not(:hover) { background: white; border: var(--line); }
 input { grid-column: 1 / -1; font: 14px var(--font-sans); min-width:0; padding:10px; border:1px solid #a5b4fc; border-radius:8px }
 form footer button:last-child { background:var(--primary-strong); color:white; padding-inline:12px }
 .welcome { margin: 12px 14px; max-height: 70%; overflow:auto; flex:none; padding: 14px 16px 8px; background: linear-gradient(120deg,#f4f4ff,#f4faff); border: 1px solid #dce1fa; border-radius: 16px; color: var(--text-primary); }

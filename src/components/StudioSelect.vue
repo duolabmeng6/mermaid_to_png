@@ -162,7 +162,7 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
 .select-trigger, [role=option], .theme-hint, .group-title, .dots, .swatch { display: flex; align-items: center; }
 .select-trigger {
   width: 100%; min-width: 0; height: 38px; gap: 8px; padding: 0 11px; text-align: left;
-  border: 1px solid var(--border-strong); color: var(--text-primary); border-radius: 9px;
+  border: var(--line-strong); color: var(--text-primary); border-radius: 9px;
   background: var(--surface); font: 500 13px/1.4 var(--font-sans); cursor: pointer;
   transition: border-color .14s, box-shadow .14s;
 }
@@ -179,7 +179,7 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
 .option-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .choice-panel {
   position: fixed; inset: auto; z-index: 100; margin: 0; padding: 0; overflow: hidden;
-  width: 162px; max-width: calc(100vw - 20px); border-radius: 13px; border: 1px solid var(--border-strong);
+  width: 162px; max-width: calc(100vw - 20px); border-radius: 13px; border: var(--line-strong);
   background: white; color: var(--text-secondary); font: 500 13px/1.4 var(--font-sans); white-space: normal;
   box-shadow: 0 14px 38px #19234a20, 0 2px 7px #1827440c;
 }
@@ -212,7 +212,7 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
 .swatch i:last-child { border-radius: 50%; }
 .sample { width: 15px; height: 15px; border-radius: 4px; border: 1px solid #25314b28; }
 .sample[style*="transparent"] { background-image: conic-gradient(#d6dcea 25%, white 0 50%, #d6dcea 0 75%, white 0); background-size: 7px 7px; }
-.theme-hint { flex: none; gap: 8px; padding: 10px 17px; font-size: 12px; color: var(--text-muted); background: var(--surface-soft); border-top: 1px solid var(--border); }
+.theme-hint { flex: none; gap: 8px; padding: 10px 17px; font-size: 12px; color: var(--text-muted); background: var(--surface-soft); border-top: var(--line); }
 .theme-hint svg { color: var(--primary-strong); }
 @media (prefers-reduced-motion: reduce) { .chevron, .select-trigger { transition: none; } }
 @media (forced-colors: active) { .highlighted { outline: 1px solid Highlight; outline-offset: -1px; } }

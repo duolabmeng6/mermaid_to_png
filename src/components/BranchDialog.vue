@@ -89,7 +89,7 @@ dialog { width: min(450px, 94vw); padding: 22px; }
 .route span { padding: 8px; background: white; border: 1px solid #d5dbf6; border-radius: 8px; }
 .route :is(span, b) { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .route div { color: #5046e5; max-width: 116px; }
-.switch { display: flex; background: var(--surface-soft); border-radius: 10px; padding: 3px; border: 1px solid var(--border); }
+.switch { display: flex; background: var(--surface-soft); border-radius: 10px; padding: 3px; border: var(--line); }
 .switch button { display: flex; justify-content: center; gap: 6px; flex: 1; border: 0; background: transparent; }
 .switch button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 6px #31446a24; }
 button:disabled { opacity: .55; cursor: default; }

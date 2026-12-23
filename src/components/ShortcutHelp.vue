@@ -101,7 +101,7 @@ const shortcuts = [
 .tutorial { margin-bottom:12px; padding:10px; border-radius:8px; background:#f2f4ff; line-height:1.7 }
 .tutorial summary { color:var(--primary-strong); cursor:pointer; font-weight:600 }
 .tutorial ol { padding-left:20px; margin-bottom:0 }
-.guides input { width:100%; padding:7px; border:1px solid var(--border); border-radius:7px; margin-top:8px }
+.guides input { width:100%; padding:7px; border:var(--line); border-radius:7px; margin-top:8px }
 .guides details { padding:6px 0; white-space:normal }
 .guides details summary { color:var(--text-primary) }
 .guides details[open] { background: var(--surface); border-radius: 8px; padding: 10px; margin-block: 5px; }
@@ -116,7 +116,7 @@ const shortcuts = [
   padding: 16px;
   overflow: auto;
   color: var(--text-primary);
-  border: 1px solid var(--border-strong);
+  border: var(--line-strong);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 12px 30px rgb(25 31 58 / 18%);
@@ -135,6 +135,6 @@ const shortcuts = [
 }
 details section { position: absolute; top: calc(100% + 8px); right: 0; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin: 12px 0 0; }
-kbd { display: inline-block; font: 500 11px var(--font-sans); color: var(--text-secondary); border: 1px solid var(--border); border-bottom-width: 2px; background: var(--surface-soft); padding: 2px 6px; border-radius: 5px; }
+kbd { display: inline-block; font: 500 11px var(--font-sans); color: var(--text-secondary); border: var(--line); border-bottom-width: 2px; background: var(--surface-soft); padding: 2px 6px; border-radius: 5px; }
 dd { margin: 0; color: var(--text-secondary); }
 </style>

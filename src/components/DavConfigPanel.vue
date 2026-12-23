@@ -66,9 +66,9 @@ onBeforeUnmount(dismiss)
 </template>
 
 <style scoped>
-.config-panel { display: grid; gap: 9px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.config-panel { display: grid; gap: 9px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: var(--line); }
 .actions, button, label, p { display: flex; align-items: center; gap: 7px; }
-button { border: 1px solid var(--border-strong); color: var(--text-secondary); font: 550 12.5px var(--font-sans);
+button { border: var(--line-strong); color: var(--text-secondary); font: 550 12.5px var(--font-sans);
   background: var(--surface); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
 button:hover:enabled { color: var(--primary-strong); background: var(--surface-hover); }
 button:disabled { opacity: .55; cursor: default; }

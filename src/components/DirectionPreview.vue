@@ -56,16 +56,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-dialog { width:min(980px,90vw); padding:24px; background:var(--surface); color:var(--text-primary); border:1px solid var(--border); border-radius:18px; box-shadow:0 20px 70px #19285938 }
+dialog { width:min(980px,90vw); padding:24px; background:var(--surface); color:var(--text-primary); border:var(--line); border-radius:18px; box-shadow:0 20px 70px #19285938 }
 dialog::backdrop { background:#17244a63; backdrop-filter:blur(3px) }
 h3 { margin:0; font-size:18px }
 p { margin:8px 0 20px; color:var(--text-secondary); font-size:13px }
 .directions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
-.directions button { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:min(42vh,360px) auto; align-items:center; gap:12px; padding:12px; cursor:pointer; border:1px solid var(--border-strong); border-radius:12px; background:white; color:var(--text-secondary) }
+.directions button { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:min(42vh,360px) auto; align-items:center; gap:12px; padding:12px; cursor:pointer; border:var(--line-strong); border-radius:12px; background:white; color:var(--text-secondary) }
 .directions button:enabled:hover:not([aria-pressed=true]) { border-color:#a6a7ed; background:#f8f9ff; color:var(--text-primary) }
 .directions button[aria-pressed=true] { border-color:var(--primary-strong); color:var(--primary-strong); background:#f3f4ff; box-shadow:inset 0 0 0 1px currentColor }
 img { width:100%; min-width:0; height:100%; object-fit:contain; border-radius:6px }
-footer { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:16px; border-top:1px solid var(--border) }
+footer { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:16px; border-top:var(--line) }
 footer .button {
   gap: normal; min-width: 84px; min-height: 40px; padding: 0 16px; font-weight: 600;
   transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;

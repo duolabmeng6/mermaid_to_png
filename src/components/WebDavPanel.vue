@@ -373,7 +373,7 @@ h4, h5 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 p, small, time, .hint { color: var(--text-muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; margin: 0; }
 form, form > label, .document-source { display: grid; min-width: 0; gap: 15px; }
 form > label, .document-source { gap: 7px; font-weight: 550; }
-input, button { min-width: 0; min-height: 34px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border-strong); color: var(--text-secondary); font: 550 12px var(--font-sans); background: white; }
+input, button { min-width: 0; min-height: 34px; padding: 6px 11px; border-radius: 8px; border: var(--line-strong); color: var(--text-secondary); font: 550 12px var(--font-sans); background: white; }
 input { width: 100%; height: 38px; font-size: 13px; font-weight: 400; color: var(--text-primary); }
 input::placeholder { color: #78819b; }
 button, .check, .dav-bar, .heading, .remote-row, .dav-dialog header, .dav-dialog footer, .target, .file-name, .choice { display: flex; gap: 7px; align-items: center; }
@@ -395,11 +395,11 @@ button:disabled { opacity: .55; cursor: default; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }
 .search input { width: 275px; height: 36px; padding-left: 34px; }
 .notice { color: #087758; }
-.remote-list { overflow-anchor: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
+.remote-list { overflow-anchor: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-block: var(--line); }
 .heading, .remote-row { padding-inline: 22px; gap: 0; }
 .file-list { height: var(--list-height); padding-top: var(--before); }
 .remote-row { height: var(--row-height); }
-.remote-row + .remote-row { border-top: 1px solid var(--border); }
+.remote-row + .remote-row { border-top: var(--line); }
 .remote-row:hover { background: #fafaff; }
 .heading { padding-block: 0; height: 36px; color: var(--text-muted); font-size: 12px; font-weight: 600; background: var(--surface-soft); position: sticky; top: 0; z-index: 1; }
 .remote-name { display: flex; align-items: center; min-width: 0; flex: 1; gap: 12px; margin-right: 12px; }
@@ -420,7 +420,7 @@ small { margin-top: 4px; display: block; font-size: 11.5px; }
 .error, .notice { padding: 10px 14px; margin: 0 22px 16px; border-radius: 8px; }
 .error { color: #ae263f; background: #fff2f4; }
 .notice { background: #edfaf5; }
-.dav-dialog { width: min(484px, 92vw); padding: 20px 22px; max-height: 92dvh; overflow: auto; color: var(--text-primary); border-radius: 15px; border: 1px solid var(--border); }
+.dav-dialog { width: min(484px, 92vw); padding: 20px 22px; max-height: 92dvh; overflow: auto; color: var(--text-primary); border-radius: 15px; border: var(--line); }
 .dav-dialog::backdrop { background: rgb(19 24 49 / 42%); }
 .dav-dialog .error { margin: 0; }
 .dav-dialog header button { width: 30px; min-height: 30px; }

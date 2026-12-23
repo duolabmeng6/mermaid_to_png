@@ -129,7 +129,7 @@ async function importSettings(event: Event) {
 
 <style scoped>
 .look { margin-bottom: 8px; font-size: 12px; }
-.appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--border); background: white; color: var(--text-secondary); }
+.appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: var(--line); background: white; color: var(--text-secondary); }
 .appearance-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }
 button:hover:enabled, button[aria-pressed='true'] { background: #eeedff; border-color: #a49ceb; color: #5145bd; }
@@ -138,7 +138,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .appearance-files { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
 .appearance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; margin-top: 9px; }
 .appearance-field { display: grid; align-content: start; gap: 4px; font-size: 12px; font-weight: 650; }
-.appearance-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 24px 7px 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 500 13px var(--font-sans); }
+.appearance-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 24px 7px 8px; border: var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: 500 13px var(--font-sans); }
 .appearance-field small { font-size: 11px; font-weight: 400; color: var(--text-faint); line-height: 1.5; }
 .appearance-note, .appearance-message { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-faint); }
 .appearance-message { color: var(--text-primary); }
@@ -146,5 +146,5 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .measure small { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .appearance-presets > button { background: var(--surface-soft); }
 .appearance-presets > button[aria-pressed=true] { background: #eeedff; }
-.appearance-note { padding-top: 7px; border-top: 1px solid var(--border); }
+.appearance-note { padding-top: 7px; border-top: var(--line); }
 </style>

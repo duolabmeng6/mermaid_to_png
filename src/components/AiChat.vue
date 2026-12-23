@@ -382,7 +382,7 @@ function handleKey(event: KeyboardEvent) {
 }
 .ai-chat:not([hidden]) { display: flex; flex-direction: column; }
 header, button, .controls, .reply-label, .waiting, .privacy, .error-actions { display: flex; align-items: center; gap: 6px; }
-header { min-height: 54px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--border); gap: 4px; }
+header { min-height: 54px; padding: 0 12px 0 18px; border-bottom: var(--line); gap: 4px; }
 h2, h3, p, pre { margin: 0; }
 .sparkle { color: var(--primary-strong); margin-right: 4px; }
 h2 { font-size: 15px; flex: none; }
@@ -403,7 +403,7 @@ button:hover:enabled { background: var(--surface-hover); color: var(--primary-st
 }
 h3 { margin-top: 12px; font-size: 18px; letter-spacing: -.3px; }
 .welcome p { font-size: 12.5px; color: var(--text-faint); margin: 6px 0 14px; }
-.example { justify-content: flex-start; width: 100%; padding: 9px 12px; text-align: left; gap: 11px; margin-top: 8px; border-radius: 11px; border: 1px solid var(--border); background: white; }
+.example { justify-content: flex-start; width: 100%; padding: 9px 12px; text-align: left; gap: 11px; margin-top: 8px; border-radius: 11px; border: var(--line); background: white; }
 .example:hover:enabled { background: #fafaff; border-color: #c5c5fa; }
 .example.picked:enabled { background: #f2f2ff; border-color: #8884ed; }
 .example [role="status"] { flex: none; color: #514ce4; font-size: 12px; }
@@ -426,7 +426,7 @@ header button.new-chat { flex: none; gap: 4px; width: auto; padding: 0 7px; font
 .reference-check p { width: 100%; font-weight: 600; }
 .reference-check button { padding: 6px 10px; background: white; border: 1px solid #d6dcf4; border-radius: 8px; color: #424e70; }
 .reference-check button:first-of-type { color: white; background: var(--primary-strong); border-color: transparent; }
-.composer { padding: 12px 11px 9px; border: 1px solid var(--border-strong); border-radius: 13px; }
+.composer { padding: 12px 11px 9px; border: var(--line-strong); border-radius: 13px; }
 .composer:focus-within { border-color: #9596f5; box-shadow: 0 0 0 3px #6061ed10; }
 textarea {
   display: block; width: 100%; min-height: 46px; max-height: min(110px, 22dvh); font: 13.5px/1.6 var(--font-sans);

@@ -103,14 +103,14 @@ defineExpose({ open })
   background: radial-gradient(#dfe3ef 1px, transparent 1px) center / 13px 13px var(--surface-soft);
 }
 .color-preview {
-  max-width: 100%; padding: 9px 22px; border: 1px solid var(--border-strong); border-radius: 8px;
+  max-width: 100%; padding: 9px 22px; border: var(--line-strong); border-radius: 8px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; background: white;
 }
 .fields, .sizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .sizes { grid-template-columns: 1fr 1fr; }
 .color-field {
   display: flex; align-items: center; gap: 6px; margin-top: 7px; padding: 6px 9px;
-  border: 1px solid var(--border-strong); border-radius: 8px;
+  border: var(--line-strong); border-radius: 8px;
 }
 .color-field:focus-within, .color-field:hover { border-color: var(--primary); }
 .color-field input[type=color] { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }

@@ -29,7 +29,7 @@ watch(() => props.diagram.code, () => { ready.value = false })
 header, footer, button { display:flex; gap:8px; align-items:center }
 header { color:var(--primary-strong); font-weight:650 }
 p { margin:0; font-size:13px; color:var(--text-secondary) }
-button { padding:9px 14px; font:600 13px var(--font-sans); color:var(--text-secondary); background:white; border:1px solid var(--border); border-radius:9px; cursor:pointer }
+button { padding:9px 14px; font:600 13px var(--font-sans); color:var(--text-secondary); background:white; border:var(--line); border-radius:9px; cursor:pointer }
 button:first-child { margin-right:auto }
 .use { background:var(--primary-strong); color:white }
 button:disabled { opacity:.5; cursor:default }

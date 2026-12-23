@@ -54,7 +54,7 @@ async function copy() {
 .dav-address { position: relative; }
 .address-row {
   display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px;
-  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px;
+  background: var(--surface); border: var(--line-strong); border-radius: 10px;
 }
 .address-row:has(textarea:focus) { border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; }
 .address-row textarea {

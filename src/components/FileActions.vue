@@ -43,12 +43,12 @@ async function toggle() {
 .more:enabled:hover, .more[aria-expanded=true], .file-actions :slotted(button:hover:enabled) { background: var(--surface-hover); color: var(--primary-strong); }
 .file-actions {
   position: fixed; inset: auto; z-index: 100; padding: 5px; margin: 0; width: 154px;
-  border: 1px solid var(--border); border-radius: 11px; background: var(--surface);
+  border: var(--line); border-radius: 11px; background: var(--surface);
   box-shadow: 0 9px 29px #17204221, 0 1px 4px #1720420c;
 }
 .file-actions :slotted(button) { width: 100%; justify-content: flex-start; padding: 7px 10px; min-height: 34px; }
 .file-actions :slotted(button:focus-visible) { outline-offset: -2px; }
 .file-actions :slotted(button.danger) { color: #b82942; }
 .file-actions :slotted(button.danger:hover:enabled) { background: #fff0f3; color: #a71b34; }
-.file-actions :slotted(hr) { border: none; border-top: 1px solid var(--border); margin: 4px; }
+.file-actions :slotted(hr) { border: none; border-top: var(--line); margin: 4px; }
 </style>

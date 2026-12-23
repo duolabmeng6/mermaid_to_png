@@ -90,13 +90,13 @@ function choose(item: DiagramExample) {
 </template>
 
 <style scoped>
-dialog { width: min(1020px, 92vw); padding: 0; border: 1px solid var(--border); border-radius: 18px; color: var(--text-primary); box-shadow: 0 24px 80px #18204936; }
+dialog { width: min(1020px, 92vw); padding: 0; border: var(--line); border-radius: 18px; color: var(--text-primary); box-shadow: 0 24px 80px #18204936; }
 dialog::backdrop { background: #151a365e; backdrop-filter: blur(3px); }
 header, nav, label, strong, button { display: flex; align-items: center; gap: 9px; }
 header { padding: 20px 24px 14px; color: var(--primary-strong); }
 h2 { font-size: 18px; color: var(--text-primary); margin: 0; }
 .kind { width: 180px; margin-left: 12px; }
-label { margin-left: auto; border: 1px solid var(--border); padding: 8px 12px; border-radius: 9px; color: var(--text-muted); }
+label { margin-left: auto; border: var(--line); padding: 8px 12px; border-radius: 9px; color: var(--text-muted); }
 label:focus-within { border-color: var(--primary); }
 input { border: none; outline: none; font: inherit; }
 button { background: transparent; font: 550 13px var(--font-sans); border: none; color: var(--text-secondary); cursor: pointer; padding: 8px 12px; border-radius: 8px; }
@@ -105,10 +105,10 @@ nav button { gap: 5px; padding-inline: 9px; }
 nav span { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
 nav { padding: 0 24px 14px; gap: 4px; flex-wrap: wrap; }
 .samples { height: min(520px, 60dvh); padding: 18px 22px; background: var(--surface-soft); display: grid; grid-template-columns: repeat(auto-fill,minmax(210px,1fr)); align-content: start; gap: 14px; overflow: auto; }
-.samples > button { display: block; min-width: 0; background: white; border-radius: 12px; padding: 0; border: 1px solid var(--border); }
+.samples > button { display: block; min-width: 0; background: white; border-radius: 12px; padding: 0; border: var(--line); }
 .samples > button:hover { border-color: var(--primary); box-shadow: 0 4px 16px #4444ab16; }
 img { display: block; width: 100%; height: 144px; object-fit: contain; padding: 14px; }
-strong { padding: 11px 12px; text-align: left; min-height: 56px; justify-content: space-between; border-top: 1px solid var(--border); }
+strong { padding: 11px 12px; text-align: left; min-height: 56px; justify-content: space-between; border-top: var(--line); }
 small { flex: none; }
 small, footer { color: var(--text-muted); font: 400 12px var(--font-sans); }
 footer { padding: 12px 24px; }

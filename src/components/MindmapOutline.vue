@@ -53,7 +53,7 @@ watch(() => props.nodes, () => { focused.value = Math.min(focused.value, Math.ma
 </template>
 
 <style scoped>
-.mindmap-outline { box-sizing: border-box; flex: 0 0 clamp(178px, 28%, 240px); min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: var(--surface-soft); color: var(--text-secondary); }
+.mindmap-outline { box-sizing: border-box; flex: 0 0 clamp(178px, 28%, 240px); min-height: 0; overflow: auto; border-right: var(--line); background: var(--surface-soft); color: var(--text-secondary); }
 header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; font-size: 12px; }
 p { margin: 0; padding: 0 12px 10px; color: var(--text-faint); font-size: 11px; line-height: 1.5; }
 button { border: 0; border-radius: 4px; display: grid; place-items: center; padding: 3px; background: transparent; color: var(--text-secondary); font: 12px var(--font-sans); cursor: pointer; }

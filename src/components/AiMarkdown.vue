@@ -77,17 +77,17 @@ li + li, li :is(ul, ol) { margin-top: 4px; }
 .checked::marker { content: '☑  '; }
 .unchecked::marker { content: '☐  '; }
 blockquote { border-left: 3px solid #c2c5ff; padding: 5px 10px; background: var(--surface-soft); }
-hr { border: none; border-top: 1px solid var(--border); }
+hr { border: none; border-top: var(--line); }
 a { color: var(--primary-strong); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 code { font: 12px/1.6 ui-monospace, Consolas, monospace; }
 :not(pre) > code { padding: 2px 4px; border-radius: 4px; background: #eeefff; color: #413ba7; }
-pre, .table-wrap { overflow-x: auto; scrollbar-width: thin; border: 1px solid var(--border); border-radius: 8px; }
+pre, .table-wrap { overflow-x: auto; scrollbar-width: thin; border: var(--line); border-radius: 8px; }
 pre { padding: 9px 11px; background: var(--surface-soft); color: var(--text-primary); }
 table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
 th, td { padding: 5px 9px; min-width: 5em; }
 th { background: var(--surface-soft); color: var(--text-primary); }
-td { border-top: 1px solid var(--border); }
+td { border-top: var(--line); }
 :is(.markdown, blockquote, li) > :first-child { margin-top: 0; }
 :is(.markdown, blockquote, li) > :last-child { margin-bottom: 0; }
 </style>

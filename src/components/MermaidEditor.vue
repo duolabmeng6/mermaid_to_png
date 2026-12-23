@@ -331,7 +331,7 @@ watch(() => props.modelValue, value => {
 .editor-header-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; min-width: 0; margin-left: auto; }
 .collapse-button {
   display: flex; gap: 3px; font-size: 12px; justify-content: center; place-items: center; flex: 0 0 30px; width: 30px;
-  height: 30px; padding: 0; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px;
+  height: 30px; padding: 0; color: var(--text-secondary); border: var(--line); border-radius: 8px;
   background: var(--surface); cursor: pointer;
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
@@ -340,7 +340,7 @@ watch(() => props.modelValue, value => {
 .collapse-button:is(:hover, :focus-visible):enabled { color: var(--primary-strong); border-color: #bbb6f6; background: #f8f7ff; }
 .editor-content { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
 .render-status {
-  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 4px 8px; border: 1px solid var(--border);
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 4px 8px; border: var(--line);
   border-radius: 999px; color: var(--text-muted); background: var(--surface-soft); font-size: 12px; font-weight: 650;
 }
 .render-status.is-valid { color: #13795b; border-color: transparent; background: #effbf7; }
@@ -348,7 +348,7 @@ watch(() => props.modelValue, value => {
 .render-status.is-loading { color: var(--primary-strong); border-color: #d9d6ff; background: #f4f3ff; }
 .example-bar {
   display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px;
-  border-bottom: 1px solid var(--border); background: var(--surface-soft);
+  border-bottom: var(--line); background: var(--surface-soft);
 }
 .example-count { background: #dedfff; padding: 1px 5px; border-radius: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .example-label:hover { background: #e3e4ff; }
@@ -380,7 +380,7 @@ watch(() => props.modelValue, value => {
 }
 .line-gutter {
   width: max(var(--gutter-width, 52px), calc(var(--digits) * 1ch + 22px)); overflow: clip; white-space: pre;
-  text-align: right; padding-right: 14px; color: var(--text-faint); border-right: 1px solid var(--border);
+  text-align: right; padding-right: 14px; color: var(--text-faint); border-right: var(--line);
   background: var(--surface-soft); user-select: none;
 }
 .code-input {
@@ -407,7 +407,7 @@ watch(() => props.modelValue, value => {
 .error-card pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.55 "SFMono-Regular", Consolas, monospace; }
 .editor-footer {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; padding: 8px 14px;
-  color: var(--text-faint); border-top: 1px solid var(--border); background: var(--surface-soft); font-size: 11.5px;
+  color: var(--text-faint); border-top: var(--line); background: var(--surface-soft); font-size: 11.5px;
 }
 .editor-footer span { display: inline-flex; align-items: center; }
 .editor-footer span:first-child { margin-left: 39px; }

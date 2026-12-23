@@ -140,9 +140,9 @@ async function apply(newDocument: boolean, reviewed = false) {
 </template>
 
 <style scoped>
-.proposal { margin-top: 9px; border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; background: white; }
+.proposal { margin-top: 9px; border: var(--line-strong); border-radius: 12px; overflow: hidden; background: white; }
 header, .actions, button, .loading, .actions span { display: flex; align-items: center; gap: 5px; }
-header { padding: 6px 8px; background: var(--surface-soft); border-bottom: 1px solid var(--border); }
+header { padding: 6px 8px; background: var(--surface-soft); border-bottom: var(--line); }
 button, .actions span { font-size: 12px; font-weight: 550; }
 button { justify-content: center; padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); border-radius: 7px; cursor: pointer; }
 button:hover:enabled { color: var(--primary-strong); background: #eef0ff; }
@@ -153,7 +153,7 @@ button.image { display: block; width: 100%; height: 186px; padding: 9px 12px; cu
 button.image:hover:enabled { background: #fafbff; }
 img { width: 100%; height: 100%; object-fit: contain; }
 pre { margin: 0; padding: 12px; max-height: 186px; overflow: auto; white-space: pre; color: #303954; font: 12px/1.6 Consolas, monospace; overscroll-behavior: contain; }
-.actions { justify-content: flex-end; padding: 9px; gap: 8px; border-top: 1px solid var(--border); }
+.actions { justify-content: flex-end; padding: 9px; gap: 8px; border-top: var(--line); }
 .actions button { min-height: 31px; border-color: var(--border); padding-inline: 10px; }
 .actions span { padding-inline: 9px; color: #067151; }
 .actions .history { margin-right: auto; color: var(--text-muted); }

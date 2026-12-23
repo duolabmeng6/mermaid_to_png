@@ -204,7 +204,7 @@ p { margin: 0; font-size: 12px; color: var(--text-faint); line-height: 1.6; }
 .field { display: grid; gap: 7px; min-width: 0; }
 strong { font-size: 13px; font-weight: 600; }
 strong span { font-weight: 400; margin-left: 3px; font-size: 12px; color: var(--text-faint); }
-button { justify-content: center; padding: 0 13px; border: 1px solid var(--border-strong); background: white; border-radius: 8px; height: 35px; color: var(--text-secondary); font-weight: 550; font-size: 12.5px; cursor: pointer; }
+button { justify-content: center; padding: 0 13px; border: var(--line-strong); background: white; border-radius: 8px; height: 35px; color: var(--text-secondary); font-weight: 550; font-size: 12.5px; cursor: pointer; }
 button:hover:enabled { background: var(--surface-hover); }
 button:disabled { cursor: wait; opacity: .65; }
 .service-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -216,7 +216,7 @@ button:disabled { cursor: wait; opacity: .65; }
 .providers button { padding: 0 6px; height: 31px; flex: auto; font-size: 12px; border: none; background: transparent; }
 .providers button:hover:enabled { color: var(--primary-strong); }
 .providers button[aria-pressed=true]:enabled { color: var(--primary-strong); background: white; box-shadow: 0 1px 4px #26305919; }
-.field input { width: 100%; height: 38px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border-strong); color: var(--text-primary); font: 13px var(--font-sans); }
+.field input { width: 100%; height: 38px; padding: 0 11px; border-radius: 8px; border: var(--line-strong); color: var(--text-primary); font: 13px var(--font-sans); }
 .key-field { position: relative; }
 .key-field input { padding-right: 40px; }
 button.icon { height: 30px; width: 30px; padding: 0; border: 0; background: transparent; }

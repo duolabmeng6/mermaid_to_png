@@ -54,10 +54,10 @@ onMounted(() => dialog.value?.showModal())
 .comparison { padding: 0; width: min(740px, 92vw); color: var(--text-primary); font: 13px/1.6 var(--font-sans); }
 .comparison[open] { display: flex; flex-direction: column; max-height: min(760px, 86dvh); }
 header, footer { display: flex; align-items: center; gap: 9px; padding: 14px 20px; }
-header { border-bottom: 1px solid var(--border); font-size: 16px; font-weight: 650; }
+header { border-bottom: var(--line); font-size: 16px; font-weight: 650; }
 header button { margin-left: auto; border: 0; display: grid; padding: 5px; }
 section { overflow: auto; overscroll-behavior: contain; padding: 8px 22px; overflow-wrap: anywhere; }
-button { cursor: pointer; background: white; color: var(--text-secondary); border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 14px; font: inherit; font-weight: 600; }
+button { cursor: pointer; background: white; color: var(--text-secondary); border: var(--line-strong); border-radius: 8px; padding: 7px 14px; font: inherit; font-weight: 600; }
 button:disabled { opacity: .6; }
 button:hover:enabled { background: var(--surface-soft); }
 .assets { padding: 11px 15px; margin: 10px 0; border-radius: 10px; color: #08745c; background: #eefaf5; }
@@ -65,7 +65,7 @@ button:hover:enabled { background: var(--surface-soft); }
 p { margin: 4px 0; }
 .hint, small { color: var(--text-muted); }
 .hint { padding-block: 8px; }
-.group { display: grid; grid-template-columns: 114px minmax(0, 1fr); padding: 11px 0; border-bottom: 1px solid var(--border); }
+.group { display: grid; grid-template-columns: 114px minmax(0, 1fr); padding: 11px 0; border-bottom: var(--line); }
 .group strong { color: var(--primary-strong); }
 .added strong { color: #08745c; }
 .removed strong, .danger { color: #ae3045; }
@@ -76,7 +76,7 @@ li + li { margin-top: 5px; }
 summary { padding: 12px 0; cursor: pointer; color: var(--primary-strong); }
 .sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 pre { background: var(--surface-soft); padding: 10px; border-radius: 8px; font: 12px/1.7 monospace; max-height: 250px; overflow: auto; white-space: pre-wrap; }
-footer { justify-content: flex-end; border-top: 1px solid var(--border); }
+footer { justify-content: flex-end; border-top: var(--line); }
 footer span { margin-right: auto; color: #97430f; }
 .primary { color: white; background: var(--primary-strong); border-color: transparent; }
 .primary:hover:enabled { background: #413fc5; }

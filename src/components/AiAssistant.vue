@@ -85,7 +85,7 @@ onBeforeUnmount(() => {
 .ai-loading {
   position: fixed; z-index: 60; left: 20px; bottom: 62px;
   display: flex; align-items: center; gap: 8px; padding: 12px 16px;
-  background: white; border: 1px solid var(--border); border-radius: 12px;
+  background: white; border: var(--line); border-radius: 12px;
   box-shadow: 0 4px 20px #20265218; font-size: 13px;
 }
 .ai-launcher {

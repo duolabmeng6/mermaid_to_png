@@ -696,12 +696,12 @@ async function submitAction() {
   align-items: center;
   gap: 8px;
 }
-.document-bar { flex: 1; min-width: 0; padding-left: 18px; border-left: 1px solid var(--border); }
+.document-bar { flex: 1; min-width: 0; padding-left: 18px; border-left: var(--line); }
 button, input {
   min-height: 31px;
   padding: 5px 9px;
   color: var(--text-secondary);
-  border: 1px solid var(--border-strong);
+  border: var(--line-strong);
   border-radius: 7px;
   background: var(--surface);
   font: 500 12px var(--font-sans);
@@ -721,7 +721,7 @@ dialog {
   white-space: normal;
   overflow: hidden;
   color: var(--text-primary);
-  border: 1px solid var(--border);
+  border: var(--line);
   border-radius: 16px;
   background: var(--surface);
   box-shadow: 0 24px 80px #161c4230;
@@ -731,7 +731,7 @@ dialog::backdrop { background: rgb(19 24 49 / 44%); }
 .manager { width: min(1032px, 94vw); height: min(610px, 100dvh - 76px); }
 .manager[open] { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
 .manager-content, aside { display: flex; flex-direction: column; min-height: 0; }
-aside { padding: 24px 13px 16px; background: var(--surface-soft); border-right: 1px solid var(--border); }
+aside { padding: 24px 13px 16px; background: var(--surface-soft); border-right: var(--line); }
 aside h3 { display: flex; align-items: center; gap: 9px; padding-left: 12px; margin-bottom: 31px; font-size: 17px; }
 aside h3 svg { color: var(--primary-strong); }
 aside button, .utilities a {
@@ -741,7 +741,7 @@ aside button, .utilities a {
 aside button[aria-pressed=true] { background: #e9eaff; color: #4845ca; font-weight: 650; }
 aside button span, aside button i { margin-left: auto; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 aside button i { width: 7px; height: 7px; background: #0e9e76; border-radius: 50%; }
-aside hr { border: none; border-top: 1px solid var(--border); margin: 14px 10px; }
+aside hr { border: none; border-top: var(--line); margin: 14px 10px; }
 .utilities { margin-top: auto; }
 .utilities a { display: flex; align-items: center; color: var(--text-secondary); text-decoration: none; }
 .utilities a:hover { background: var(--surface-hover); color: var(--primary-strong); }
@@ -768,7 +768,7 @@ button.destructive:hover:not(:disabled) { color: white; background: #981431; }
 .search { position: relative; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }
 .search input { width: 275px; height: 36px; padding-left: 34px; font-size: 13px; }
-.document-list { overflow-anchor: none; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); }
+.document-list { overflow-anchor: none; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: var(--line); }
 table { height: calc(36px + var(--list-height)); table-layout: fixed; width: 100%; border-spacing: 0; text-align: left; }
 thead { position: sticky; top: 0; background: var(--surface-soft); }
 th { height: 36px; color: var(--text-faint); font-size: 12px; font-weight: 600; }
@@ -785,7 +785,7 @@ th:first-child, td:first-child { padding-left: 22px; }
 tbody::before, tbody::after { display: table-row; content: ''; height: var(--before); }
 tbody::after { height: var(--after); }
 td { height: var(--row-height); padding-block: 0; padding-right: 14px; }
-tr + tr td { border-top: 1px solid var(--border); }
+tr + tr td { border-top: var(--line); }
 tbody tr:hover { background: #fafaff; }
 .doc-info .thumbnail { flex: none; width: 68px; height: 46px; padding: 0; border: 0; border-radius: 10px; cursor: zoom-in; }
 .thumbnail .mini { padding: 2px; font-size: 11px; overflow: hidden; }
@@ -812,7 +812,7 @@ time, footer { color: var(--text-faint); font-size: 12px; }
 .row-actions > .row-upload:hover:enabled { background: #e2e5ff; }
 .cloud-choice {
   display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 12px 13px;
-  background: var(--surface-soft); border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-soft); border: var(--line); border-radius: 10px;
   color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .cloud-choice:has(:checked) { border-color: #b4b6fa; background: #f4f4ff; }
@@ -825,9 +825,9 @@ footer { padding-block: 13px; font-size: 11.5px; gap: 6px; }
 footer [role=status] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 footer [role=alert] { white-space: normal; overflow-wrap: anywhere; }
 .clear-all { border-color: transparent; padding-inline: 3px; }
-.transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: 1px solid var(--border); padding-left: 10px; }
+.transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: var(--line); padding-left: 10px; }
 .transfers button { padding-inline: 5px; color: var(--text-secondary); border-color: transparent; }
-.count { border-right: 1px solid var(--border); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
+.count { border-right: var(--line); padding-right: 12px; margin-right: 4px; white-space: nowrap; }
 .action-dialog { width: 460px; padding: 24px; }
 .action-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
 .match-details { display: flex; gap: 12px; align-items: center; padding: 14px; margin: 14px 0 10px; border-radius: 12px; background: var(--surface-soft); }
@@ -842,7 +842,7 @@ dialog input:focus-visible { outline: none; border-color: var(--primary); box-sh
 .name-field input[aria-invalid=true] { border-color: #b82942; }
 fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 8px; }
-fieldset label { display: flex; align-items: center; justify-content: center; gap: 7px; flex-direction: column; padding: 18px 4px; border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer; }
+fieldset label { display: flex; align-items: center; justify-content: center; gap: 7px; flex-direction: column; padding: 18px 4px; border: var(--line-strong); border-radius: 8px; cursor: pointer; }
 fieldset label:hover { background: var(--surface-soft); border-color: #b3b9e4; }
 fieldset label:has(:checked) { border-color: var(--primary); color: var(--primary-strong); background: #f4f3ff; }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }

@@ -120,7 +120,7 @@ label svg { color: var(--primary-strong); }
 header > span { margin-right: auto; color: var(--primary-strong); background: #eeeefe; font-size: 11px; padding: 1px 7px; border-radius: 6px; }
 p, small, .feedback { margin: 0; color: var(--text-faint); font-size: 12px; line-height: 1.6; }
 textarea {
-  flex: 1; min-height: 0; resize: none; border: 1px solid var(--border-strong); border-radius: 10px;
+  flex: 1; min-height: 0; resize: none; border: var(--line-strong); border-radius: 10px;
   padding: 12px 15px; color: var(--text-primary); font: 13px/1.8 var(--font-sans);
   scrollbar-width: thin; overscroll-behavior: contain; overflow-wrap: anywhere;
 }
@@ -130,7 +130,7 @@ textarea[aria-invalid=true] { border-color: #d6586b; box-shadow: none; }
 .feedback span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 [role=alert], .warn { color: #b62942; }
 button { font: 550 12.5px var(--font-sans); cursor: pointer; background: white; color: var(--text-secondary);
-  border: 1px solid var(--border-strong); height: 35px; padding: 0 13px; border-radius: 8px; }
+  border: var(--line-strong); height: 35px; padding: 0 13px; border-radius: 8px; }
 button:hover:enabled { background: var(--surface-hover); }
 button:disabled { opacity: .5; cursor: default; }
 .locate, .reset, .overwrite { border: none; color: var(--primary-strong); height: 29px; padding: 0 7px; }
