@@ -4,6 +4,29 @@ import * as fc from 'fast-check'
 import { readFile } from 'node:fs/promises'
 
 await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg }) => {
+  // Check scheduling, not a wall-clock threshold on a busy CI machine.
+  const first = 'flowchart TD\nA["审核0"] --> B'
+  await load(first)
+  await page.evaluate(() => {
+    window.typingDelays = 0
+    window.originalTimeout = window.setTimeout
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay === 100) window.typingDelays++
+      return window.originalTimeout(fn, delay, ...args)
+    }
+  })
+  await node('A').dblclick()
+  await inline.fill('审核1')
+  await inline.press('Enter')
+  await node('A').filter({ hasText: '审核1' }).waitFor()
+  assert.equal(await page.evaluate(() => window.typingDelays), 0)
+  await editor.focus()
+  await editor.evaluate((area, index) => area.setSelectionRange(index, index + 1), first.indexOf('0'))
+  await page.keyboard.type('2')
+  await node('A').filter({ hasText: '审核2' }).waitFor()
+  assert.equal(await page.evaluate(() => window.typingDelays), 1)
+  await page.evaluate(() => { window.setTimeout = window.originalTimeout })
+  console.log('Canvas commits render immediately and source typing remains debounced')
   const chars = fc.constantFrom(
     'A"B',
     '中文[预算](一)',

@@ -169,7 +169,7 @@ watch([activeDiagramCode, previewTarget, activeDiagramIndex, loadedRevision], (
   restoreViews(chartViews, target !== oldTarget)
   draftNode.value = undefined
 }, { flush: 'sync' })
-const { preview, errorMessage, isRendering, lastGood, retry } = useMermaidRenderer(
+const { preview, errorMessage, isRendering, lastGood, retry, markInput } = useMermaidRenderer(
   viewCode,
   theme,
   layout,
@@ -225,6 +225,10 @@ function updateSource(source: string, caret?: number, history = false) {
   if (views) {
     const editing = history || caret !== undefined ? activeDiagramIndex.value : undefined
     restoreViews(moveChartViews(views, previous, diagrams.value, editing))
+  }
+  if (caret !== undefined && !history) {
+    markInput()
+    renderedFull.markInput()
   }
 }
 

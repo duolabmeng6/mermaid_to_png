@@ -155,6 +155,18 @@ try {
       '', () => editor.fill(graph), 'input')
     assert.equal(await page.locator('.edge-hit-area').count(), 100)
   }
+  // A one-character edit committed on the canvas must not wait for
+  // additional keystrokes in the source editor. Each label is uncached.
+  const target = '.diagram .is-node-editable[data-id="Review"]'
+  const inline = page.locator('.inline-node-editor')
+  await editor.fill('flowchart TD\nReview["审核0"] --> Done[归档]')
+  for (let i = 1; i <= 7; i++) {
+    const text = '审核' + i
+    await page.locator(target).dblclick()
+    await inline.fill(text)
+    await timers('rename', '.inline-node-editor', target, text, () => inline.press('Enter'), 'keydown')
+    assert.ok((await editor.inputValue()).includes(text))
+  }
   assert.deepEqual(errors, [])
   for (const [name, timings] of Object.entries(samples))
     console.log(name, median(timings), JSON.stringify(timings))

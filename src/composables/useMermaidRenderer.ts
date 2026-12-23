@@ -114,9 +114,16 @@ export function useMermaidRenderer(
   const errorMessage = ref('')
   const isRendering = ref(false)
 
+  // Only incremental edits in the source textarea need a typing delay.
+  // A committed node/edge label or an undo is already a complete edit.
+  let input: string | undefined
+  function markInput() { input = code.value }
+
   // The document bar restores the saved document before this hook runs.
   onMounted(() => {
     watch([code, theme, layout, nodeSizing, target, attempt], ([source, selectedTheme, selectedLayout, sizing, owner], previous, cleanup) => {
+      const typed = input === source
+      input = undefined
       const switched = owner !== previous[4]
       const empty = !source.trim()
       if (switched || empty) {
@@ -149,14 +156,14 @@ export function useMermaidRenderer(
           isRendering.value = false
         },
       )
-      const delay = !switched && isSmallEdit(previous[0], source)
+      const delay = typed && !switched && isSmallEdit(previous[0], source)
       const timer = delay ? window.setTimeout(run, RENDER_DELAY) : undefined
       cleanup(() => { controller.abort(); window.clearTimeout(timer) })
       if (!delay) void run()
     }, { immediate: true })
   })
 
-  return { preview, errorMessage, isRendering, lastGood, retry: () => attempt.value++ }
+  return { preview, errorMessage, isRendering, lastGood, markInput, retry: () => attempt.value++ }
 }
 
 async function renderDiagram(
