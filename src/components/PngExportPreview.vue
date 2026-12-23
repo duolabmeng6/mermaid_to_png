@@ -2,7 +2,7 @@
 import { useLazyDialog } from '../composables/useLazyDialog'
 import { Copy, Download, Image, Scan, Check, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { saveBlob, getPngOptions, createPngBlob } from '../utils/exportDiagram'
+import { saveBlob, getPngOptions, createPngBlob, calculateCanvasSize } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 import ExportNameField from './ExportNameField.vue'
 import StudioSelect from './StudioSelect.vue'
@@ -59,9 +59,31 @@ function chooseUse(item: typeof uses[number]) {
 
 // Keep one small decoded default preview for quick reopens. A large canvas
 // can compress to a tiny PNG, so cap the pixel count as well as the blob.
+const maxPreviewPixels = 4_000_000
 let reusable = false
 let expiry: number
+let pending: number
+function cancelPrepare() { clearTimeout(pending) }
+
+const defaults = () => getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
+
+// A brief pass over the button should cost nothing. Once the pointer or
+// keyboard settles, a click can join the same small local encoding job.
+function prepare() {
+  cancelPrepare()
+  if (props.disabled || busy.value || reusable || props.svg.length > 256_000) return
+  pending = window.setTimeout(() => {
+    if (!props.dimensions || dialog.value?.open || document.hidden) return
+    const { scales, scale, padding } = defaults()
+    if (!scales.length) return
+    const { width, height } = calculateCanvasSize(props.dimensions, scale, padding)
+    if (width * height <= maxPreviewPixels)
+      void createPngBlob(props.svg, scale, props.backgroundColor, padding).catch(() => {})
+  }, 80)
+}
+
 function releaseImage() {
+  cancelPrepare()
   clearTimeout(expiry)
   reusable = false
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
@@ -97,7 +119,7 @@ async function renderPreview() {
     if (current !== revision) return
     previewBlob = blob
     imageUrl.value = URL.createObjectURL(blob)
-    reusable = size.width * size.height <= 4_000_000 && blob.size <= 1024 * 1024
+    reusable = size.width * size.height <= maxPreviewPixels && blob.size <= 1024 * 1024
     summary.value = `${size.width} × ${size.height} px · ${blob.size < 1024 * 1024 ? `${Math.ceil(blob.size / 1024)} KB` : `${(blob.size / 1024 / 1024).toFixed(1)} MB`}`
   } catch (cause) {
     if (current === revision) error.value = cause instanceof Error ? cause.message : '生成 PNG 失败。'
@@ -128,7 +150,8 @@ async function saveEditable() {
 async function open() {
   editable.value = false
   if (props.disabled || busy.value) return
-  const next = getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
+  cancelPrepare()
+  const next = defaults()
   clearTimeout(expiry)
   const reuse = reusable && scale.value === next.scale && padding.value === next.padding
   actualSize.value = false
@@ -166,7 +189,10 @@ defineExpose({ open })
 </script>
 
 <template>
-  <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled || busy" @click="open"><Download :size="15" aria-hidden="true" />导出 PNG</button>
+  <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled || busy"
+    @pointerenter="prepare" @focus="prepare" @pointerleave="cancelPrepare" @blur="cancelPrepare" @click="open">
+    <Download :size="15" aria-hidden="true" />导出 PNG
+  </button>
   <dialog v-if="mounted" ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="closed">
     <header>
       <Image :size="20" aria-hidden="true" />

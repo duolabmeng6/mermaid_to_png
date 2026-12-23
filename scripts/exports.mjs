@@ -157,6 +157,11 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await cards.nth(i).click()
     await ready()
     await pick(background, transparent ? 'transparent' : 'white')
+    if (!saved.size) {
+      await png.hover()
+      await page.waitForFunction(() => window.encodes > 0)
+      assert.equal(await dialog.count(), 0)
+    }
     await png.click()
     await link.waitFor()
     const previewUrl = await link.getAttribute('href')
