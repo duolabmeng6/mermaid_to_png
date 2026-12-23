@@ -79,8 +79,10 @@ describe('渲染入口与原生配置集成', () => {
   })
   it('不同任务使用独立配置，保留严格模式并恢复自动配置', async () => {
     await renderMermaidDiagram('flowchart LR\n A', 'default', 'source', readDiagramAppearance({ width: 280 }))
+    expect(lastConfig().flowchart.wrappingWidth).toBe(280)
+    mocked.initialize.mockClear() // This test can be the first import of the lazy engine.
     await renderMermaidDiagram('flowchart LR\n B', 'dark')
-    const second = mocked.render.mock.calls[1][2].config
+    const second = lastConfig()
     expect(mocked.initialize).not.toHaveBeenCalled()
     expect(second.theme).toBe('dark')
     expect(second.securityLevel).toBe('strict')
@@ -98,6 +100,7 @@ describe('渲染入口与原生配置集成', () => {
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
     controller.abort()
     await rejected
+    expect(mocked.initialize).not.toHaveBeenCalled()
     expect(mocked.render).not.toHaveBeenCalled()
   })
   it('渲染失败后仍可处理新图，并为每次渲染生成独立 SVG 标识', async () => {
