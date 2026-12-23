@@ -11,6 +11,7 @@ const data = { browser: browser.version(), viewport, engines: {} }
 const plans = [
   { engine: 'dagre11', url: process.env.STUDIO_V11_URL || 'http://127.0.0.1:5428/layout-bench.html', mode: 'dagre' },
   { engine: 'layered13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'layered' },
+  { engine: 'studio13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'studio' },
   { engine: 'elk13', url: process.env.STUDIO_V13_URL || 'http://127.0.0.1:5429/layout-bench.html', mode: 'elk' },
 ]
 const median = values => [...values].sort((a,b) => a-b)[Math.floor(values.length / 2)]
@@ -24,8 +25,50 @@ async function open(url) {
 async function measure(page, mode, input) {
   return page.evaluate(async ({mode, input}) => window.layoutBench(mode,input), {mode,input})
 }
+// Follow the same three branches through a join, a feedback loop and adding a child.
+async function checkOrder(page, mode) {
+  return page.evaluate(async mode => {
+    const scores = { pairs: 0, before: 0, after: 0, stable: 0 }
+    const host = document.createElement('div')
+    document.body.append(host)
+    for (const dir of ['TD', 'BT', 'LR', 'RL']) {
+      for (const sequence of ['ABC', 'ACB', 'BAC', 'BCA', 'CAB', 'CBA']) {
+        for (const back of [false, true]) {
+          const source = ['flowchart ' + dir, 'P[审批]', 'C', 'A', 'B',
+            ...Array.from(sequence, id => 'P --> ' + id), 'A --> D', 'C --> D', ...(back ? ['D --> P'] : [])]
+          async function order(extra = []) {
+            const { svg } = await window.layoutBench(mode, source.concat(extra).join('\n'))
+            host.innerHTML = svg
+            const coordinate = id => {
+              const node = host.querySelector('g.node[data-id="' + id + '"],g.node[id^="bench-flowchart-' + id + '-"]')
+              const box = node.getBoundingClientRect()
+              return dir === 'LR' || dir === 'RL' ? box.y + box.height / 2 : box.x + box.width / 2
+            }
+            return [...sequence].sort((a, b) => coordinate(a) - coordinate(b)).join('')
+          }
+          const before = await order(), after = await order([sequence[2] + ' --> New'])
+          scores.pairs++
+          scores.before += Number(before === sequence)
+          scores.after += Number(after === sequence)
+          scores.stable += Number(before === after)
+        }
+      }
+    }
+    host.remove()
+    return scores
+  }, mode)
+}
 try {
+  data.order = {}
   for (const {engine,url,mode} of plans) {
+    if (process.env.ORDER_ONLY) {
+      const page = await open(url)
+      data.order[engine] = await checkOrder(page, mode)
+      console.log(engine, data.order[engine])
+      await page.close()
+      await writeFile(output + '/order.json', JSON.stringify(data.order, null, 2))
+      continue
+    }
     data.engines[engine] = []
     const page = await open(url)
     for (let i = 0; i < cases.length; i++) {

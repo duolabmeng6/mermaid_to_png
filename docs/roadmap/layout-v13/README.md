@@ -1,6 +1,23 @@
 # Mermaid 13 排版对照试验
 
-本试验比较现有 Mermaid 11.17.2 的 Dagre、Mermaid 13.0.0 原生 `layered` 和 13.0.0 的 ELK 插件。三者均按同一组 [F4 样例](../../../scripts/layout-lab/f4.json)、同一浏览器与字体运行。这里记录的是未应用 Mermaid 13 排序实验补丁时的结果。
+## 统一引擎前的复测
+
+对照组使用升级前最后的 `5a3136e` 和统一引擎前的 `1033635`。同一浏览器、同一字体和相同的五张图，单位为毫秒。各项取重复渲染中位数。最后一列表示给第三个分支增加子节点后，出边顺序仍与源码一致的次数。
+
+| 模式 | 审批 | 平行边 | 跨组 | 26 节点 | 101 节点 | 估算交叉数，依次 | 顺序 |
+|---|---:|---:|---:|---:|---:|---|---:|
+| 11 Dagre |39.9|39.9|58.1|128.2|305.9|0 / 0 / 2 / 11 / 34|48/48|
+| 13 原生分层 |1.9|1.5|2.5|3.4|11.2|0 / 0 / 1 / 1 / 1|44/48|
+| 13 工坊分层（原默认）|3.6|2.8|3.2|8.9|12.2|0 / 0 / 1 / 21 / 7|48/48|
+| 13 ELK |19.9|9.5|36.6|69.3|87.6|0 / 0 / 1 / 1 / 7|32/48|
+
+分支测试覆盖四个方向、三分支的六种排列、有无回边。20 个 SVG 的节点数和边数全部吻合，未测出节点框重叠和文字裁切，均可解码为非空 PNG。101 节点新页面首次渲染中位数依次为 623.2、255.9、308.5 和 1408.2 毫秒。
+
+原生分层最快。旧工坊版保住了交互顺序，但在两端相连的十二分支样例上代价明显。选择分层引擎，保留必要的顺序约束，同时检查约束造成的交叉。ELK 比旧默认慢，切换回原默认的加速倍数只适用于原本使用 ELK 的图。
+
+## 早期试验记录
+
+本试验比较当时的 Mermaid 11.17.2 的 Dagre、Mermaid 13.0.0 原生 `layered` 和 13.0.0 的 ELK 插件。三者均按同一组 [F4 样例](../../../scripts/layout-lab/f4.json)、同一浏览器与字体运行。这里记录的是未应用 Mermaid 13 排序实验补丁时的结果。
 
 | 样例 | 节点 / 连线 | 估计交叉数 Dagre / layered / ELK | 热渲染中位数 ms Dagre / layered / ELK |
 |---|---:|---:|---:|
@@ -28,21 +45,19 @@ Linux，Chromium 156.0.8078.79，1440×900，Noto Sans CJK SC。Vite 开发服�
 
 ## 重现
 
-从仓库根目录创建两个空的隔离目录。`1782d1b` 是本次测试的产品基线。以下操作使用 pnpm，不修改当前仓库的依赖和补丁。
+从仓库根目录创建两个空的隔离目录，使用保留旧依赖的 Git 提交重现统一引擎前的数据。以下操作使用 pnpm，不修改当前仓库的依赖和补丁。
 
 ```bash
 lab="$PWD/../mermaid-layout-study"
 mkdir -p "$lab/v11" "$lab/v13"
-git archive 1782d1b | tar -x -C "$lab/v11"
-git archive 1782d1b | tar -x -C "$lab/v13"
-cp -R scripts/layout-v13 "$lab/v11/scripts/"
-cp -R scripts/layout-v13 "$lab/v13/scripts/"
+git archive 5a3136e | tar -x -C "$lab/v11"
+git archive 1033635 | tar -x -C "$lab/v13"
 cp scripts/layout-v13/bench.html "$lab/v11/layout-bench.html"
 cp scripts/layout-v13/bench.html "$lab/v13/layout-bench.html"
 cp scripts/layout-v13/bench11.js "$lab/v11/layout-bench.js"
 cp scripts/layout-v13/bench13.js "$lab/v13/layout-bench.js"
 (cd "$lab/v11" && pnpm install --frozen-lockfile)
-(cd "$lab/v13" && node scripts/layout-v13/prepare.mjs && pnpm install --no-frozen-lockfile)
+(cd "$lab/v13" && pnpm install --frozen-lockfile)
 ```
 
 分别从仓库根目录启动两个开发服务。
@@ -59,8 +74,8 @@ cd ../mermaid-layout-study/v13 && pnpm dev --host 127.0.0.1 --port 5429 --strict
 
 ```bash
 lab="$PWD/../mermaid-layout-study"
-cd "$lab/v13"
 export STUDIO_EXECUTABLE=/usr/bin/chromium
 node scripts/layout-v13/benchmark.mjs "$lab/results"
 node scripts/layout-v13/measure.mjs "$lab/results"
+ORDER_ONLY=1 node scripts/layout-v13/benchmark.mjs "$lab/results"
 ```
