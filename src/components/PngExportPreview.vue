@@ -67,19 +67,21 @@ function cancelPrepare() { clearTimeout(pending) }
 
 const defaults = () => getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
 
-// A brief pass over the button should cost nothing. Once the pointer or
-// keyboard settles, a click can join the same small local encoding job.
+// Ignore brief passes over the button. A deliberate press can start the
+// same local job immediately, but only a click may open the preview.
+function schedulePrepare() {
+  cancelPrepare()
+  pending = window.setTimeout(prepare, 80)
+}
 function prepare() {
   cancelPrepare()
   if (props.disabled || busy.value || reusable || props.svg.length > 256_000) return
-  pending = window.setTimeout(() => {
-    if (!props.dimensions || dialog.value?.open || document.hidden) return
-    const { scales, scale, padding } = defaults()
-    if (!scales.length) return
-    const { width, height } = calculateCanvasSize(props.dimensions, scale, padding)
-    if (width * height <= maxPreviewPixels)
-      void createPngBlob(props.svg, scale, props.backgroundColor, padding).catch(() => {})
-  }, 80)
+  if (!props.dimensions || dialog.value?.open || document.hidden) return
+  const { scales, scale, padding } = defaults()
+  if (!scales.length) return
+  const { width, height } = calculateCanvasSize(props.dimensions, scale, padding)
+  if (width * height <= maxPreviewPixels)
+    void createPngBlob(props.svg, scale, props.backgroundColor, padding).catch(() => {})
 }
 
 function releaseImage() {
@@ -192,7 +194,8 @@ defineExpose({ open })
 
 <template>
   <button class="png-check-button" title="PNG 位图，适合聊天分享、Word 和 PPT，点击预览并选择清晰度" type="button" :disabled="disabled"
-    @pointerenter="prepare" @focus="prepare" @pointerleave="cancelPrepare" @blur="cancelPrepare" @click="open">
+    @pointerenter="schedulePrepare" @focus="schedulePrepare" @pointerleave="cancelPrepare" @blur="cancelPrepare"
+    @pointerdown.left="prepare" @keydown.space="prepare" @click="open">
     <Download :size="15" aria-hidden="true" />导出 PNG
   </button>
   <dialog v-if="mounted" ref="dialog" class="png-preview-dialog" aria-labelledby="png-preview-title" @close="closed">

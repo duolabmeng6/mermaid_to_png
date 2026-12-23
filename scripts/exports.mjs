@@ -176,6 +176,18 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       await png.hover()
       await page.waitForFunction(() => window.encodes > 0)
       assert.equal(await dialog.count(), 0)
+    } else if (i === 1 && !transparent && !saved.has(labels[i] + transparent)) {
+      // An aborted press may prepare bytes but must not open or download anything.
+      const before = await page.evaluate(() => window.encodes)
+      const downloads = []
+      const track = download => downloads.push(download)
+      page.on('download', track)
+      await png.dispatchEvent('pointerdown', { button: 0, isPrimary: true })
+      await png.dispatchEvent('pointerleave')
+      await page.waitForFunction(n => window.encodes > n, before)
+      assert.equal(await dialog.count(), 0)
+      page.off('download', track)
+      assert.equal(downloads.length, 0)
     }
     await png.click()
     await link.waitFor()
