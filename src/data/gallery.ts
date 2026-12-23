@@ -1,5 +1,5 @@
-import { chineseExamples } from './chineseExamples'
-import { diagramExamples } from './examples'
+import { chineseExamples } from './chineseExamples.ts'
+import { diagramExamples } from './examples.ts'
 
 const samples = [
   ["常用","er","ER 图","erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ ITEM : contains\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }"],

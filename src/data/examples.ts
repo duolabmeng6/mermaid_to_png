@@ -1,4 +1,4 @@
-import type { DiagramExample } from '../types/diagram'
+import type { DiagramExample } from '../types/diagram.ts'
 
 export const diagramExamples: DiagramExample[] = [
   {

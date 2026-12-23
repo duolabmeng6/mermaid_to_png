@@ -4,6 +4,7 @@ import { gallery } from './gallery'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 
 it('keeps Live examples unique by type and title with matching previews', () => {
+  expect(Number(import.meta.env.STUDIO_GALLERY_COUNT)).toBe(gallery.length)
   expect(chineseExamples).toHaveLength(83)
   expect(new Set(chineseExamples.map(c => c.category)).size).toBe(35)
   expect(new Set(chineseExamples.map(c => c.category + '/' + c.title)).size).toBe(83)

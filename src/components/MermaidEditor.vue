@@ -6,13 +6,11 @@ import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings }
 import type { EditorHistory, EditorSnapshot } from '../utils/editorSessions'
 import type { DiagramExample } from '../types/diagram'
 
-const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
+const loadGallery = () => import('./ExampleGallery.vue')
+const ExampleGallery = defineAsyncComponent(loadGallery)
+const prepareGallery = () => loadGallery().catch(() => {})
+const exampleCount = Number(import.meta.env.STUDIO_GALLERY_COUNT)
 const browsing = ref(false)
-const exampleCount = ref<number>()
-onMounted(() => {
-  // Preload just the catalog. Images stay in the lazy gallery.
-  void import('../data/gallery').then(({ gallery }) => { exampleCount.value = gallery.length }).catch(() => {})
-})
 const sourceOnly = defineModel<boolean>('sourceOnly')
 const props = defineProps<{
   modelValue: string; examples: DiagramExample[]; collapsed: boolean
@@ -249,8 +247,9 @@ watch(() => props.modelValue, value => {
 
     <div id="editor-content" v-show="!collapsed" class="editor-content">
       <div class="example-bar">
-        <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="搜索并试用示例，确认替换前不会修改当前文档" @click="browsing = true">
-          <LayoutGrid :size="15" /><span>快速示例</span><b v-if="exampleCount" class="example-count">{{ exampleCount }}</b>
+        <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="搜索并试用示例，确认替换前不会修改当前文档"
+          @pointerenter.once="prepareGallery" @focus.once="prepareGallery" @click="browsing = true">
+          <LayoutGrid :size="15" /><span>快速示例</span><b class="example-count">{{ exampleCount }}</b>
         </button>
         <ExampleGallery v-if="browsing" @close="browsing = false" @choose="emit('example', $event)" />
         <div class="example-list" aria-label="Mermaid 示例">

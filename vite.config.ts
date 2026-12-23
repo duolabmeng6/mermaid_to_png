@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { gallery } from './src/data/gallery.ts'
 
 // The editor, its exports and thumbnails all consume SVG. Let Mermaid 13
 // infer SVG-only formats from its existing registry, keeping every diagram.
@@ -38,6 +39,8 @@ function diagramAssets(): Plugin {
   }
 }
 export default defineConfig(({ mode }) => ({
+  // Painting the quick-examples count must not fetch the whole catalog.
+  define: { 'import.meta.env.STUDIO_GALLERY_COUNT': gallery.length },
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
   plugins: [vue(), svgRegistry, mode !== 'offline' && diagramAssets()],
   build: {
