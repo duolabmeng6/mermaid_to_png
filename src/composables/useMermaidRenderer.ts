@@ -176,7 +176,10 @@ async function renderDiagram(
   const mermaid = await getMermaid()
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
-  const layout = flow ? 'studio-layered' : mindmapLayout
+  // These document formats have their own routing and lane decorations.
+  // Leave their source directives to Mermaid, including validation.
+  const specialized = flow && ['swimlane', 'compass'].includes(sourceEngine(source) ?? '')
+  const layout = flow && !specialized ? 'studio-layered' : mindmapLayout
   const explicit = flow ? sourceLook(source) : undefined
   const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
   if (hand) {

@@ -66,6 +66,21 @@ await studio(async ({ page, editor, load, ready, button }) => {
     assert.deepEqual(await positions(), geometry)
     assert.equal(await svg.locator('g.edge.flowchart-link').count(), 9)
   }
+  // A user-specified lane or compass layout is part of the document.
+  // Keep its geometry and follow the default again on the next document.
+  for (const name of ['swimlane', 'compass']) {
+    const yaml = '---\nconfig:\n  layout: ' + name + '\n---\n' + source
+    await load(yaml)
+    assert.equal(await editor.inputValue(), yaml)
+    const specialized = await positions()
+    assert.notDeepEqual(specialized, geometry)
+    assert.equal(specialized.length, geometry.length)
+    await load('%%{init: {"layout":"' + name + '"}}%%\n' + source)
+    assert.deepEqual(await positions(), specialized)
+    assert.equal(await svg.locator('g.edge.flowchart-link').count(), 9)
+    await load(source)
+    assert.deepEqual(await positions(), geometry)
+  }
   const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name))
   assert.ok(![...resources, ...requests].some(url => /adapter-|elk-worker|layout-elk|dagre-d3-es/i.test(url)))
   console.log('Single layered renderer, legacy sources and settings, presets, undo, hand-drawn and reload OK')
