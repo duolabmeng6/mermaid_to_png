@@ -11,6 +11,7 @@ import { sourceEngine, sourceLook, getAppearanceConfig, readDiagramAppearance, t
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
 import { radialLayout, type Position } from '../utils/radialLayout'
+import { studioLayered } from '../utils/layeredLayout'
 import { radialLayout13 } from '../utils/radialLayout13'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
@@ -23,10 +24,8 @@ async function getMermaid() {
   mermaidReady ??= Promise.all([import('mermaid'), import('@mermaid-js/core/layout'), import('@mermaid-js/core/layout/tree')])
     .then(([module, core, mindmap]) => {
       const mermaid = module.default
-      const loader = async () => (graph: Parameters<typeof core.layered>[0], context: Parameters<typeof core.layered>[1]) => {
-        const input = { ...graph, __studioKeepSiblingOrder: true }
-        return core.layered(input, context)
-      }
+      const layered = studioLayered(core.layered)
+      const loader = async () => layered
       // The old 'dagre' name in mindmap sources resolves to the very same layout.
       mermaid.registerLayoutLoaders([{name: 'studio-layered', loader}, {name: 'dagre', loader}])
       mermaid.registerLayoutLoaders([{name: 'studio-radial', loader: async () => (graph, context) => {
