@@ -1,7 +1,7 @@
 import { nextTick, ref, shallowRef } from 'vue'
 
 /** Mount controls before showModal so native focus and Escape work on first use. */
-export function useLazyDialog(afterClose?: () => void) {
+export function useLazyDialog(afterClose?: () => void, keepMounted = false) {
   const dialog = shallowRef<HTMLDialogElement>()
   const mounted = ref(false)
 
@@ -16,7 +16,7 @@ export function useLazyDialog(afterClose?: () => void) {
   function closed() {
     // A queued close event can arrive after the dialog has reopened.
     if (dialog.value?.open) return
-    mounted.value = false
+    if (!keepMounted) mounted.value = false
     afterClose?.()
   }
   return { dialog, mounted, show, closed }

@@ -122,6 +122,9 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   // depend only on the immutable export SVG and its actual PNG settings.
   await page.evaluate(() => {
     window.encodes = 0
+    window.released = new Set()
+    const revoke = URL.revokeObjectURL
+    URL.revokeObjectURL = url => { window.released.add(url); revoke(url) }
     const seen = new WeakSet()
     const post = Worker.prototype.postMessage
     Worker.prototype.postMessage = function (data, ...args) {
@@ -156,13 +159,14 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await pick(background, transparent ? 'transparent' : 'white')
     await png.click()
     await link.waitFor()
+    const previewUrl = await link.getAttribute('href')
     for (let n = 0; n < repeats; n++) {
       await dialog.evaluate(async (d) => {
         d.close()
         document.querySelector('.png-check-button').click()
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       })
-      assert.equal(await link.count(), 1)
+      assert.equal(await link.getAttribute('href'), previewUrl)
       await dialog.locator('img').evaluate((el) => el.decode())
     }
     const bytes = await download(link)
@@ -176,7 +180,15 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     assert.equal(await page.evaluate(() => window.encodes), saved.size)
   }
   await verifyImage(0, false, 1)
+  // After the native close event, reopen without decoding the same PNG again.
+  const image = page.locator('.png-preview-dialog img')
+  const url = await image.getAttribute('src')
+  await png.click()
+  assert.equal(await link.getAttribute('href'), url)
+  await close()
   await verifyImage(1, false, 1)
+  // A switch must release the previous document's preview URL.
+  assert.ok(await page.evaluate(url => window.released.has(url), url))
   await verifyImage(2, false, 1)
   const cachedZip = unzipSync(await download(zip))
   for (const [i, label] of labels.entries())

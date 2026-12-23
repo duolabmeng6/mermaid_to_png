@@ -29,7 +29,7 @@ function saveDefaults() {
   documentScale.value = scale.value
   documentPadding.value = padding.value
 }
-const { dialog, mounted, show, closed } = useLazyDialog(handleClose)
+const { dialog, mounted, show, closed } = useLazyDialog(handleClose, true)
 const busy = ref(false)
 const imageUrl = ref('')
 const error = ref('')
@@ -57,22 +57,32 @@ function chooseUse(item: typeof uses[number]) {
   padding.value = safe.padding
 }
 
+// Keep one small decoded default preview for quick reopens. A large canvas
+// can compress to a tiny PNG, so cap the pixel count as well as the blob.
+let reusable = false
+let expiry: number
 function releaseImage() {
+  clearTimeout(expiry)
+  reusable = false
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
   imageUrl.value = ''
   previewBlob = null
+}
+function resetActions() {
   copying.value = false
   copyMessage.value = ''
+  return ++revision
 }
 function close() { dialog.value?.close() }
 function handleClose() {
-  revision++
+  resetActions()
   busy.value = false
-  releaseImage()
+  if (reusable && !changed.value) expiry = window.setTimeout(releaseImage, 60_000)
+  else releaseImage()
 }
 async function renderPreview() {
   if (props.disabled) return
-  const current = ++revision
+  const current = resetActions()
   error.value = ''
   summary.value = ''
   actualSize.value = false
@@ -87,6 +97,7 @@ async function renderPreview() {
     if (current !== revision) return
     previewBlob = blob
     imageUrl.value = URL.createObjectURL(blob)
+    reusable = size.width * size.height <= 4_000_000 && blob.size <= 1024 * 1024
     summary.value = `${size.width} × ${size.height} px · ${blob.size < 1024 * 1024 ? `${Math.ceil(blob.size / 1024)} KB` : `${(blob.size / 1024 / 1024).toFixed(1)} MB`}`
   } catch (cause) {
     if (current === revision) error.value = cause instanceof Error ? cause.message : '生成 PNG 失败。'
@@ -98,6 +109,7 @@ const editable = ref(false)
 const saving = ref(false)
 watch(editable, () => { copyMessage.value = '' })
 async function saveEditable() {
+  const current = revision
   const blob = previewBlob
   if (!blob || props.embedDisabled || saving.value || props.disabled) return
   saving.value = true
@@ -105,11 +117,11 @@ async function saveEditable() {
   try {
     const data = props.imagePayload()
     const [{ embedPng }, bytes] = await Promise.all([import('../utils/editablePng'), blob.arrayBuffer()])
-    if (blob !== previewBlob || !dialog.value?.open || !editable.value) return
+    if (current !== revision || !dialog.value?.open || !editable.value) return
     const result = embedPng(new Uint8Array(bytes), data)
     saveBlob(new Blob([result], { type: 'image/png' }), downloadBase(filename.value, props.suggestion) + '.png')
   } catch (cause) {
-    copyMessage.value = cause instanceof Error ? cause.message : '无法写入可编辑源码。'
+    if (current === revision) copyMessage.value = cause instanceof Error ? cause.message : '无法写入可编辑源码。'
   } finally { saving.value = false }
 }
 
@@ -117,11 +129,15 @@ async function open() {
   editable.value = false
   if (props.disabled || busy.value) return
   const next = getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
+  clearTimeout(expiry)
+  const reuse = reusable && scale.value === next.scale && padding.value === next.padding
+  actualSize.value = false
   scale.value = next.scale
   padding.value = next.padding
   await show(() => !props.disabled)
   if (!dialog.value?.open) return
-  await renderPreview()
+  if (reuse) resetActions()
+  else await renderPreview()
 }
 async function copyImage() {
   if (!previewBlob || copying.value) return
@@ -139,7 +155,9 @@ async function copyImage() {
 }
 onBeforeUnmount(() => { revision++; releaseImage() })
 watch([() => props.svg, () => props.backgroundColor, () => props.disabled], () => {
-  if (dialog.value?.open) close()
+  revision++
+  close()
+  releaseImage()
 })
 watch([scale, padding], () => {
   if (dialog.value?.open) void renderPreview()
