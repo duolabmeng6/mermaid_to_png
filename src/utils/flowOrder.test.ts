@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { layered, layoutSettings, type Dir } from '@mermaid-js/core/layout'
+import { countCrossings, layered, layoutSettings, validateLayout, type Dir } from '@mermaid-js/core/layout'
 
 type Link = [string, string, number?]
 const direction = fc.constantFrom<Dir>('TB', 'BT', 'LR', 'RL')
@@ -53,7 +53,6 @@ function checkOrder(box: ReturnType<typeof draw>, children: string[]) {
   // Layered centers internal rows and aligns terminal rows at the incoming edge.
   const first = box(children[0])
   const axis = children.every(id => Math.abs(box(id).rank - first.rank) < 0.005) ? 'rank' : 'front'
-
   for (const id of children) {
     const current = box(id)
     expect(current[axis]).toBeCloseTo(first[axis])
@@ -204,4 +203,22 @@ it('回到子节点的反馈箭头或额外入边不打断唯一一组同层出�
     ),
     { numRuns: 120, seed: 442318 },
   )
+})
+
+// The first and last branch also feed each other's output. Reordering just the
+// top row after crossing reduction used to turn one crossing into 21 at size 12.
+it.each(['TB', 'BT', 'LR', 'RL'] as const)('%s 交叉汇合带返回边时不破坏分层引擎的减交叉结果', direction => {
+  for (const size of [4, 7, 12, 20]) {
+    const links: [string, string][] = []
+    for (let i = 1; i <= size; i++) links.push(['S', 'A' + i], ['A' + i, 'B' + i], ['B' + i, 'T'])
+    links.push(['A1', 'B' + size], ['A' + size, 'B1'], ['T', 'S'])
+    const nodes = [...new Set(links.flat())].map(id => ({ id, width: 130, height: 40 }))
+    const edges = links.map(([source, target], i) => ({ id: String(i), source, target, minLen: 1 }))
+    const graph = { direction, nodes, edges, groups: [], ...layoutSettings() }
+    const ordered = { ...graph, __studioKeepSiblingOrder: true }
+    const model = layered(ordered)
+    expect(validateLayout(graph, model)).toEqual([])
+    expect(countCrossings(model)).toBeLessThanOrEqual(countCrossings(layered(graph)))
+    if (direction === 'TB' && size === 12) expect(countCrossings(model)).toBe(1)
+  }
 })

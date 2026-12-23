@@ -11,7 +11,7 @@ index 15e314d5115afd23197174c146cbf603c765a655..16ab2587c437571d9cde3aa4d0e8425d
          edgeSep: graph.spacing.edge,
          rankSep: scaled(graph.spacing.rank, tight ? TIGHT_RANK : 1),
 diff --git a/dist/layout/layered/layered.js b/dist/layout/layered/layered.js
-index 0721cdb49debd6c80aba66af504ce8d7964c731c..3986a3bfbec83d999b80de43ee1a71d745edc876 100644
+index 0721cdb49debd6c80aba66af504ce8d7964c731c..3c19d18f320a25b49920a3ea41fcfa16b0a585bb 100644
 --- a/dist/layout/layered/layered.js
 +++ b/dist/layout/layered/layered.js
 @@ -232,6 +232,60 @@ export function sortLayer(order, s, e, key) {
@@ -47,8 +47,8 @@ index 0721cdb49debd6c80aba66af504ce8d7964c731c..3986a3bfbec83d999b80de43ee1a71d7
 +        const add = node => {
 +            const key = groupOf(node) + ':' + g.RANK[node];
 +            let values = groups.get(key);
-+            if (!values) groups.set(key, values = []);
-+            if (!values.includes(node)) values.push(node);
++            if (!values) groups.set(key, values = new Set());
++            values.add(node);
 +        };
 +        for (let at = g.layerStart[r]; at < g.layerStart[r + 1]; at++) {
 +            const parent = g.order[at];
@@ -63,11 +63,11 @@ index 0721cdb49debd6c80aba66af504ce8d7964c731c..3986a3bfbec83d999b80de43ee1a71d7
 +            }
 +        }
 +        for (const values of groups.values()) {
-+            if (values.length < 2) continue;
-+            const rank = g.RANK[values[0]], set = new Set(values), slots = [];
++            if (values.size < 2) continue;
++            const rank = g.RANK[values.values().next().value];
++            const ordered = values.values();
 +            for (let i = g.layerStart[rank]; i < g.layerStart[rank + 1]; i++)
-+                if (set.has(g.order[i])) slots.push(i);
-+            if (slots.length === values.length) slots.forEach((slot, i) => { g.order[slot] = values[i]; });
++                if (values.has(g.order[i])) g.order[i] = ordered.next().value;
 +        }
 +    }
 +}
@@ -75,11 +75,12 @@ index 0721cdb49debd6c80aba66af504ce8d7964c731c..3986a3bfbec83d999b80de43ee1a71d7
  function layOut(nodes, edges, opt) {
      const M = opt.metrics ?? pxProfile.engine;
      const real = nodes.length;
-@@ -554,6 +608,7 @@ function layOut(nodes, edges, opt) {
+@@ -554,6 +608,8 @@ function layOut(nodes, edges, opt) {
      let declared = 0;
      if (segments > 0 && maxRank > 0) {
          [crossings, declared] = reduceCrossings(g, nodes);
-+        if (opt.studioOrder) preserveStudioSiblings(g, nodes, edges, firstDummy, span);
++        // Do not undo the crossing reduction on interwoven branches.
++        if (opt.studioOrder && !crossings) preserveStudioSiblings(g, nodes, edges, firstDummy, span);
          setPositions();
      }
      // The order is final: from here on the neighbour lists are read left to right.
