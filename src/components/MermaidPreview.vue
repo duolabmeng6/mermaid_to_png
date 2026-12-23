@@ -109,16 +109,13 @@ interface NodeDragState {
 
 type NodeEditorState =
   | { mode: 'view'; nodeId: string; label: string }
-  | {
-      mode: 'insert'
-      edge?: FlowchartEdge
-      afterNodeId: string | null
-      shape: FlowchartNodeShape
-      label: string
-      relation: 'child' | 'sibling'
-    }
+  | { mode: 'delete'; nodeIds: string[]; label: string; suffix: string }
+  | { mode: 'insert'; edge?: FlowchartEdge; afterNodeId: string | null; shape: FlowchartNodeShape;
+      label: string; relation: 'child' | 'sibling' }
+  | MindmapMoveState
 
 interface MindmapMoveState {
+  mode: 'move'
   nodeId: string
   nodeIndex: number
   targetIndex: number | null
@@ -256,20 +253,11 @@ const nodeAppearanceDialog = ref<InstanceType<typeof NodeAppearanceDialog> | nul
 const nodeEditorDialog = ref<HTMLDialogElement | null>(null)
 const insertShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl + Enter'
 const nodeEditorInput = ref<HTMLTextAreaElement | null>(null)
-const deleteConfirmationDialog = ref<HTMLDialogElement | null>(null)
-const moveNodeDialog = ref<HTMLDialogElement | null>(null)
-const moveNodeSelect = ref<{ focus(): void }>()
 const editingNode = ref<NodeEditorState | null>(null)
 const inlineNodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const inlineEditingNode = ref<InlineNodeEditorState | null>(null)
 const keyHint = ref<HTMLElement>()
 useCanvasNotice(keyHint, () => props.preview, 'keys')
-const deleteConfirmation = ref<{
-  label: string
-  suffix: string
-  nodeIds: string[]
-} | null>(null)
-const movingNode = ref<MindmapMoveState | null>(null)
 const contextMenuElement = ref<HTMLElement | null>(null)
 const contextMenu = shallowRef<DiagramContextMenu | null>(null)
 const menuPopover = Object.hasOwn(HTMLElement.prototype, 'popover')
@@ -306,7 +294,6 @@ const fullscreenHeaderHidden = ref(false)
 const isFullscreen = computed(
   () => nativeFullscreenActive.value || fallbackFullscreenActive.value,
 )
-const canSaveNodeLabel = computed(() => Boolean(editingNode.value?.label.trim()))
 const canDeleteSelectedNodes = computed(() => {
   const ids = contextMenu.value?.nodeIds ?? []
   return ids.length > 1 && !(isMindmapDiagram.value && ids.includes('node_0'))
@@ -400,7 +387,7 @@ function handleSearchKeydown(event: KeyboardEvent) {
 function handleNodeDialogShortcut(event: KeyboardEvent) {
   if (isComposingKey(event)) return
   const step = editingNode.value?.mode === 'insert' && editingNode.value.edge
-  if ((event.metaKey || event.ctrlKey || (step && !event.shiftKey)) && event.key === 'Enter') { event.preventDefault(); saveNodeLabel() }
+  if ((event.metaKey || event.ctrlKey || (step && !event.shiftKey)) && event.key === 'Enter') { event.preventDefault(); submitNodeDialog() }
 }
 
 function locateNode(id: string) {
@@ -476,7 +463,7 @@ const exportOptions = computed(() => [
 const contextIndex = computed(() => getMindmapNodeIndexFromDomId(contextMenu.value?.nodeId ?? '') ?? -1)
 const moveTargetOptions = computed(() => {
   const nodes = mindmapNodeOptions.value
-  const target = nodes[movingNode.value?.nodeIndex ?? contextIndex.value]
+  const target = nodes[editingNode.value?.mode === 'move' ? editingNode.value.nodeIndex : contextIndex.value]
   return target ? nodes.filter(candidate => canMoveMindmapNode(target, candidate.index)) : []
 })
 const parentOptions = computed(() => moveTargetOptions.value.map(option => ({
@@ -1068,11 +1055,17 @@ function openNodeInspector() {
   setPendingNodeFocus(nodeId)
   closeContextMenu()
   editingNode.value = { mode: 'view', nodeId, label }
-  void nextTick().then(() => {
-    nodeEditorDialog.value?.showModal()
-    nodeEditorInput.value?.focus()
-  })
 }
+
+// Native dialogs focus the first control (Cancel for deletion). Select the
+// placeholder for insertion only, once Vue has mounted the matching form.
+watch(editingNode, async action => {
+  if (!action) return
+  await nextTick() // v-model assigns the initial value in the mounted hook.
+  if (editingNode.value !== action) return
+  nodeEditorDialog.value?.showModal()
+  if (action.mode === 'insert') nodeEditorInput.value?.select()
+})
 
 function openEdgeLabelEditor(target = getEditableEdge(contextMenu.value?.invoker ?? null)) {
   hideEdgeTools()
@@ -1118,23 +1111,9 @@ function closeNodeEditor() {
 
 function handleNodeEditorClose() {
   if (nodeEditorDialog.value?.open) return
+  const mode = editingNode.value?.mode
   editingNode.value = null
-  schedulePendingNodeFocusRestore()
-}
-
-function openDeleteConfirmation(nodeIds: string[], label: string, suffix: string) {
-  deleteConfirmation.value = { nodeIds, label, suffix }
-  void nextTick().then(() => {
-    deleteConfirmationDialog.value?.showModal()
-    deleteConfirmationDialog.value
-      ?.querySelector<HTMLButtonElement>('button[type="button"]')
-      ?.focus()
-  })
-}
-
-function closeDeleteConfirmation() {
-  deleteConfirmation.value = null
-  if (deleteConfirmationDialog.value?.open) deleteConfirmationDialog.value.close()
+  if (mode === 'view' || mode === 'insert') schedulePendingNodeFocusRestore()
 }
 
 function switchNodeInspectorToEdit() {
@@ -1144,9 +1123,16 @@ function switchNodeInspectorToEdit() {
   openNodeLabelEditor(edit.nodeId)
 }
 
-function saveNodeLabel() {
+function submitNodeDialog() {
   const edit = editingNode.value
-  if (edit?.mode !== 'insert' || !edit.label.trim() || !isDiagramInteractionCurrent()) return
+  if (!edit || !isDiagramInteractionCurrent()) return
+  if (edit.mode === 'move') return confirmMoveNode(edit)
+  if (edit.mode === 'delete') {
+    closeNodeEditor()
+    clearNodeSelection()
+    return emit('deleteNodes', edit.nodeIds)
+  }
+  if (edit.mode !== 'insert' || !edit.label.trim()) return
   // Keep intentional internal line breaks, dropping accidental empty edge lines.
   const label = edit.label.trim()
   if (edit.edge) {
@@ -1405,10 +1391,6 @@ function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'si
   closeContextMenu()
   const label = edge ? '' : relation === 'child' ? '新节点' : '新同级节点'
   editingNode.value = { mode: 'insert', edge, afterNodeId, shape, label, relation }
-  void nextTick(() => {
-    nodeEditorDialog.value?.showModal()
-    nodeEditorInput.value?.select()
-  })
 }
 
 function quickInsert() {
@@ -1442,21 +1424,11 @@ function openMoveNodeDialog() {
   const first = moveTargetOptions.value[0]
   if (!nodeId || !first) return
   closeContextMenu(true)
-  movingNode.value = { nodeId, nodeIndex, targetIndex: first.index }
-  void nextTick().then(() => {
-    moveNodeDialog.value?.showModal()
-    moveNodeSelect.value?.focus()
-  })
+  editingNode.value = { mode: 'move', nodeId, nodeIndex, targetIndex: first.index }
 }
 
-function closeMoveNodeDialog() {
-  movingNode.value = null
-  if (moveNodeDialog.value?.open) moveNodeDialog.value.close()
-}
-
-function confirmMoveNode() {
-  const moving = movingNode.value
-  if (!moving || moving.targetIndex === null) return
+function confirmMoveNode(moving: MindmapMoveState) {
+  if (moving.targetIndex === null) return
   const nodeId = moving.nodeId
   const targetNodeId = `node_${moving.targetIndex}`
   const structure = mindmapNodeOptions.value
@@ -1468,7 +1440,7 @@ function confirmMoveNode() {
     setPendingNodeFocus(`node_${end + restored - (end > branch.index ? branch.subtreeSize : 0)}`)
     clearNodeSelection()
   }
-  closeMoveNodeDialog()
+  closeNodeEditor()
   emit('moveNode', nodeId, targetNodeId)
 }
 
@@ -1487,7 +1459,7 @@ function deleteContextNode() {
       : ''
     : '及其相关连线'
   closeContextMenu(true)
-  openDeleteConfirmation([nodeId], label, suffix)
+  editingNode.value = { mode: 'delete', nodeIds: [nodeId], label, suffix }
 }
 
 function deleteSelectedNodes() {
@@ -1495,19 +1467,10 @@ function deleteSelectedNodes() {
   if (ids.length < 2 || !canDeleteSelectedNodes.value) return
 
   closeContextMenu(true)
-  openDeleteConfirmation(
-    ids,
-    `已选 ${ids.length} 个节点`,
-    isMindmapDiagram.value ? '；选中父节点时会连同其整棵子树' : '及其相关连线',
-  )
-}
-
-function confirmDeleteNode() {
-  const confirmation = deleteConfirmation.value
-  if (!confirmation) return
-  closeDeleteConfirmation()
-  clearNodeSelection()
-  emit('deleteNodes', confirmation.nodeIds)
+  editingNode.value = {
+    mode: 'delete', nodeIds: ids, label: `已选 ${ids.length} 个节点`,
+    suffix: isMindmapDiagram.value ? '；选中父节点时会连同其整棵子树' : '及其相关连线',
+  }
 }
 
 function deleteContextEdge() {
@@ -1568,8 +1531,17 @@ function handleDocumentPointerDown(event: PointerEvent) {
 function dismissPreviewTransientState() {
   closeContextMenu()
   cancelNodeDrag()
-  closeDeleteConfirmation()
-  closeMoveNodeDialog()
+  if (editingNode.value?.mode === 'move' || editingNode.value?.mode === 'delete') {
+    closeNodeEditor()
+    editingNode.value = null
+  }
+}
+
+function releasePreviewInteractions() {
+  dismissPreviewTransientState()
+  closeInlineNodeEditor(false)
+  stopPreviewDrag()
+  cancelPendingZoomAnchor()
 }
 
 function prepareEditableNodes() {
@@ -1874,14 +1846,8 @@ let lockedAnchor: { id: string; before: DOMRect } | undefined
 watch(
   svgMarkup,
   async (nextSvg, previousSvg) => {
-    closeContextMenu()
+    releasePreviewInteractions()
     edgeLabelDialog.value?.close()
-    closeInlineNodeEditor(false)
-    stopPreviewDrag()
-    cancelNodeDrag()
-    closeDeleteConfirmation()
-    closeMoveNodeDialog()
-    cancelPendingZoomAnchor()
     await nextTick()
     clearOffset()
     prepareEditableNodes()
@@ -1968,12 +1934,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   releaseTabGuard()
-  closeInlineNodeEditor(false)
-  stopPreviewDrag()
-  cancelNodeDrag()
-  closeDeleteConfirmation()
-  closeMoveNodeDialog()
-  cancelPendingZoomAnchor()
+  releasePreviewInteractions()
   listeners.abort()
   stopFullscreenHeaderTimer()
 })
@@ -2510,56 +2471,73 @@ onBeforeUnmount(() => {
     <dialog
       ref="nodeEditorDialog"
       class="node-edit-dialog"
+      :class="{ 'delete-confirm-dialog': editingNode?.mode === 'delete' }"
       aria-labelledby="node-edit-title"
       @close="handleNodeEditorClose"
     >
-      <form v-if="editingNode" class="node-edit-form" @submit.prevent="saveNodeLabel">
-        <div>
-          <h3 id="node-edit-title">
-            {{
-              editingNode.mode === 'insert' ? (editingNode.edge ? '在此插入步骤' : '插入新节点') : '查看节点信息'
-            }}
-          </h3>
-          <p v-if="editingNode.mode === 'insert' && editingNode.edge">
-            {{ nodeCaption(editingNode.edge.fromNodeId) }} → 新步骤 → {{ nodeCaption(editingNode.edge.toNodeId) }}
-            <br />原条件保留在前半段，两段沿用原连线样式。
-          </p>
-          <p v-else-if="editingNode.mode === 'insert'">
-            {{
-              isMindmapDiagram
-                ? editingNode.relation === 'sibling'
-                  ? `在「${nodeCaption(editingNode.afterNodeId)}」后新增同级节点`
-                  : `在「${nodeCaption(editingNode.afterNodeId)}」下新增子节点`
-                : editingNode.afterNodeId
-                  ? `连接到「${nodeCaption(editingNode.afterNodeId)}」之后`
-                  : '将作为独立节点插入'
-            }}
-            · 位置由 Mermaid 自动排版
-          </p>
-          <p v-else>
-            {{ isMindmapDiagram ? '脑图节点' : '节点 ' + editingNode.nodeId }} · 点击「编辑此节点」可在画布上修改文字。
-          </p>
+      <form v-if="editingNode" class="node-edit-form" @submit.prevent="submitNodeDialog">
+        <div v-if="editingNode.mode === 'delete'">
+          <h3 id="node-edit-title">确认删除节点？</h3>
+          <p>将删除“{{ editingNode.label.replace(/\s+/g, ' ') }}”{{ editingNode.suffix }}。可通过顶部的「撤销」恢复。</p>
         </div>
-        <textarea
-          ref="nodeEditorInput"
-          v-model="editingNode.label"
-          :readonly="editingNode.mode === 'view'"
-          :aria-describedby="editingNode.mode === 'insert' ? 'insert-keys' : undefined"
-          :aria-label="editingNode.mode === 'insert' && editingNode.edge ? '步骤名称' : '节点文字'"
-          :placeholder="editingNode.mode === 'insert' && editingNode.edge ? '输入步骤名称，按 Enter 插入' : ''"
-          maxlength="5000"
-          rows="5"
-          @keydown="handleNodeDialogShortcut"
-        />
-        <div v-if="editingNode.mode === 'insert'" id="insert-keys" class="node-keys insert-keys">
-          <span><kbd>{{ editingNode.edge ? 'Enter' : insertShortcut }}</kbd> 插入</span>
-          <span><kbd>{{ editingNode.edge ? 'Shift + Enter' : 'Enter' }}</kbd> 换行</span>
-          <span><kbd>Esc</kbd> 取消</span>
-        </div>
-        <div v-if="editingNode.mode === 'insert' && isMindmapDiagram" class="node-edit-field">
-          <span>节点形状</span>
-          <StudioSelect v-model="editingNode.shape" label="脑图节点形状" :options="mindmapShapeOptions" />
-        </div>
+        <template v-else-if="editingNode.mode === 'move'">
+          <div>
+            <h3 id="node-edit-title">移动节点及子树</h3>
+            <p>选择新的父节点。当前节点和全部分支将一起移动。</p>
+          </div>
+          <div class="node-edit-field">
+            <span>新的父节点</span>
+            <StudioSelect v-model="editingNode.targetIndex" label="新的父节点" :options="parentOptions" />
+          </div>
+        </template>
+        <template v-else>
+          <div>
+            <h3 id="node-edit-title">
+              {{
+                editingNode.mode === 'insert' ? (editingNode.edge ? '在此插入步骤' : '插入新节点') : '查看节点信息'
+              }}
+            </h3>
+            <p v-if="editingNode.mode === 'insert' && editingNode.edge">
+              {{ nodeCaption(editingNode.edge.fromNodeId) }} → 新步骤 → {{ nodeCaption(editingNode.edge.toNodeId) }}
+              <br />原条件保留在前半段，两段沿用原连线样式。
+            </p>
+            <p v-else-if="editingNode.mode === 'insert'">
+              {{
+                isMindmapDiagram
+                  ? editingNode.relation === 'sibling'
+                    ? `在「${nodeCaption(editingNode.afterNodeId)}」后新增同级节点`
+                    : `在「${nodeCaption(editingNode.afterNodeId)}」下新增子节点`
+                  : editingNode.afterNodeId
+                    ? `连接到「${nodeCaption(editingNode.afterNodeId)}」之后`
+                    : '将作为独立节点插入'
+              }}
+              · 位置由 Mermaid 自动排版
+            </p>
+            <p v-else>
+              {{ isMindmapDiagram ? '脑图节点' : '节点 ' + editingNode.nodeId }} · 点击「编辑此节点」可在画布上修改文字。
+            </p>
+          </div>
+          <textarea
+            ref="nodeEditorInput"
+            v-model="editingNode.label"
+            :readonly="editingNode.mode === 'view'"
+            :aria-describedby="editingNode.mode === 'insert' ? 'insert-keys' : undefined"
+            :aria-label="editingNode.mode === 'insert' && editingNode.edge ? '步骤名称' : '节点文字'"
+            :placeholder="editingNode.mode === 'insert' && editingNode.edge ? '输入步骤名称，按 Enter 插入' : ''"
+            maxlength="5000"
+            rows="5"
+            @keydown="handleNodeDialogShortcut"
+          />
+          <div v-if="editingNode.mode === 'insert'" id="insert-keys" class="node-keys insert-keys">
+            <span><kbd>{{ editingNode.edge ? 'Enter' : insertShortcut }}</kbd> 插入</span>
+            <span><kbd>{{ editingNode.edge ? 'Shift + Enter' : 'Enter' }}</kbd> 换行</span>
+            <span><kbd>Esc</kbd> 取消</span>
+          </div>
+          <div v-if="editingNode.mode === 'insert' && isMindmapDiagram" class="node-edit-field">
+            <span>节点形状</span>
+            <StudioSelect v-model="editingNode.shape" label="脑图节点形状" :options="mindmapShapeOptions" />
+          </div>
+        </template>
         <div class="node-edit-actions">
           <button class="button button--secondary" type="button" @click="closeNodeEditor">
             {{ editingNode.mode === 'view' ? '关闭' : '取消' }}
@@ -2567,66 +2545,15 @@ onBeforeUnmount(() => {
           <button v-if="editingNode.mode === 'view'" class="button button--primary" type="button" @click="switchNodeInspectorToEdit">
             编辑此节点
           </button>
-          <button v-else class="button button--primary" type="submit" :disabled="!canSaveNodeLabel">
+          <button v-else-if="editingNode.mode === 'delete'" class="button button--danger" type="submit">
+            <Trash2 :size="15" aria-hidden="true" /> 确认删除
+          </button>
+          <button v-else-if="editingNode.mode === 'move'" class="button button--primary" type="submit"
+            :disabled="editingNode.targetIndex === null || !moveTargetOptions.length">
+            <MoveRight :size="15" aria-hidden="true" /> 移动并重绘
+          </button>
+          <button v-else class="button button--primary" type="submit" :disabled="!editingNode.label.trim()">
             {{ editingNode.edge ? '插入步骤' : !isMindmapDiagram ? '插入并重绘' : editingNode.relation === 'sibling' ? '插入同级节点并重绘' : '插入子节点并重绘' }}
-          </button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog
-      ref="deleteConfirmationDialog"
-      class="node-edit-dialog delete-confirm-dialog"
-      aria-labelledby="delete-confirm-title"
-      @close="!deleteConfirmationDialog?.open && (deleteConfirmation = null)"
-    >
-      <form v-if="deleteConfirmation" class="node-edit-form" @submit.prevent="confirmDeleteNode">
-        <div>
-          <h3 id="delete-confirm-title">确认删除节点？</h3>
-          <p>
-            将删除“{{ deleteConfirmation.label.replace(/\s+/g, ' ') }}”{{ deleteConfirmation.suffix }}。可通过顶部的「撤销」恢复。
-          </p>
-        </div>
-        <div class="node-edit-actions">
-          <button class="button button--secondary" type="button" @click="closeDeleteConfirmation">
-            取消
-          </button>
-          <button class="button button--danger" type="submit">
-            <Trash2 :size="15" aria-hidden="true" />
-            确认删除
-          </button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog
-      ref="moveNodeDialog"
-      class="node-edit-dialog"
-      aria-labelledby="move-node-title"
-      @close="!moveNodeDialog?.open && (movingNode = null)"
-    >
-      <form v-if="movingNode" class="node-edit-form" @submit.prevent="confirmMoveNode">
-        <div>
-          <h3 id="move-node-title">移动节点及子树</h3>
-          <p>
-            选择新的父节点。当前节点和全部分支将一起移动。
-          </p>
-        </div>
-        <div class="node-edit-field">
-          <span>新的父节点</span>
-          <StudioSelect ref="moveNodeSelect" v-model="movingNode.targetIndex" label="新的父节点" :options="parentOptions" />
-        </div>
-        <div class="node-edit-actions">
-          <button class="button button--secondary" type="button" @click="closeMoveNodeDialog">
-            取消
-          </button>
-          <button
-            class="button button--primary"
-            type="submit"
-            :disabled="movingNode.targetIndex === null || moveTargetOptions.length === 0"
-          >
-            <MoveRight :size="15" aria-hidden="true" />
-            移动并重绘
           </button>
         </div>
       </form>
