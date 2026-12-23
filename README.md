@@ -154,7 +154,7 @@ flowchart LR
 - Mermaid 语法实时检查。输入出错时只保留当前图自己的上次有效预览并加上提示。切换到其他图时会清掉旧画面。可点出错缩略图或「定位源码」选中相关行。
 - PNG 1×、2×、3×、4× 清晰度选择，并显示最终像素尺寸。
 - PNG/SVG 主题背景、白色背景与透明背景。
-- 15 种图表主题，支持在流程图和思维导图里编辑节点。
+- 17 种图表主题，支持在流程图和思维导图里编辑节点。
 - 流程图、时序图、类图、甘特图示例。
 - 文档、回收站和出图设置保存在当前浏览器。
 - 超大 Canvas 尺寸保护，避免导出时占用过多内存。
@@ -169,7 +169,7 @@ flowchart LR
 
 流程图统一使用 Mermaid 13 的分层排版（`layered`）。一般分支按连线的声明顺序排列，交错分支保留引擎减少交叉后的排列。用户只需选择「自动」「紧凑」「舒展清晰」或「大字」，也能设置字号、留白与间距。手绘、横竖方向和脑图模式照常使用。旧文档的 ELK 或 Dagre 声明仍可打开，原始源码和旧版标记保留，节点位置和连线路径可能变化。在线和离线版使用同一套排版，详见[对比结果](docs/roadmap/layout-v13/README.md)。
 
-[Mermaid 13 使用与验收说明](docs/roadmap/layout-v13/UPGRADE.md) · [图表依赖许可说明](docs/third-party-notices.md)
+[排版对比、性能实测和验收步骤](docs/roadmap/layout-v13/RESULTS.md) · [Mermaid 13 使用说明](docs/roadmap/layout-v13/UPGRADE.md) · [图表依赖许可说明](docs/third-party-notices.md)
 
 需要把图交给别人继续编辑时，请查看[可编辑图片说明](docs/offline-webdav.md#可编辑图片)和[里程碑验收报告](docs/roadmap/ACCEPTANCE.md)。
 

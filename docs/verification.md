@@ -1,6 +1,6 @@
 # 桌面编辑、性能与回归验证
 
-> 本页记录历史验收，部分版本与计数不再代表当前状态。Mermaid 13 的引擎对照见 [layout-v13 报告](roadmap/layout-v13/README.md)，当前生效的依赖补丁见 `pnpm-workspace.yaml`。旧版 Mermaid 和解析器补丁保留供查阅，不参与新版构建；Dagre 旧补丁仅供历史回归测试。
+> 这里保留早期的验收数据。当前结果见[统一排版与性能验收](roadmap/layout-v13/RESULTS.md)，生效的依赖补丁见 `pnpm-workspace.yaml`。旧版 Mermaid、解析器和 Dagre 的补丁可在 `1033635` 中查阅。
 
 ## 第二轮交互与数据保护验收
 
