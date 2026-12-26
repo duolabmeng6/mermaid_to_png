@@ -15,8 +15,17 @@ await studio(async ({ page, button, editor, load, shot }) => {
   }
   await begin()
   await at('提交报销')
+  // Only the old/current/next nodes and the two adjacent arrows change.
+  await dialog.evaluate(root => {
+    let writes = 0
+    const observer = new MutationObserver(records => { writes += records.length })
+    observer.observe(root, { attributes:true, subtree:true, attributeFilter:['data-mark'] })
+    root.stopCounting = () => { observer.disconnect(); return writes }
+  })
   await button('下一步').click()
   await at('主管审批')
+  assert.equal(await dialog.evaluate(root => root.stopCounting()), 5)
+  assert.equal(await dialog.locator('g.node[data-mark="muted"]').count(), 3)
   await page.keyboard.press('ArrowRight')
   await at('是否通过？')
   await shot('expense-fork')

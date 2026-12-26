@@ -11,6 +11,7 @@ const props = defineProps<{
   nodes?: ReadonlyMap<string, string>
   links?: ReadonlyMap<number, string>
   current?: string
+  defaultMark?: 'muted'
   follow?: boolean
   compact?: boolean
 }>()
@@ -92,8 +93,13 @@ function up(event: PointerEvent) {
 }
 function paint() {
   if (!elements) return
-  for (const [id, el] of elements.nodes) el.dataset.mark = props.nodes?.get(id) ?? ''
-  for (const [i, group] of elements.links) for (const el of group) el.dataset.mark = props.links?.get(i) ?? ''
+  // Reassigning even the same value invalidates SVG styles in the browser.
+  const { nodes, links, defaultMark = '' } = props
+  const mark = (el: SVGElement, value: string = defaultMark) => {
+    if (el.dataset.mark !== value) el.dataset.mark = value
+  }
+  for (const [id, el] of elements.nodes) mark(el, nodes?.get(id))
+  for (const [i, group] of elements.links) for (const el of group) mark(el, links?.get(i))
 }
 function reset() {
   fit(props.follow)

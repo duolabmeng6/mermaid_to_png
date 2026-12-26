@@ -29,14 +29,14 @@ const name = (id: string) => run.labels.get(id) || id
 const target = (i: number) => run.edges[i].to
 const condition = (i: number) => run.edges[i].label.trim()
 const nodes = computed(() => {
-  const marks = new Map(Array.from(run.labels.keys(), id => [id, 'muted']))
+  const marks = new Map<string, string>()
   for (const id of steps.value) marks.set(id, 'done')
   for (const id of current.value ? options.value.map(target) : run.starts) marks.set(id, 'option')
   if (current.value) marks.set(current.value, 'current')
   return marks
 })
 const links = computed(() => {
-  const marks = new Map(run.edges.map((_, i) => [i, 'muted']))
+  const marks = new Map<number, string>()
   for (const i of route.value) marks.set(i, 'done')
   for (const i of options.value) if (marks.get(i) !== 'done') marks.set(i, 'option')
   return marks
@@ -129,7 +129,7 @@ watch(steps, () => nextTick(() => {
     </div>
     <div v-else class="main">
       <div class="left">
-        <FlowCanvas ref="canvas" :image="image" :graph="run" :nodes="nodes" :links="links" :current="current" follow
+        <FlowCanvas ref="canvas" :image="image" :graph="run" :nodes="nodes" :links="links" :current="current" default-mark="muted" follow
           @mismatch="error = '有部分节点或连线无法与源码一一对应，请检查当前图表后再试。'" @node="visitNode" @link="choose" />
         <div class="legend">
           <span><i></i>当前</span><span><i></i>已走过</span><span><i></i>可选择</span>
