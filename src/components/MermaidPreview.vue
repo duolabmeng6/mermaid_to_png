@@ -212,6 +212,16 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
+const AiSelection = defineAsyncComponent(() => import('./AiSelection.vue'))
+const selectionTask = shallowRef<string[]>()
+function editSelection() {
+  const ids = contextMenu.value?.nodeIds
+  if (!ids?.length || !isDiagramInteractionCurrent() || props.draftNode) return
+  closeContextMenu()
+  selectionTask.value = ids
+}
+watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => { selectionTask.value = undefined })
+
 const FlowRun = defineAsyncComponent(() => import('./FlowRun.vue'))
 const running = ref(false)
 watch(() => props.preview, () => { running.value = false })
@@ -2352,6 +2362,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-else-if="contextMenu.nodeIds.length > 1">
           <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置选中节点外观</DiagramMenuItem>
+          <DiagramMenuItem v-if="isFlowchart" :icon="Sparkles" @click="editSelection">AI 修改选中内容</DiagramMenuItem>
           <DiagramMenuItem :icon="Trash2" danger :disabled="!canDeleteSelectedNodes" @click="deleteSelectedNodes"
             :title="canDeleteSelectedNodes ? undefined : '脑图根节点不能删除，请取消根节点选择'">
             删除选中节点（{{ contextMenu.nodeIds.length }}）
@@ -2367,6 +2378,7 @@ onBeforeUnmount(() => {
             <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
             <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
             <DiagramMenuItem :icon="Pencil" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
+            <DiagramMenuItem v-if="isFlowchart" :icon="Sparkles" @click="editSelection">AI 修改选中内容</DiagramMenuItem>
             <template v-if="isFlowchart">
               <DiagramMenuItem :icon="RectangleHorizontal" :disabled="!currentShape" @click="showShapeMenu">更换形状</DiagramMenuItem>
               <DiagramMenuItem v-if="!currentShape" :icon="CodeXml" @click="locateShapeSource(contextMenu.nodeId)">需单一常用形状 · 定位源码</DiagramMenuItem>
@@ -2416,6 +2428,7 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
+    <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="applyFlowEdit" @close="selectionTask = undefined" />
     <FlowRun v-if="running && preview" :diagram="activeDiagramIndex" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
     <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
       @close="reviewClosed">

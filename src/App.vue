@@ -9,6 +9,7 @@ import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useCanvasNotice } from './composables/useCanvasNotice'
 import { useWorkDocuments, workDocumentsKey } from './composables/useWorkDocuments'
+import { aiToolsKey } from './composables/useAiGeneration'
 import { useDavSync } from './composables/useDavSync'
 import { useDavConfig } from './composables/useDavConfig'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
@@ -432,6 +433,7 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
+provide(aiToolsKey, { target: assistantTarget, settings: aiSettings, apply: applySuggestion, configure: () => { settingsEntry.value = 'ai' } })
 const sessions = editorSessions()
 watch(() => documents.library.value.documents.map(doc => doc.id), sessions.prune)
 function loadDocument(document: WorkDocument, external: boolean) {
