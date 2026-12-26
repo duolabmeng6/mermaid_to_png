@@ -2416,7 +2416,7 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
-    <FlowRun v-if="running && preview" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
+    <FlowRun v-if="running && preview" :diagram="activeDiagramIndex" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
     <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
       @close="reviewClosed">
       <div class="flow-check-form">

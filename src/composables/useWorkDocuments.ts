@@ -1,3 +1,5 @@
+import type { InjectionKey } from 'vue'
+import { validScenario, type FlowScenario } from '../utils/flowScenario'
 import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
@@ -259,6 +261,27 @@ export function useWorkDocuments(
     const { kind } = args[2]
     return kind === 'created' || kind === 'ack' ? write(() => applySync(...args)) : editSync(...args)
   }
+
+  // Keep rehearsal paths under the document write lock, out of sync payloads
+  // and revision history. Purging the document also removes its scenarios.
+  const updateScenario = edit((id: string, expected: string, change: FlowScenario | string) => {
+    capture()
+    const doc = active.value
+    if (!doc || doc.id !== id || doc.code !== expected || temporary.value) return false
+    const next = { ...toRaw(doc) }
+    const items = next.scenarios ?? []
+    if (typeof change === 'string') {
+      next.scenarios = items.filter(item => item.id !== change)
+      if (next.scenarios.length === items.length) return false
+      if (!next.scenarios.length) delete next.scenarios
+    } else {
+      if (!validScenario(change) || items.some(item => item.diagram === change.diagram && item.name === change.name)) return false
+      next.scenarios = [change, ...items]
+    }
+    if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true
+    if (!storageConflict) persist()
+    return false
+  })
 
   // A recovery copy is local metadata; it does not set sync.dirty.
   function rememberRecovery(id: string, expected: string, item: DiagramRecovery) {
@@ -646,7 +669,7 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, updateScenario, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
@@ -656,3 +679,5 @@ export function useWorkDocuments(
 }
 
 export type WorkDocuments = ReturnType<typeof useWorkDocuments>
+
+export const workDocumentsKey: InjectionKey<WorkDocuments> = Symbol('workDocuments')

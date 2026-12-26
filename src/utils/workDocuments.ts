@@ -1,3 +1,4 @@
+import { validScenario, type FlowScenario } from './flowScenario'
 import { unzlibSync, zlibSync } from 'fflate'
 import { fromBase64, toBase64 } from './base64'
 import { readRecovery, type DiagramRecovery } from './diagramIssue'
@@ -21,6 +22,7 @@ export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
   /** Local-only fingerprint for a requested first upload. No address or credentials. */
   pendingUpload?: string
+  scenarios?: FlowScenario[]
   /** The server accepted creation. Verify this exact file before linking it. */
   uploadReceipt?: UploadReceipt
   id: string; title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
@@ -128,6 +130,8 @@ export function parseLibrary(source: string): DocumentLibrary {
     if (hint && !list[index].sync) doc.restoreHint = hint
     const recovery = readRecovery(list[index].recovery)
     if (recovery) doc.recovery = recovery
+    const scenarios = list[index].scenarios
+    if (Array.isArray(scenarios)) doc.scenarios = scenarios.filter(validScenario)
     const revisions = list[index].revisions
     if (!Array.isArray(revisions)) return
     doc.revisions = revisions.slice(0, REVISION_LIMIT).filter(item =>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { encodeImageDocument } from './utils/editableImage'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import type { DiagramExample } from './types/diagram'
@@ -8,7 +8,7 @@ import ShortcutHelp from './components/ShortcutHelp.vue'
 import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useCanvasNotice } from './composables/useCanvasNotice'
-import { useWorkDocuments } from './composables/useWorkDocuments'
+import { useWorkDocuments, workDocumentsKey } from './composables/useWorkDocuments'
 import { useDavSync } from './composables/useDavSync'
 import { useDavConfig } from './composables/useDavConfig'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
@@ -284,6 +284,7 @@ function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
   else editorCollapsed.value = true
 }
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument, welcome.value)
+provide(workDocumentsKey, documents)
 // Offer a title only on an untouched, unnamed local document. A document
 // awaiting upload must keep the name chosen when it was created.
 function suggestBlankTitle(firstStep: string) {
