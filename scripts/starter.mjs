@@ -119,6 +119,19 @@ await studio(async ({ page, button, shot }) => {
   assert.match(await steps.last().innerText(), /7 个节点、7 条连线/)
   assert.match(await panel.innerText(), /虚线连回/)
   await shot('help-expense')
+  for (const [query, expected] of [
+    ['演练 回放', '未走分支'],
+    ['AI 对比图形', '生成修改预览'],
+    ['excel 截图', '试用报销示例'],
+    ['ppt word', '分享与交付'],
+    ['子流程', '返回上级'],
+  ]) {
+    await field.fill(query)
+    const guide = panel.locator('.guides details')
+    await guide.locator('summary').click()
+    assert.ok((await guide.innerText()).includes(expected))
+    if (query === '演练 回放') await shot('help-walk')
+  }
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
   await button('画流程图').click()
