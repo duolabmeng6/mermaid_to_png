@@ -31,7 +31,7 @@ export function decodeLabel(text: string): string {
   if (!/[&<#]/.test(value)) return value
   // Decode once. Replacements such as &amp;lt; must remain literal &lt;.
   return value.replace(
-    /<br\s*\/?\s*>|&(?:amp|lt|gt|quot);|&#(x[\da-f]+|\d+);|#(34|35|38|91|92|93|124);/gi,
+    /<br\s*\/?\s*>|&(?:amp|lt|gt|quot);|&#(x[\da-f]+|\d+);|#(34|35|37|38|91|92|93|96|124);/gi,
     (entity, html?: string, mermaid?: string) => {
       if (mermaid) return String.fromCharCode(Number(mermaid))
       if (html) {

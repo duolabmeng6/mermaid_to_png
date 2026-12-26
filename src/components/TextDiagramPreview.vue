@@ -13,7 +13,7 @@ watch(() => props.diagram.code, () => { ready.value = false })
 
 <template>
   <section class="panel text-preview">
-    <header><Sparkles :size="19" />已识别为{{ diagram.id === 'plain-flow' ? '流程步骤' : '思维导图大纲' }}</header>
+    <header><Sparkles :size="19" />已识别为{{ diagram.id === 'plain-table' ? '流程表格' : diagram.id === 'plain-flow' ? '流程步骤' : '思维导图大纲' }}</header>
     <SourceCanvas :code="diagram.code" :settings="settings" label="文字转换预览" empty="" @rendered="ready = true" />
     <p>本地预览 · 使用后可撤销，原文保留在版本历史中。{{ synced ? '当前文档已关联 WebDAV，修改会按原设置同步。' : '' }}</p>
     <footer>

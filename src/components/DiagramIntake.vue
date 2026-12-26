@@ -59,6 +59,8 @@ async function save(copy: boolean) {
       return
     }
     dialog.value?.close()
+  } catch (e) {
+    saveError.value = e instanceof Error ? e.message : '无法保存，请检查原文档后重试。'
   } finally { saving.value = false }
 }
 onMounted(() => dialog.value?.showModal())
@@ -122,7 +124,7 @@ section { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .input { gap: 12px; overflow-y: auto; }
 .result { background: #f9faff; border: var(--line); border-radius: 14px; overflow: hidden; }
 .bar { height: 43px; padding: 0 14px; background: white; border-bottom: var(--line); }
-pre { white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; flex: 1; margin: 0; padding: 14px; font: 13px/1.6 var(--font-mono); }
+pre { white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; flex: 1; margin: 0; padding: 14px; font: 13px/1.6 ui-monospace, monospace; }
 .empty, .canvas { flex: 1; }
 .empty { display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; gap: 12px; padding: 26px; line-height: 1.8; }
 footer { border-top: var(--line); justify-content: flex-end; }

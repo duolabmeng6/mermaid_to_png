@@ -434,6 +434,8 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
+const TableImport = defineAsyncComponent(() => import('./components/TableImport.vue'))
+const tableInput = shallowRef<{ file?: File; text?: string }>()
 const ScreenshotImport = defineAsyncComponent(() => import('./components/ScreenshotImport.vue'))
 const screenshot = shallowRef<{ file?: File }>()
 function openScreenshot(file?: File) {
@@ -991,8 +993,9 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
+      <TableImport v-if="tableInput" v-bind="tableInput" @created="showToast($event, 'success')" @close="tableInput = undefined" />
       <ScreenshotImport v-if="screenshot" :file="screenshot.file" @created="showToast($event, 'success')" @close="screenshot = undefined" />
-      <WorkDocumentBar ref="documentBar" @screenshot="openScreenshot" @versions="openSourceAction('history')" :diagram-invalid="!conversion && !!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
+      <WorkDocumentBar ref="documentBar" @screenshot="openScreenshot" @table="tableInput = { file: $event }" @versions="openSourceAction('history')" :diagram-invalid="!conversion && !!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
         @blank-created="locateSource(1)"
         @upload-error="showToast($event, 'error')" @imported="showToast($event, 'success')"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
@@ -1102,7 +1105,7 @@ onBeforeUnmount(() => {
           @versions="openSourceAction('history')"
           @clear="openSourceAction('clear')"
         >
-          <WelcomeCard v-if="canStart" @first="firstNode" @generate="updateSource($event)" :disabled="isExporting" :configured="aiReady"
+          <WelcomeCard v-if="canStart" @table="tableInput = { text: $event }" @first="firstNode" @generate="updateSource($event)" :disabled="isExporting" :configured="aiReady"
             @start="startWelcome" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>

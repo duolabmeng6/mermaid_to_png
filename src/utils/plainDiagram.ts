@@ -1,3 +1,4 @@
+import { plainTable } from './tableFlow'
 import type { DiagramExample } from '../types/diagram'
 
 const arrow = /(?:-{1,3}>|=>|→|⇒|➡️?|➜|⟶)/
@@ -6,7 +7,12 @@ const diagram = /^(?:graph|flowchart(?:-elk)?|mindmap|sequenceDiagram|classDiagr
 
 // Only propose conversion. The original text stays intact until explicitly applied.
 export function plainDiagram(input: string): DiagramExample | undefined {
-  if (input.length > 12000 || /[`~<{}\[\];]|%%|^\s*(?:#|---)/m.test(input)) return
+  if (input.length > 12000) return
+  if (!diagram.test(input.trimStart())) {
+    const table = plainTable(input)
+    if (table) return table
+  }
+  if (/[`~<{}\[\];]|%%|^\s*(?:#|---)/m.test(input)) return
   const lines = input.split(/\r?\n/).filter(line => line.trim())
   if (!lines.length || lines.length > 100 || diagram.test(lines[0].trim())) return
   const items = lines.map(line => ({

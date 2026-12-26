@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from
 import { unzipSync } from 'fflate'
 import {
   ArrowUp, Box, ChartGantt, Cloud, CloudUpload, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
-  Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X,
+  Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X, Table2, ImagePlus,
 } from '@lucide/vue'
 import { davAccount, DavRevisionConflict, suggestCloudCopy } from '../utils/webDav'
 import { useListWindow } from '../composables/useListWindow'
@@ -39,7 +39,8 @@ const emit = defineEmits<{
   versions: []
   blankCreated: []
   cleared: [count: number]
-  screenshot: [file: File]
+  screenshot: [file?: File]
+  table: [file?: File]
   imported: [message: string]
   settings: [entry: SettingsEntry]
   uploadError: [message: string]
@@ -161,6 +162,12 @@ function chooseFile(all: boolean) {
   fileInput.value.accept = all ? '.json,application/json' : documentTypes
   fileInput.value.click()
 }
+function openIntake(kind: 'table' | 'screenshot') {
+  prompt.value?.close()
+  manager.value?.close()
+  if (kind === 'table') emit('table')
+  else emit('screenshot')
+}
 async function readFile(event: Event) {
   const name = (event.target as HTMLInputElement).files?.[0]?.name ?? ''
   transferNotice.value = transferError.value = ''
@@ -171,9 +178,12 @@ async function readFile(event: Event) {
   if (result === true) {
     manager.value?.close()
     emit('imported', '已导入「' + active.value?.title + '」，保存在本地')
+  } else if ('table' in result) {
+    manager.value?.close()
+    emit('table', result.table)
   } else if ('screenshot' in result) {
     manager.value?.close()
-    if (result.screenshot) emit('screenshot', result.screenshot)
+    emit('screenshot', result.screenshot)
   } else if ('matching' in result) {
     incoming.value = { file: result.incoming, sourceOnly: result.sourceOnly }
     await ask('match', result.matching)
@@ -648,7 +658,12 @@ async function submitAction() {
               <button v-for="item in office" :key="item.id" type="button" class="pick-template"
                 :aria-pressed="picked === item" @click="chooseTemplate(item)">{{ item.id }}</button>
             </div>
-            <button type="button" class="pick-template" @click="choosing = true">{{ picked ? '已选模板 · ' + picked.name + '（更换）' : '浏览全部模板' }}</button>
+            <div class="office intake" role="group" aria-label="从其他内容开始">
+              <button type="button" class="pick-template" @click="choosing = true">{{ picked ? '更换模板' : '浏览全部模板' }}</button>
+              <button type="button" class="pick-template" @click="openIntake('table')"><Table2 :size="15" />表格转流程图</button>
+              <button type="button" class="pick-template" @click="openIntake('screenshot')"><ImagePlus :size="15" />截图识别</button>
+            </div>
+            <span v-if="picked" class="chosen-template">已选模板 · {{ picked.name }}</span>
           </fieldset>
           <p v-if="action === 'create' && !destination" class="details">保存位置 · 当前浏览器。跨电脑编辑可在系统设置中连接 WebDAV。</p>
           <label v-if="action === 'create' && destination" class="cloud-choice">
@@ -693,6 +708,8 @@ async function submitAction() {
 <style scoped>
 .office { grid-column:1/-1; display:flex; gap:6px }
 .office button { flex:1 }
+.intake button { display:flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap; font-size:13px; }
+.chosen-template { grid-column:1/-1; font-size:13px; color:var(--text-secondary) }
 .office button[aria-pressed=true] { background:var(--primary-strong); color:white }
 .pick-template { grid-column:1/-1; color:var(--primary-strong); background:#eff1ff; padding:8px; border:none; border-radius:8px; cursor:pointer }
 .document-bar, button, header, footer, .filters, [role=group], .row-actions, .doc-info, .doc-name, .confirm-buttons {
