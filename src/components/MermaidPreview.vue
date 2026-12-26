@@ -192,7 +192,7 @@ const pngScale = defineModel<PngScale>('pngScale', { required: true })
 const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
-  openLink: [link: DocumentLink]
+  openLink: [link: DocumentLink, first?: boolean]
   linked: [message: string]
   locateSource: []
   startDiagram: [source: string, nameFrom?: string, canvas?: boolean]
@@ -520,9 +520,9 @@ const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length 
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
-const visit = shallowRef<{ stop?: SubflowStop }>()
-function restoreVisit(stop?: SubflowStop) {
-  visit.value = { stop }
+const visit = shallowRef<{ stop?: SubflowStop; first: boolean }>()
+function restoreVisit(stop?: SubflowStop, first = false) {
+  visit.value = { stop, first }
 }
 watch([visit,previewReady,editableNodes], async ([request]) => {
   if (!request || !isDiagramInteractionCurrent()) return
@@ -531,7 +531,7 @@ watch([visit,previewReady,editableNodes], async ([request]) => {
   const ready = editableNodes.value
   await restoreViewport(stop?.position)
   if (ready !== editableNodes.value) return
-  const id = stop && [...nodeLinks.value].find(([,link]) => link.id === stop.link)?.[0]
+  const id = request.first ? ready.keys().next().value : stop && [...nodeLinks.value].find(([,link]) => link.id === stop.link)?.[0]
   const node = id && findEditableNodeById(id)
   if (!node) return
   setNodeSelection(id)
@@ -2492,7 +2492,7 @@ onBeforeUnmount(() => {
       :embed-disabled="embedDisabled" :image-payload="imagePayload" @close="delivering = false" />
     <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="applyFlowEdit" @close="selectionTask = undefined" />
     <DocumentLinkDialog v-if="editingLink" :node="editingLink" :diagram="activeDiagramIndex" :view="activeDiagramCode"
-      :previous="nodeLinks.get(editingLink)" @saved="linked" @close="editingLink = ''" />
+      :previous="nodeLinks.get(editingLink)" @saved="linked" @created="editingLink = ''; emit('openLink',$event,true)" @close="editingLink = ''" />
     <FlowRun v-if="running && preview" :diagram="activeDiagramIndex" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
     <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
       @close="reviewClosed">

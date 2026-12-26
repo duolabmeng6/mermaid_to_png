@@ -274,7 +274,7 @@ export function useWorkDocuments(
 
   // Links are local workspace metadata. Save the currently displayed text
   // first and verify both endpoints again after acquiring the library lock.
-  const updateLink = edit((id: string, expected: string, previous: DocumentLink | undefined, link?: DocumentLink) => {
+  const updateLink = edit((id: string, expected: string, previous: DocumentLink | undefined, link?: DocumentLink, child?: WorkDocument) => {
     capture()
     const doc = active.value
     if (!doc || doc.id !== id || doc.code !== expected || temporary.value) return false
@@ -282,9 +282,10 @@ export function useWorkDocuments(
     const items = next.links ?? []
     if (previous && !items.some(old => old.id === previous.id && JSON.stringify(old) === JSON.stringify(previous))) return false
     const remaining = items.filter(old => old.id !== previous?.id)
+    if (child && (!link || child.id !== link.target || findDocument(child.id) || !child.code.trim())) return false
     if (link) {
       if (!validLink(link)) return false
-      const target = linkTarget(findDocument(link.target),link)
+      const target = linkTarget(child ?? findDocument(link.target),link)
       const blocks = extractMermaidBlocks(expected)
       const index = resolveDiagram(blocks,link.diagram)
       if (!target || index < 0 || (link.target === id && index === target.index) ||
@@ -293,7 +294,11 @@ export function useWorkDocuments(
     } else if (!previous) return false
     if (remaining.length) next.links = remaining
     else delete next.links
-    if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true
+    const documents = library.value.documents.map(d => d.id === id ? next : d)
+    // Create and associate in a single snapshot. A quota failure leaves
+    // neither a blank document nor a dangling reference.
+    if (child) documents.push({ ...child, title:availableTitle(documents,child.title) })
+    if (commit({ documents })) return true
     if (!storageConflict) persist()
     return false
   })

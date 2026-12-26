@@ -277,6 +277,24 @@ describe('WebDAV 与本地写入的交错', () => {
     expect(controls.active.value?.sync?.dirty).toBe(true)
   })
 
+  it('子流程和节点关联同一次提交，空间不足时不留下空文档或改写已有关系', async () => {
+    const { controls, id } = await linked()
+    const child = createWorkDocument({ ...initial,code:'flowchart TD\nB[审批]' },'审批明细')
+    const link = {
+      ...linkAnchor(initial.code,'node_0')!, diagram:diagramRef(extractMermaidBlocks(initial.code),0),
+      id:'first', target:child.id, page:diagramRef(extractMermaidBlocks(child.code),0),
+    }
+    expect(await controls.updateLink(id,initial.code,undefined,link,child)).toBe(true)
+    const count = controls.library.value.documents.length
+    const second = createWorkDocument(child,'新的明细')
+    vi.spyOn(localStorage,'setItem').mockImplementation(() => { throw new DOMException('','QuotaExceededError') })
+    expect(await controls.updateLink(id,initial.code,link,{...link,target:second.id},second)).toBe(false)
+    expect(controls.findDocument(second.id)).toBeUndefined()
+    expect(controls.library.value.documents.length).toBe(count)
+    expect(controls.active.value?.links?.[0].target).toBe(child.id)
+    expect(controls.active.value?.sync?.dirty).toBe(false)
+  })
+
   it('空间不足时清空操作中止，原稿和关联状态不变', async () => {
     const { controls, content, id } = await linked()
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })

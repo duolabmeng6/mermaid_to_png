@@ -14,7 +14,7 @@ export interface SubflowStop extends Location {
 interface Preview {
   saveInlineNodeLabel(restoreFocus: boolean): boolean
   snapshotViewport(): PreviewPosition
-  restoreVisit(stop?: SubflowStop): void
+  restoreVisit(stop?: SubflowStop, first?: boolean): void
 }
 
 // The trail is a per-tab trip, never part of the document or its undo stack.
@@ -32,7 +32,7 @@ export function useSubflows(docs: ReturnType<typeof useWorkDocuments>, index: Re
   function dismiss() { trail.value = [] }
   watch(here, () => { if (!busy.value) dismiss() }, { flush:'sync' })
 
-  async function visit(where: Location, link?: DocumentLink) {
+  async function visit(where: Location, link?: DocumentLink, first = false) {
     if (busy.value || preview.value?.saveInlineNodeLabel(false) === false) return
     const origin = docs.active.value
     const to = resolve(where)
@@ -54,12 +54,12 @@ export function useSubflows(docs: ReturnType<typeof useWorkDocuments>, index: Re
       sourceOnly.value = false
       if (stop) canvas.value = stop.canvas
       await nextTick()
-      preview.value?.restoreVisit(stop)
+      preview.value?.restoreVisit(stop,first)
     } finally { busy.value = false }
   }
   return {
     steps, busy, dismiss,
-    follow: (link: DocumentLink) => visit(link,link),
+    follow: (link: DocumentLink, first?: boolean) => visit(link,link,first),
     back: (n: number) => trail.value[n] && visit(trail.value[n]),
   }
 }

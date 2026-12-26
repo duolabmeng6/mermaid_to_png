@@ -1,18 +1,30 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref } from 'vue'
-import { Check, ChevronRight, FileText, Link2, Link2Off, Search, X } from '@lucide/vue'
+import { Check, ChevronRight, FileText, Link2, Link2Off, Plus, Search, X } from '@lucide/vue'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { diagramRef, linkAnchor, linkTarget, type DocumentLink } from '../utils/documentLinks'
+import { insertFlowchartNode } from '../utils/editFlowchartNode'
+import { availableTitle, createWorkDocument, MAX_TITLE_LENGTH } from '../utils/workDocuments'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 
 const props = defineProps<{ node: string; diagram: number; view: string; previous?: DocumentLink }>()
-const emit = defineEmits<{ close: []; saved: [message: string] }>()
+const emit = defineEmits<{ close: []; saved: [message: string]; created: [link: DocumentLink] }>()
 const documents = inject(workDocumentsKey)!
 const doc = documents.active.value!
 const source = doc.code
 const charts = extractMermaidBlocks(source)
 const anchor = linkAnchor(props.view, props.node)
 const dialog = ref<HTMLDialogElement>()
+const creating = ref(false)
+const first = ref('')
+const name = ref(availableTitle(documents.library.value.documents,(anchor?.label ?? '').slice(0,32) + '子流程'))
+const canCreate = computed(() => first.value.trim() && name.value.trim())
+function create() {
+  creating.value = true
+  selected.value = ''
+  page.value = -1
+  error.value = ''
+}
 const query = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -41,25 +53,33 @@ const note = computed(() => {
   return ''
 })
 function choose(id: string) {
+  creating.value = false
   selected.value = id
   page.value = pages.value.length === 1 ? pages.value[0].index : -1
   error.value = ''
 }
 function search() {
-  if (!choices.value.some(item => item.id === selected.value)) choose('')
+  if (creating.value || !choices.value.some(item => item.id === selected.value)) choose('')
 }
 const pick = computed(() => pages.value.find(item => item.index === page.value))
 async function save(remove = false) {
-  if (busy.value || !anchor || (!remove && !pick.value)) return
+  if (busy.value || !anchor || (!remove && !(creating.value ? canCreate.value : pick.value))) return
+  let child
+  if (!remove && creating.value) {
+    const node = insertFlowchartNode('flowchart TD','rectangle',first.value.trim())
+    if (!node) { error.value = '无法创建第一步，请修改后重试。'; return }
+    child = createWorkDocument({code:node.source,settings:{...doc.settings,layout:'source'}},name.value.trim())
+  }
   busy.value = true
   const link = remove ? undefined : {
     id: props.previous?.id ?? crypto.randomUUID(), ...anchor, diagram: diagramRef(charts,props.diagram),
-    target: selected.value, page: pick.value!.ref,
+    target: child?.id || selected.value, page: child ? diagramRef(extractMermaidBlocks(child.code),0) : pick.value!.ref,
   }
   const title = target.value?.title
-  const ok = await documents.updateLink(doc.id,source,props.previous,link)
+  const ok = await documents.updateLink(doc.id,source,props.previous,link,child)
   busy.value = false
-  if (ok) emit('saved', remove ? '已解除关联，目标文档保留。' : '已关联「' + title + '」，选中节点即可打开。')
+  if (ok && child && link) emit('created',link)
+  else if (ok) emit('saved', remove ? '已解除关联，目标文档保留。' : '已关联「' + title + '」，选中节点即可打开。')
   else error.value = '保存失败，请检查文档或图表是否已变更，再重新打开。'
 }
 onMounted(() => dialog.value?.showModal())
@@ -77,15 +97,24 @@ onMounted(() => dialog.value?.showModal())
       <section>
         <label><Search :size="16" /><input v-model="query" type="search" autofocus placeholder="搜索本地文档" aria-label="搜索关联文档" @input="search" /></label>
         <div class="list" aria-label="本地文档">
+          <button type="button" class="new" :aria-pressed="creating" :disabled="busy || !anchor || documents.temporary.value" @click="create"><Plus :size="17"/>新建子流程</button>
           <button v-for="item in choices" :key="item.id" type="button" :aria-pressed="selected === item.id"
             :title="item.title" @click="choose(item.id)">
             <FileText :size="17"/><span>{{ item.title }}<small>{{ item.id === doc.id ? '本文档' : new Date(item.updatedAt).toLocaleString('zh-CN') }}</small></span>
             <ChevronRight :size="15"/>
           </button>
-          <p v-if="!choices.length">{{ query.trim() ? '没有匹配的本地文档。' : '还没有其他图表，先新建或导入一份文档。' }}</p>
+          <p v-if="!choices.length">{{ query.trim() ? '没有匹配的本地文档。' : '还没有其他图表，可在此新建子流程。' }}</p>
         </div>
       </section>
-      <section>
+      <section v-if="creating" class="create">
+        <div class="name">新建本地流程图</div>
+        <form id="new-subflow" @submit.prevent="save()">
+          <label>子流程名称<input v-model="name" required :disabled="busy" :maxlength="MAX_TITLE_LENGTH" /></label>
+          <label>第一步<input v-model="first" required :disabled="busy" maxlength="120" placeholder="例如，核对发票抬头" /></label>
+          <p>创建后自动关联并打开。按 Tab 添加下一步，点「返回上级」回到原图。{{ previous ? '原关联文档仍会保留。' : '' }}</p>
+        </form>
+      </section>
+      <section v-else>
         <div class="name">选择目标图表</div>
         <div class="list">
           <p v-if="!target">选择左侧的文档，多图文档可指定打开哪一张图。</p>
@@ -100,7 +129,10 @@ onMounted(() => dialog.value?.showModal())
     <footer>
       <button v-if="previous" type="button" class="button unlink" :disabled="busy" @click="save(true)"><Link2Off :size="15"/>解除关联</button>
       <button type="button" class="button button--secondary" :disabled="busy" @click="dialog?.close()">取消</button>
-      <button type="button" class="button button--primary" :disabled="!pick || !anchor || busy || documents.temporary.value" @click="save()">
+      <button v-if="creating" type="submit" form="new-subflow" class="button button--primary" :disabled="!canCreate || busy">
+        <Plus :size="15" />创建并打开
+      </button>
+      <button v-else type="button" class="button button--primary" :disabled="!pick || !anchor || busy || documents.temporary.value" @click="save()">
         <Link2 :size="15" />保存关联
       </button>
     </footer>
@@ -136,4 +168,9 @@ small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; colo
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 footer { justify-content: end; padding: 14px 24px; border-top: var(--line); }
 .unlink { color: #b53e40; margin-right: auto; background: transparent; border: none; }
+.list .new { color: var(--primary-strong); }
+.create label { display: block; height: auto; border: none; padding: 0 8px; margin: 0 0 8px; line-height: 1.5; background: transparent; }
+.create input { width: 100%; display: block; margin-top: 5px; border: var(--line-strong); border-radius: 7px; padding: 7px 9px; background: white; }
+.create input:focus { border-color: var(--primary-strong); box-shadow: 0 0 0 2px #e1e3ff; }
+.create p { margin: 14px 8px; font-size: 13px; }
 </style>
