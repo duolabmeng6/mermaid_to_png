@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useNodeLinks } from '../composables/useNodeLinks'
+import type { DocumentLink } from '../utils/documentLinks'
 import { useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
-  SlidersHorizontal, AlertTriangle, CirclePlay,
+  SlidersHorizontal, AlertTriangle, CirclePlay, Link2, ArrowUpRight,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
   FileArchive, FileOutput,
@@ -189,6 +191,8 @@ const pngScale = defineModel<PngScale>('pngScale', { required: true })
 const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
+  openLink: [link: DocumentLink, node: string]
+  linked: [message: string]
   locateSource: []
   startDiagram: [source: string, nameFrom?: string, canvas?: boolean]
   assistant: []
@@ -212,6 +216,7 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
+const DocumentLinkDialog = defineAsyncComponent(() => import('./DocumentLinkDialog.vue'))
 const DeliveryDialog = defineAsyncComponent(() => import('./DeliveryDialog.vue'))
 const delivering = ref(false)
 const AiSelection = defineAsyncComponent(() => import('./AiSelection.vue'))
@@ -354,6 +359,25 @@ const outlineOpen = ref(false)
 const nodeSearch = ref('')
 interface EditableNode { id: string; label: string; offset: number; element: SVGGElement }
 const editableNodes = shallowRef(new Map<string, EditableNode>())
+const { links: nodeLinks, destination, editingLink } = useNodeLinks(props,editableNodes,openLink)
+function manageLink(id?: string | null) {
+  if (!id || !isDiagramInteractionCurrent() || props.draftNode) return
+  closeContextMenu()
+  editingLink.value = id
+}
+function openLink(id: string) {
+  if (!isDiagramInteractionCurrent() || props.draftNode) return
+  const link = nodeLinks.value.get(id)
+  if (!link || !destination(id)) return manageLink(id)
+  closeContextMenu()
+  emit('openLink',link,id)
+}
+function linked(message: string) {
+  const id = editingLink.value
+  editingLink.value = ''
+  emit('linked',message)
+  if (id) setNodeSelection(id)
+}
 const searchableNodes = computed(() => Array.from(editableNodes.value.values()))
 const selectedIds = computed(() => [...selectedNodeIds])
 const selectedAppearance = computed(() => sharedNodeAppearance(selectedIds.value.flatMap(id => {
@@ -2244,6 +2268,8 @@ onBeforeUnmount(() => {
       @scroll.passive="handlePreviewScroll"
     >
       <NodeQuickBar v-if="quickAnchor" :anchor="quickAnchor" :multiple="selectedIds.length > 1"
+        :association="nodeLinks.has(selectedIds[0]) ? destination(selectedIds[0])?.title || '' : undefined"
+        @link="openLink(selectedIds[0])"
         :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="branchFrom = selectedIds[0]"
@@ -2382,6 +2408,11 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <template v-if="contextMenu.nodeId">
+            <DiagramMenuItem v-if="nodeLinks.has(contextMenu.nodeId) && destination(contextMenu.nodeId)" :icon="ArrowUpRight"
+              @click="openLink(contextMenu.nodeId)">打开子流程</DiagramMenuItem>
+            <DiagramMenuItem v-if="isFlowchart || isMindmapDiagram" :icon="Link2" @click="manageLink(contextMenu.nodeId)">
+              {{ nodeLinks.has(contextMenu.nodeId) ? '管理文档关联' : '关联文档' }}
+            </DiagramMenuItem>
             <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
             <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
             <DiagramMenuItem :icon="Pencil" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
@@ -2440,6 +2471,8 @@ onBeforeUnmount(() => {
       :svg="exportImage.exportSvg" :title="downloadBase(filename, downloadTitle)" :background="backgroundColor"
       :embed-disabled="embedDisabled" :image-payload="imagePayload" @close="delivering = false" />
     <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="applyFlowEdit" @close="selectionTask = undefined" />
+    <DocumentLinkDialog v-if="editingLink" :node="editingLink" :diagram="activeDiagramIndex" :view="activeDiagramCode"
+      :previous="nodeLinks.get(editingLink)" @saved="linked" @close="editingLink = ''" />
     <FlowRun v-if="running && preview" :diagram="activeDiagramIndex" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
     <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
       @close="reviewClosed">

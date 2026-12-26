@@ -2,6 +2,8 @@ import * as fc from 'fast-check'
 import { searchDocuments } from '../utils/workDocuments'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, defineComponent, h, nextTick, ref } from 'vue'
+import { diagramRef, linkAnchor } from '../utils/documentLinks'
+import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { useWorkDocuments } from './useWorkDocuments'
 import {
   LIBRARY_KEY,
@@ -212,6 +214,33 @@ describe('WebDAV 与本地写入的交错', () => {
     for (let i = 0; i < 12; i++) await controls.revise(id, content.value.code, '替换前', '版本' + i)
     expect(controls.active.value?.revisions?.map(item => item.code)).toEqual(
       Array.from({ length: 8 }, (_, i) => '版本' + (10 - i)))
+  })
+
+  it('关联和演练仅属于本地，下载更新后仍保留，过期或无效的更改不能覆盖关联', async () => {
+    const { controls, id, link, sent } = await linked()
+    const code = 'flowchart LR\nB[付款]'
+    await controls.createFromDiagram(code)
+    const target = controls.active.value!.id
+    expect(await controls.selectDocument(id)).toBe(true)
+    const association = {
+      ...linkAnchor(initial.code,'node_0')!, diagram:diagramRef(extractMermaidBlocks(initial.code),0),
+      id:'local-link', target, page:diagramRef(extractMermaidBlocks(code),0),
+    }
+    expect(await controls.updateLink(id,initial.code,undefined,{...association,target:id})).toBe(false)
+    expect(await controls.updateLink(id,initial.code,undefined,association)).toBe(true)
+    expect(await controls.updateLink(id,initial.code,undefined,association)).toBe(false)
+    expect(await controls.updateLink(id,initial.code,{...association,target:'changed'})).toBe(false)
+    const scenario = { id:'saved',name:'演练',diagram:0,start:'A',path:['step'] }
+    expect(await controls.updateScenario(id,initial.code,scenario)).toBe(true)
+    expect(serializeWorkDocument(controls.active.value!)).toBe(sent)
+    expect(controls.active.value?.sync?.dirty).toBe(false)
+    const incoming = createWorkDocument({ ...initial, code:'mindmap\n  初始内容\n    复核' },'下载后')
+    expect(await controls.applySync(id,link,{kind:'pull',link,incoming,expected:sent,keepBoth:false})).toBe(true)
+    expect(controls.active.value?.links?.[0].target).toBe(target)
+    expect(controls.active.value?.scenarios).toEqual([scenario])
+    expect(await controls.updateLink(id,initial.code,association)).toBe(false)
+    expect(await controls.updateLink(id,incoming.code,controls.active.value!.links![0])).toBe(true)
+    expect(controls.active.value?.links).toBeUndefined()
   })
 
   it('收到远端版本后仍能从本地历史取回原稿', async () => {

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
-import { CornerDownRight, Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
+import { ArrowUpRight, Link2, CornerDownRight, Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
 import type { decisionTools } from '../utils/flowReview'
 
-const props = defineProps<{ anchor: SVGElement; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
-defineEmits<{ menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
+const props = defineProps<{ anchor: SVGElement; association?: string; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
+defineEmits<{ link: []; menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 // Selecting another node doesn't change the SVG. Invalidate on a new
 // rendering or a moved/resized viewport, and always measure the minimap.
@@ -111,6 +111,12 @@ watchEffect(cleanup => {
       <button type="button" class="port" title="点击后选择目标节点，或直接拖动连接" aria-label="拖动连接节点"
         @pointerdown.left.prevent="$emit('connect', $event)" @click="!$event.detail && $emit('mode')"><Waypoints />连接到…</button>
     </template>
+    <button v-if="!multiple && association" type="button" class="open-page" aria-label="打开子流程"
+      :title="'打开「'+association+'」'" @click="$emit('link')"><ArrowUpRight/>子流程</button>
+    <button v-else-if="!multiple" type="button" :aria-label="association === '' ? '修复关联' : '关联文档'"
+      :title="association === '' ? '目标已移除或变化，点击修复关联' : '关联文档'" @click="$emit('link')">
+      <Link2 />{{ association === '' ? '修复关联' : '' }}
+    </button>
     <button type="button" title="更多" aria-label="更多" @click="$emit('menu', $event, false)"><Ellipsis /></button>
   </div>
 </template>
@@ -124,7 +130,7 @@ button { display:flex; align-items:center; gap:3px; border:none; background:tran
 .yes { color:#047857; background:#ecfdf5 }
 .no { color:#be123c; background:#fff1f2 }
 .port { cursor:crosshair; background:#e5f5ff; color:#15689c; touch-action:none }
-.add-child { color:var(--primary-strong); background:#f3f4ff }
+.open-page, .add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }
 button:disabled { opacity:.45; cursor:default }
 svg { width:15px; height:15px }

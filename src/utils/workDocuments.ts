@@ -1,3 +1,4 @@
+import { validLink, type DocumentLink } from './documentLinks'
 import { validScenario, type FlowScenario } from './flowScenario'
 import { unzlibSync, zlibSync } from 'fflate'
 import { fromBase64, toBase64 } from './base64'
@@ -23,6 +24,7 @@ export interface WorkDocument extends DocumentContent {
   /** Local-only fingerprint for a requested first upload. No address or credentials. */
   pendingUpload?: string
   scenarios?: FlowScenario[]
+  links?: DocumentLink[]
   /** The server accepted creation. Verify this exact file before linking it. */
   uploadReceipt?: UploadReceipt
   id: string; title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
@@ -130,6 +132,8 @@ export function parseLibrary(source: string): DocumentLibrary {
     if (hint && !list[index].sync) doc.restoreHint = hint
     const recovery = readRecovery(list[index].recovery)
     if (recovery) doc.recovery = recovery
+    const links = list[index].links
+    if (Array.isArray(links)) doc.links = links.filter(validLink)
     const scenarios = list[index].scenarios
     if (Array.isArray(scenarios)) doc.scenarios = scenarios.filter(validScenario)
     const revisions = list[index].revisions

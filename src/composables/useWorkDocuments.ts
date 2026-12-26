@@ -1,4 +1,6 @@
 import type { InjectionKey } from 'vue'
+import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DocumentLink } from '../utils/documentLinks'
+import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { validScenario, type FlowScenario } from '../utils/flowScenario'
 import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
@@ -80,6 +82,7 @@ export function useWorkDocuments(
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
     if (current.code !== code) {
+      followLinkEdits(toRaw(current), code)
       if (!code.trim() && current.code.trim()) {
         current.revisions = withRevision(toRaw(current), '清空前').revisions
         if (current.sync) current.sync.holdEmpty = true
@@ -244,7 +247,14 @@ export function useWorkDocuments(
       const local = toRaw(doc)
       const revisions = doc.code !== update.incoming.code && doc.code.trim() && local.revisions?.[0]?.code !== doc.code
         ? withRevision(local, '同步更新前').revisions : local.revisions
-      next = { ...update.incoming, id, sync: update.link, revisions }
+      // Server documents never own the local navigation graph or rehearsals.
+      const metadata = { ...local }
+      followLinkEdits(metadata,update.incoming.code)
+      next = { ...update.incoming, id, sync: update.link, revisions, links: metadata.links, scenarios: local.scenarios }
+      if (copy) {
+        copy.links = local.links
+        copy.scenarios = local.scenarios
+      }
     }
     const documents = all.map(item => item.id === id ? next : item)
     const current = library.value.activeId === id
@@ -261,6 +271,32 @@ export function useWorkDocuments(
     const { kind } = args[2]
     return kind === 'created' || kind === 'ack' ? write(() => applySync(...args)) : editSync(...args)
   }
+
+  // Links are local workspace metadata. Save the currently displayed text
+  // first and verify both endpoints again after acquiring the library lock.
+  const updateLink = edit((id: string, expected: string, previous: DocumentLink | undefined, link?: DocumentLink) => {
+    capture()
+    const doc = active.value
+    if (!doc || doc.id !== id || doc.code !== expected || temporary.value) return false
+    const next = { ...toRaw(doc) }
+    const items = next.links ?? []
+    if (previous && !items.some(old => old.id === previous.id && JSON.stringify(old) === JSON.stringify(previous))) return false
+    const remaining = items.filter(old => old.id !== previous?.id)
+    if (link) {
+      if (!validLink(link)) return false
+      const target = linkTarget(findDocument(link.target),link)
+      const blocks = extractMermaidBlocks(expected)
+      const index = resolveDiagram(blocks,link.diagram)
+      if (!target || index < 0 || (link.target === id && index === target.index) ||
+        remaining.some(old => old.key === link.key && resolveDiagram(blocks,old.diagram) === index)) return false
+      remaining.push(structuredClone(toRaw(link)))
+    } else if (!previous) return false
+    if (remaining.length) next.links = remaining
+    else delete next.links
+    if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true
+    if (!storageConflict) persist()
+    return false
+  })
 
   // Keep rehearsal paths under the document write lock, out of sync payloads
   // and revision history. Purging the document also removes its scenarios.
@@ -323,6 +359,7 @@ export function useWorkDocuments(
     if (!current || current.id !== id || current.code !== expected) return false
     const next = withRevision(toRaw(current), reason)
     if (replacement !== undefined) {
+      followLinkEdits(next,replacement)
       next.code = replacement
       next.updatedAt = new Date().toISOString()
       if (next.sync) {
@@ -671,7 +708,7 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, updateScenario, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),

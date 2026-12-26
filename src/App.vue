@@ -8,6 +8,7 @@ import ShortcutHelp from './components/ShortcutHelp.vue'
 import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useCanvasNotice } from './composables/useCanvasNotice'
+import { linkTarget, type DocumentLink } from './utils/documentLinks'
 import { useWorkDocuments, workDocumentsKey } from './composables/useWorkDocuments'
 import { pastedImage } from './utils/imagePaste'
 import { aiToolsKey } from './composables/useAiGeneration'
@@ -287,6 +288,17 @@ function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
 }
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument, welcome.value)
 provide(workDocumentsKey, documents)
+async function openLink(link: DocumentLink) {
+  if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
+  const target = () => linkTarget(documents.findDocument(link.target),link)
+  if (!target() || !await documents.selectDocument(link.target)) {
+    showToast('无法打开子流程，请检查关联文档和当前文档的保存状态。','error')
+    return
+  }
+  const next = target()
+  if (!next || documentId.value !== link.target) return
+  selectDiagram(next.index)
+}
 // Offer a title only on an untouched, unnamed local document. A document
 // awaiting upload must keep the name chosen when it was created.
 function suggestBlankTitle(firstStep: string) {
@@ -1162,6 +1174,7 @@ onBeforeUnmount(() => {
           :edit-node-label="editNodeLabel"
           :apply-flow-edit="applyFlowEdit"
           :style-nodes="styleNodes"
+          @open-link="openLink" @linked="showToast($event, 'success')"
           @annotate-node="annotateNode"
           :insert-node="insertNode"
           :draft-node="draftNode"
