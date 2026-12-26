@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { FileUp, Table2, Workflow } from '@lucide/vue'
 import { flowDocumentTitle } from '../utils/workDocuments'
 import { maxTableLength, readFlowTable, tableFlow, type FlowColumns } from '../utils/tableFlow'
+import type { Workbook } from '../utils/workbook'
 import DiagramIntake from './DiagramIntake.vue'
 import StudioSelect from './StudioSelect.vue'
 
@@ -12,6 +13,15 @@ const example = '步骤\t下一步\t条件\n提交报销\t主管审批\n主管�
 const raw = ref(props.text ?? '')
 const picker = ref<HTMLInputElement>()
 const loading = ref(false)
+const workbook = shallowRef<Workbook>()
+const sheet = ref(0)
+const sheets = computed(() => workbook.value?.names.map((label, value) => ({ label, value })) ?? [])
+function chooseSheet(index: number) {
+  sheet.value = index
+  reset('')
+  try { reset(workbook.value!.read(index)) }
+  catch (e) { fileError.value = (e as Error).message }
+}
 const fileError = ref('')
 const mapping = ref<FlowColumns>()
 const heading = ref<boolean>()
@@ -45,6 +55,14 @@ async function read(file?: File) {
   if (!file || loading.value) return
   loading.value = true
   try {
+    workbook.value = undefined
+    if (/\.xlsx$/i.test(file.name)) {
+      if (file.size > 8 * 1024 * 1024) throw new Error('工作簿超过 8 MiB，请只复制需要的单元格。')
+      const { openWorkbook } = await import('../utils/workbook')
+      workbook.value = openWorkbook(new Uint8Array(await file.arrayBuffer()))
+      chooseSheet(0)
+      return
+    }
     if (file.size > maxTableLength * 4) throw new Error('文件过大，请只复制流程相关的行和列。')
     const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
     if (!text.trim()) throw new Error('表格文件为空。')
@@ -66,15 +84,21 @@ onMounted(() => read(props.file))
     <template #icon><Table2 :size="21" /></template>
     <template #default="{ saving }">
       <div class="line">
-        <strong>粘贴 Excel、CSV 或 Markdown 表格</strong>
-        <input ref="picker" hidden type="file" accept=".csv,.tsv,.md,.txt" @change="read(picker?.files?.[0])" />
+        <strong>粘贴表格或选择 Excel 文件</strong>
+        <input ref="picker" hidden type="file" accept=".xlsx,.csv,.tsv,.md,.txt" @change="read(picker?.files?.[0])" />
         <button type="button" :disabled="loading || saving" @click="picker?.click()"><FileUp :size="15" />选择文件</button>
       </div>
-      <textarea v-model="raw" :disabled="loading || saving" autofocus aria-label="表格内容" spellcheck="false" wrap="off"
-        :placeholder="example" @input="fileError = ''" @drop.prevent="read($event.dataTransfer?.files[0])"></textarea>
+      <div v-if="workbook" class="line sheet">
+        <span>工作表</span>
+        <StudioSelect label="选择工作表" :model-value="sheet" :options="sheets" :disabled="saving || loading" @update:model-value="chooseSheet" />
+        <button type="button" :disabled="saving" @click="workbook = undefined; reset('')">移除文件</button>
+      </div>
+      <textarea v-model="raw" :disabled="loading || saving" :readonly="!!workbook" autofocus aria-label="表格内容" spellcheck="false" wrap="off"
+        :placeholder="workbook ? '' : example" @input="fileError = ''" @drop.prevent="read($event.dataTransfer?.files[0])"></textarea>
       <div class="line">
         <label><input type="checkbox" :checked="header" :disabled="!table || saving" @change="heading = !header">首行是列名</label>
-        <button v-if="raw" type="button" :disabled="loading || saving" @click="reset('')">清空表格</button>
+        <button v-if="workbook" type="button" :disabled="!raw || saving" @click="workbook = undefined">转为文字编辑</button>
+        <button v-else-if="raw" type="button" :disabled="loading || saving" @click="reset('')">清空表格</button>
         <button v-else type="button" :disabled="loading" @click="reset(example)">试用报销示例</button>
       </div>
       <div class="columns">
@@ -96,7 +120,7 @@ onMounted(() => read(props.file))
       <span>试试左侧的报销示例，或直接粘贴两到三列。</span>
     </template>
     <template #actions>
-      <span>支持 UTF-8 CSV、TSV 和 Markdown 文件。无需配置模型。</span>
+      <span>支持 .xlsx、UTF-8 CSV、TSV 和 Markdown。只读已保存的值。</span>
       <button type="button" class="button button--secondary" @click="$emit('close')">取消</button>
     </template>
   </DiagramIntake>
@@ -107,6 +131,8 @@ onMounted(() => read(props.file))
 .line { justify-content: space-between; min-height: 29px; }
 .line button { color: var(--primary-strong); font-weight: 600; background: var(--surface-hover); padding: 6px 9px; border: 0; border-radius: 7px; }
 .line button:enabled:hover { background: #eeeefe; }
+.sheet .studio-select { flex: 1; min-width: 0; }
+.sheet :deep(.select-trigger) { width: 100%; }
 textarea { color: var(--text-primary); padding: 14px; border: var(--line-strong); border-radius: 10px; resize: none;
   flex: 1; min-height: 110px; font: 14px/1.9 ui-monospace, monospace; tab-size: 9em; }
 textarea::placeholder { color: #79829b; }

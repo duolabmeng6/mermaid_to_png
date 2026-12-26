@@ -114,6 +114,7 @@ jobs:
             node scripts/ai-selection.mjs
             node scripts/ai-screenshot.mjs
             node scripts/table-flow.mjs
+            node scripts/workbook.mjs
             node scripts/blank-canvas.mjs
             node scripts/group-order.mjs
           fi

@@ -405,7 +405,7 @@ export function useWorkDocuments(
       if (file.size > (all ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES)) {
         throw new Error(all ? '文档库文件超过 64 MiB。' : '文档超过 31 MiB，请拆分后导入。')
       }
-      if (!all && /\.(?:csv|tsv)$/i.test(file.name)) return { table: file }
+      if (!all && /\.(?:csv|tsv|xlsx)$/i.test(file.name)) return { table: file }
       if (!all && /\.(?:jpe?g|webp)$/i.test(file.name)) return { screenshot: file }
       const bytes = await file.arrayBuffer()
       const png = !all && /\.png$/i.test(file.name)

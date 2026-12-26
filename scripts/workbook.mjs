@@ -1,0 +1,53 @@
+import { zipSync, strToU8 } from 'fflate'
+import { studio } from './studio.mjs'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+// The browser reads a minimal workbook with real XML and deflate, never a user profile.
+const xlsx = (manifest = '') => Buffer.from(zipSync({
+  'xl/workbook.xml': strToU8(manifest + '<workbook xmlns:r="urn:rel"><sheet name="说明" r:id="a"/><sheet name="报销审批" r:id="b"/><sheet name="保密" state="veryHidden" r:id="c"/></workbook>'),
+  'xl/_rels/workbook.xml.rels': strToU8('<Relationships>' + ['a','b','c'].map((id, i) =>
+    '<Relationship Id="' + id + '" Type="urn:sheet/worksheet" Target="' + (i ? '/xl/' : '') + 'worksheets/sheet' + i + '.xml"/>').join('') + '</Relationships>'),
+  'xl/sharedStrings.xml': strToU8('<sst><si><r><t>主管</t></r><r><t>审批</t></r></si><si><t>提交报销</t></si></sst>'),
+  'xl/worksheets/sheet0.xml': strToU8('<worksheet><row><c r="A1" t="inlineStr"><is><t>说明</t></is></c></row></worksheet>'),
+  'xl/worksheets/sheet1.xml': strToU8('<worksheet>' + [
+    ['编号', '步骤', '下一步', '条件'], [1, '提交报销', '主管审批'], [2, '主管审批', '财务打款', '通过'],
+    [3, '主管审批', '补充材料', '驳回'], [4, '补充材料', '主管审批', '重新提交'],
+  ].map((row, i) => '<row>' + row.map((v, j) => {
+    const shared = ['主管审批', '提交报销'].indexOf(v)
+    return shared >= 0 ? '<c r="' + 'ABCD'[j] + (i+1) + '" t="s"><v>' + shared + '</v></c>'
+      : '<c t="str">' + (i === 2 && j === 3 ? '<f>external()</f>' : '') + '<v>' + v + '</v></c>'
+  }).join('') + '</row>').join('') + '<row hidden="1"><c t="str"><v>忽略隐藏行</v></c></row></worksheet>'),
+}))
+
+await studio(async ({ page, button, editor, ready, shot }) => {
+  const requests = []
+  await page.route('https://example.invalid/**', route => { requests.push(route.request().url()); route.abort() })
+  await button('管理文档').click()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('导入单份文档').click()])
+  const file = { name: '审批.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+  await chooser.setFiles({ ...file, buffer: process.env.TEST_XLSX ? await readFile(process.env.TEST_XLSX) : xlsx() })
+  const dialog = page.getByRole('dialog', { name: '表格转流程图' })
+  await dialog.getByRole('combobox', { name: '选择工作表' }).click()
+  assert.equal(await page.getByRole('option').count(), 2)
+  await page.getByRole('option', { name: '报销审批' }).click()
+  await dialog.locator('.paper > svg').waitFor()
+  await dialog.getByText(/4 个节点 · 4 条连线/).waitFor()
+  await shot('table-xlsx')
+  await button('转为文字编辑').click()
+  assert.ok(await dialog.getByLabel('表格内容').isEditable())
+  await button('新建本地文档').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await ready()
+  const before = await editor.inputValue()
+  assert.match(before, /主管审批/)
+  assert.doesNotMatch(before, /external|编号|隐藏行/)
+  await button('新建文档').click()
+  await button('表格转流程图').click()
+  await dialog.locator('input[type=file]').setInputFiles({ ...file, buffer: xlsx('<!DOCTYPE evil SYSTEM "https://example.invalid/file.dtd">') })
+  await dialog.getByRole('alert').filter({ hasText: '外部声明' }).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await editor.inputValue(), before)
+  assert.deepEqual(requests, [])
+  console.log('Excel · local workbook, pick visible sheet, shared text, cached results, reject external XML OK')
+})
