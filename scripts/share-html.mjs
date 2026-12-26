@@ -1,0 +1,118 @@
+import { studio } from './studio.mjs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { readFile, writeFile, mkdtemp, unlink, rmdir } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+
+const note = '部门负责人核对金额 </script><img src="https://no.invalid/note">'
+const data = Buffer.from(JSON.stringify({ nodeId: 'A', note, url: 'https://no.invalid/private' })).toString('base64')
+const source = 'flowchart TD\n S[提交报销] --> A[主管审批] --> B{是否通过？}\n B -->|通过| C[财务打款]\n B -->|驳回| D[补充材料] --> E[重新提交]\n E -.-> A'
+const mind = 'mindmap\n  root((出差计划))\n   预订交通\n    飞机\n    火车\n   订酒店'
+await studio(async ({ page, button, load, shot, editor }) => {
+  const dialog = page.getByRole('dialog', { name: '分享与交付' })
+  const offline = await page.context().browser().newContext({ offline: true, viewport: { width: 1280, height: 720 } })
+  const reader = await offline.newPage()
+  reader.setDefaultTimeout(8500)
+  const problems = []
+  reader.on('pageerror', e => problems.push(e.message))
+  reader.on('console', msg => { if (msg.type() === 'error') problems.push(msg.text().slice(0, 100)) })
+  let html = ''
+  // Firefox refuses navigation before an HTTP route handler in offline mode.
+  const folder = process.env.STUDIO_BROWSER === 'firefox' ? await mkdtemp(join(tmpdir(), 'studio-viewer-')) : ''
+  const local = join(folder, 'review.html')
+  await offline.route('**/*', route => {
+    if (route.request().url() !== 'https://offline.invalid/share.html') {
+      problems.push('Unexpected external request')
+      return route.abort()
+    }
+    return route.fulfill({ contentType: 'text/html;charset=utf-8', body: html })
+  })
+  const open = async () => {
+    await button('分享与交付').click()
+    await page.waitForFunction(() => document.querySelector('iframe')?.contentDocument?.querySelector('#graphic')?.naturalWidth > 0)
+  }
+  const click = label => reader.getByRole('button', { name: label, exact: true }).click()
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button('下载交互 HTML').click()])
+    assert.match(file.suggestedFilename(), /\.html$/)
+    html = await readFile(await file.path(), 'utf8')
+    if (folder) {
+      await writeFile(local, html)
+      await reader.goto(pathToFileURL(local).href)
+    } else await reader.goto('https://offline.invalid/share.html')
+    await reader.locator('#graphic').evaluate(e => e.decode())
+  }
+  try {
+    await load(source + '\n%% 不公开的注释\n%% mermaid-image-studio:flow-note:v1 ' + data)
+    await page.evaluate(() => localStorage.setItem('test-private', 'PRIVATE_SENTINEL'))
+    await open()
+    await shot('export-options')
+    await download()
+    assert.doesNotMatch(html, /部门负责人核对金额|no\.invalid|PRIVATE_SENTINEL|不公开的注释|flow-note:v1/)
+    assert.ok(!html.includes(data))
+    assert.equal(await reader.locator('#save:visible').count(), 0)
+    if (process.env.SHOTS) await writeFile(process.env.SHOTS + '/rehearsal.html', html)
+    await reader.locator('#query').fill('主管')
+    await reader.locator('#results button').click()
+    assert.equal(await reader.locator('.hot.active').getAttribute('aria-label'), '主管审批')
+    const scale = await reader.locator('#percent').innerText()
+    await click('放大')
+    assert.notEqual(await reader.locator('#percent').innerText(), scale)
+    await click('查看全图')
+    await click('流程演练')
+    await reader.keyboard.press('ArrowRight')
+    await reader.keyboard.press('ArrowRight')
+    if (process.env.SHOTS) await reader.screenshot({ path: process.env.SHOTS + '/offline-rehearsal.png' })
+    await reader.getByRole('button', { name: /驳回.*补充材料/ }).click()
+    await reader.keyboard.press('ArrowRight')
+    await reader.keyboard.press('ArrowRight')
+    assert.equal(await reader.locator('h2').textContent(), '主管审批')
+    await reader.keyboard.press('ArrowRight')
+    await reader.keyboard.press('1')
+    await reader.getByText('演练完成 · 共 8 步').waitFor()
+    await click('上一步')
+    assert.equal(await reader.locator('h2').textContent(), '是否通过？')
+    await click('退出演练')
+    await dialog.getByLabel(/包含 1 条节点备注/).check()
+    await dialog.getByLabel('包含可编辑源码').check()
+    await download()
+    assert.doesNotMatch(html, /no\.invalid\/private|PRIVATE_SENTINEL/)
+    await reader.locator('.hot[aria-label=主管审批]').click()
+    assert.equal(await reader.locator('#note').textContent(), note)
+    assert.equal(await reader.locator('img').count(), 1)
+    const [json] = await Promise.all([reader.waitForEvent('download'), click('下载可编辑文档')])
+    assert.equal(JSON.parse(await readFile(await json.path(), 'utf8')).code, source + '\n%% 不公开的注释')
+    const saved = html
+    await button('返回编辑').click()
+    await load(mind)
+    await open()
+    await download()
+    await reader.locator('.hot[aria-label=预订交通]').click()
+    await click('折叠下级分支')
+    assert.equal(await reader.locator('.hot:visible').count(), 3)
+    await reader.locator('#query').fill('飞机')
+    await reader.locator('#results button').click()
+    assert.equal(await reader.locator('.hot:visible').count(), 5)
+    await button('返回编辑').click()
+    await load('sequenceDiagram\n小明->>小红: 确认订单')
+    await open()
+    await download()
+    await reader.locator('#query').fill('订单')
+    assert.equal(await reader.locator('#results button').count(), 1)
+    await button('返回编辑').click()
+    await button('管理文档').click()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'),button('导入单份文档').click()])
+    await chooser.setFiles({ name: '分享.html', mimeType: 'text/html', buffer: Buffer.from(saved) })
+    await page.waitForFunction(() => document.querySelector('.code-input').value.startsWith('flowchart'))
+    assert.equal(await editor.inputValue(), source + '\n%% 不公开的注释')
+    assert.deepEqual(problems, [])
+    console.log('HTML · offline navigation, eight-step retry, safe notes, editable round-trip, folding and sequence search OK')
+  } finally {
+    await offline.close()
+    if (folder) {
+      await unlink(local).catch(() => {})
+      await rmdir(folder)
+    }
+  }
+})

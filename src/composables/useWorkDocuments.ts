@@ -416,7 +416,7 @@ export function useWorkDocuments(
       const incoming = png ? (await import('../utils/editablePng')).embeddedPng(new Uint8Array(bytes))
         : readDocumentFile(file.name, source)
       if (!incoming) return { screenshot: file }
-      if (png || /\.svg$/i.test(file.name)) {
+      if (png || /\.(?:svg|html)$/i.test(file.name)) {
         const { theme, layout, nodeSizing } = incoming.settings
         try { await renderMermaidDiagram(incoming.code, theme, layout, nodeSizing) }
         catch { throw new Error('图片中的源码无法渲染，当前文档已保留。') }

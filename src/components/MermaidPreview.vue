@@ -5,7 +5,7 @@ import {
   SlidersHorizontal, AlertTriangle, CirclePlay,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
-  FileArchive,
+  FileArchive, FileOutput,
   FileDown,
   Image as ImageIcon,
   Info,
@@ -212,6 +212,8 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
+const DeliveryDialog = defineAsyncComponent(() => import('./DeliveryDialog.vue'))
+const delivering = ref(false)
 const AiSelection = defineAsyncComponent(() => import('./AiSelection.vue'))
 const selectionTask = shallowRef<string[]>()
 function editSelection() {
@@ -494,6 +496,7 @@ const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
 const canExport = computed(() => !props.draftNode && previewReady.value && !!props.exportImage && !props.isExporting)
+watch(canExport, enabled => { if (!enabled) delivering.value = false })
 const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 && !props.isExporting)
 
 const filename = ref(props.downloadTitle)
@@ -2095,6 +2098,10 @@ onBeforeUnmount(() => {
         @click="appearancePanelOpen = !appearancePanelOpen"
         title="调整文字大小、节点间距和排版方式"><SlidersHorizontal :size="14" />图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
 
+      <button type="button" class="reset-view-button delivery" aria-haspopup="dialog" :disabled="!canExport"
+        aria-label="分享与交付" title="分享离线交互 HTML" @click="delivering = true">
+        <FileOutput :size="15" />分享与交付
+      </button>
       <div :class="isFlowchart ? 'view-controls' : 'other-controls'">
         <div v-if="supportsNodes" class="node-tools" role="group" aria-label="节点工具">
           <button type="button" class="reset-view-button node-actions"
@@ -2428,6 +2435,10 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
+    <DeliveryDialog v-if="delivering && canExport && exportImage"
+      :source="(exportScope === 'full' ? fullCode : activeDiagramCode) ?? activeDiagramCode"
+      :svg="exportImage.exportSvg" :title="downloadBase(filename, downloadTitle)" :background="backgroundColor"
+      :embed-disabled="embedDisabled" :image-payload="imagePayload" @close="delivering = false" />
     <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="applyFlowEdit" @close="selectionTask = undefined" />
     <FlowRun v-if="running && preview" :diagram="activeDiagramIndex" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
     <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
@@ -2449,6 +2460,7 @@ onBeforeUnmount(() => {
         <div class="edge-paint">
           <button class="button button--secondary" @click="finishPanel?.close()">继续编辑</button>
           <button type="button" class="button button--secondary" @click="startRun"><CirclePlay :size="15" />流程演练</button>
+          <button type="button" class="button button--secondary" :disabled="!canExport" @click="finishPanel?.close(); delivering = true">分享与交付</button>
           <button class="button" :class="checks.length ? 'button--secondary' : 'button--primary'"
             :disabled="!canExport" @click="finishPanel?.close(); pngPanel?.open()"><FileDown :size="15" />预览并导出 PNG</button>
         </div>
@@ -2745,6 +2757,7 @@ onBeforeUnmount(() => {
 .reset-view-button:is(:enabled:hover, [aria-expanded=true]) {
   color: var(--primary-strong); background: #eef0ff; border-color: #c4c5fd;
 }
+.settings-bar .delivery { color: var(--primary-strong); background: #f0f0ff; border-color: #d9dcff; }
 .settings-bar > [aria-controls="diagram-appearance-panel"] { margin-inline-end: auto; }
 .node-tools { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .node-tools .reset-view-button:not(:hover, [aria-expanded=true]) { border-color: transparent; background: transparent; }
@@ -2766,6 +2779,13 @@ onBeforeUnmount(() => {
   .view-controls .node-search { width: 184px; }
 }
 
+@container (1160px <= width < 1390px) {
+  .view-controls { flex: 1 0 460px; min-width: 0; gap: 4px; }
+  .view-controls .node-search, .view-controls:has(.locked-label) .node-search { flex: 1; min-width: 112px; }
+  .view-controls [aria-label="重新适应窗口"] span { display: none; }
+  .view-controls .zoom-control > span:not(.locked-label) { display: none; }
+  .settings-bar { column-gap: 4px; }
+}
 @container (width < 1160px) {
   .view-controls { flex: 1 0 100%; }
   .view-controls .node-search { margin-left: auto; width: 202px; }

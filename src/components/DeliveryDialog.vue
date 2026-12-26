@@ -1,0 +1,119 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Download, FileOutput, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
+import { officeDiagram, type OfficeDiagram } from '../utils/officeDiagram'
+import { mountViewer } from '../viewer/player.js'
+import { shareHtml } from '../utils/shareHtml'
+import { saveBlob } from '../utils/exportDiagram'
+import { downloadBase } from '../utils/exportNames'
+
+const props = defineProps<{
+  source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: () => string
+}>()
+defineEmits<{ close: [] }>()
+const dialog = ref<HTMLDialogElement>()
+const name = ref(props.title)
+const base = computed(() => downloadBase(name.value.replace(/\.html$/i, ''), props.title))
+const chart = shallowRef<OfficeDiagram>()
+const includeNotes = ref(false)
+const includeSource = ref(false)
+const noteCount = computed(() => chart.value?.nodes.filter(node => node.annotation?.note).length ?? 0)
+const failure = ref('')
+let clearPreview: (() => void) | undefined
+function preview(event: Event) {
+  const doc = (event.target as HTMLIFrameElement).contentDocument
+  if (!doc?.getElementById('diagram')) return
+  clearPreview?.()
+  clearPreview = mountViewer(doc)
+}
+onBeforeUnmount(() => clearPreview?.())
+const html = computed(() => {
+  if (!chart.value) return {}
+  try {
+    const payload = includeSource.value ? props.imagePayload() : ''
+    return { payload, page: shareHtml(chart.value, props.title, includeNotes.value, payload, true) }
+  } catch (e) { return { error: (e as Error).message } }
+})
+const error = computed(() => failure.value || html.value.error)
+function download() {
+  if (!html.value.page || !chart.value) return
+  const file = shareHtml(chart.value, base.value, includeNotes.value, html.value.payload)
+  saveBlob(new Blob([file], { type: 'text/html;charset=utf-8' }), base.value + '.html')
+}
+watch(() => [props.source, props.svg], () => dialog.value?.close())
+onMounted(async () => {
+  dialog.value?.showModal()
+  try { chart.value = await officeDiagram(props.source, props.svg, props.background) }
+  catch (e) { failure.value = (e as Error).message }
+})
+</script>
+
+<template>
+  <dialog ref="dialog" aria-label="分享与交付" @close="$emit('close')" @keydown.stop>
+    <header><FileOutput :size="21" /><h2>分享与交付</h2>
+      <span>只导出当前图 · 文件保存在本机</span>
+      <button type="button" class="close" aria-label="关闭分享与交付" @click="dialog?.close()"><X :size="19" /></button>
+    </header>
+    <main>
+      <aside>
+        <strong class="format"><Globe :size="17" />交互 HTML</strong>
+        <p>发送一个文件，收件人用浏览器打开就能查看，无需联网或安装软件。</p>
+        <label class="filename">文件名
+          <span><input v-model="name" :placeholder="title" maxlength="160" /><b>.html</b></span>
+        </label>
+        <label v-if="noteCount"><input v-model="includeNotes" type="checkbox" />包含 {{ noteCount }} 条节点备注</label>
+        <label><input v-model="includeSource" type="checkbox" :disabled="embedDisabled" />包含可编辑源码</label>
+        <p v-if="embedDisabled">需要分享源码时，请切换到完整脑图。</p>
+        <p v-else-if="includeSource">可将 HTML 导回工坊继续编辑。源码保留手写注释和代码内的链接，请先检查。</p>
+        <p v-else>仅供查看和互动。勾选后可在工坊重新导入这份 HTML 继续编辑。</p>
+        <div class="safe"><ShieldCheck :size="16" />不含工坊资料链接、聊天或密钥</div>
+      </aside>
+      <div class="preview">
+        <div class="caption">文件预览 <span>可以直接操作</span></div>
+        <iframe v-if="html.page" title="交互 HTML 预览" :srcdoc="html.page" sandbox="allow-same-origin allow-downloads" @load="preview"></iframe>
+        <div v-else-if="!error" class="working"><LoaderCircle :size="19" />正在准备图表…</div>
+      </div>
+    </main>
+    <footer>
+      <span v-if="error" role="alert">{{ error }}</span>
+      <span v-else-if="chart?.starts.length">可查找节点、放大和演练分支</span>
+      <span v-else-if="chart?.kind === 'mind'">可查找节点、放大和折叠分支</span>
+      <span v-else>可缩放、平移和查找图中文字</span>
+      <button class="button button--secondary" type="button" @click="dialog?.close()">返回编辑</button>
+      <button class="button button--primary" type="button" :disabled="!html.page" @click="download"><Download :size="16" />下载交互 HTML</button>
+    </footer>
+  </dialog>
+</template>
+
+<style scoped>
+dialog { padding: 0; width: min(1170px, 95vw); height: min(780px, 94dvh); border: var(--line); border-radius: 18px;
+  box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; white-space: normal; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #13214c5c; }
+header, footer, .format, .caption, .safe, .working, label, .filename span, .close { display: flex; align-items: center; gap: 9px; }
+header, footer { padding: 14px 20px; }
+header { border-bottom: var(--line); color: var(--primary-strong); }
+h2 { margin: 0 8px 0 0; font-size: 18px; color: var(--text-primary); }
+header span, footer span, p, .caption span, .filename b { color: var(--text-secondary); }
+.close { margin-left: auto; padding: 6px; border: none; background: transparent; color: var(--text-secondary); border-radius: 8px; }
+.close:hover { background: var(--surface-hover); }
+main { flex: 1; min-height: 0; display: flex; }
+aside { flex: none; width: 276px; border-right: var(--line); padding: 20px; overflow: auto; }
+.format { color: var(--primary-strong); font-size: 15px; }
+p { margin: 9px 0 18px; line-height: 1.7; }
+label { font-weight: 600; margin: 12px 0; cursor: pointer; }
+.filename { flex-direction: column; align-items: stretch; margin-bottom: 20px; }
+.filename span { border: var(--line-strong); border-radius: 9px; padding: 8px; }
+.filename input { border: 0; padding: 0; font-size: 14px; flex: 1; min-width: 0; }
+.filename b { font-weight: 400; }
+input[type=checkbox] { margin: 0; accent-color: var(--primary-strong); width: 16px; height: 16px; }
+.safe { color: #217d65; font-size: 12px; gap: 5px; }
+.preview { display: flex; flex: 1; flex-direction: column; min-width: 0; background: #f4f6fb; padding: 13px 16px 16px; gap: 11px; }
+.caption { font-weight: 650; }
+.caption span { font-weight: 400; font-size: 12px; }
+iframe, .working { flex: 1; width: 100%; border: var(--line); border-radius: 11px; background: white; }
+.working { justify-content: center; }
+footer { border-top: var(--line); }
+footer span { flex: 1; }
+[role=alert] { color: #ad4218; }
+</style>

@@ -3,11 +3,18 @@ import {
   availableTitle, createWorkDocument, importWorkDocument, MAX_SOURCE_LENGTH, readSettings, type WorkDocument,
 } from './workDocuments'
 
-export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown,.svg,.png,.jpg,.jpeg,.webp,.csv,.tsv,.xlsx'
+export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown,.svg,.png,.jpg,.jpeg,.webp,.csv,.tsv,.xlsx,.html'
 const textExtension = /\.(?:md|markdown|mmd|mermaid)$/i
 export const isSourceFile = (name: string) => textExtension.test(name)
 
 export function readDocumentFile(name: string, source: string) {
+  if (/\.html$/i.test(name)) {
+    // Read one known inert field. Never parse or execute an imported web page.
+    const matches = source.matchAll(/<meta name="mermaid-studio-document" content="([A-Za-z0-9+/]+=*)">/g)
+    const data = matches.next().value?.[1]
+    if (!data || !matches.next().done) throw new Error('找不到唯一的工坊源码包，请在分享时勾选「包含可编辑源码」。')
+    return decodeImageDocument(data)
+  }
   if (/\.svg$/i.test(name)) return decodeImageDocument(svgPayload(source))
   if (!isSourceFile(name)) return importWorkDocument(source)
   if (source.length > MAX_SOURCE_LENGTH) throw new Error('源码超过文档大小上限，请拆分后导入。')

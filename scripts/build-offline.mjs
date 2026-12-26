@@ -40,8 +40,8 @@ const html = page.source
   .replace("script-src 'self'", "script-src 'sha256-" + digest + "'")
   .replace('./' + icon.fileName, 'data:image/svg+xml;base64,' + Buffer.from(icon.source).toString('base64'))
   .replace(/<link [^>]*rel="stylesheet"[^>]*>/, () => '<style>' + style.source + '</style>')
-  .replace(/<script type="module"[^>]*><\/script>/, () => '<script type="module">' + code + '</script>')
   .replace('</body>', () => '<!-- Third-party licenses\n' + notices + '\n-->\n</body>')
+  .replace(/<script type="module"[^>]*><\/script>/, () => '<script type="module">' + code + '</script>')
 if (!html.includes(digest) || !html.includes(code) || !html.includes(style.source) || html.includes(icon.fileName)) {
   throw new Error('Could not inline the application or its content security policy')
 }
