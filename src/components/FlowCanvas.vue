@@ -7,9 +7,9 @@ import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 
 const props = defineProps<{
   image: RenderedMermaidDiagram
-  graph: Pick<FlowGraph, 'labels' | 'edges'>
-  nodes: ReadonlyMap<string, string>
-  links: ReadonlyMap<number, string>
+  graph?: Pick<FlowGraph, 'labels' | 'edges'>
+  nodes?: ReadonlyMap<string, string>
+  links?: ReadonlyMap<number, string>
   current?: string
   follow?: boolean
   compact?: boolean
@@ -92,8 +92,8 @@ function up(event: PointerEvent) {
 }
 function paint() {
   if (!elements) return
-  for (const [id, el] of elements.nodes) el.dataset.mark = props.nodes.get(id) ?? ''
-  for (const [i, group] of elements.links) for (const el of group) el.dataset.mark = props.links.get(i) ?? ''
+  for (const [id, el] of elements.nodes) el.dataset.mark = props.nodes?.get(id) ?? ''
+  for (const [i, group] of elements.links) for (const el of group) el.dataset.mark = props.links?.get(i) ?? ''
 }
 function reset() {
   fit(props.follow)
@@ -101,6 +101,7 @@ function reset() {
 }
 function index() {
   if (!paper.value) return
+  if (!props.graph) return reset()
   elements = flowElements(paper.value, props.graph)
   if (!elements.complete) emit('mismatch')
   for (const [i, group] of elements.links) for (const el of group) el.dataset.flowEdge = String(i)

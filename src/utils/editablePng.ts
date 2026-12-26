@@ -46,10 +46,15 @@ function scan(bytes: Uint8Array) {
   throw invalid
 }
 
-export function importPng(bytes: Uint8Array) {
+export function embeddedPng(bytes: Uint8Array) {
   const { payload } = scan(bytes)
-  if (!payload) throw new Error('PNG 未包含工坊源码包。请从原稿导出时勾选「包含可编辑源码」，再下载并导入原文件。')
-  return decodeImageDocument(toBase64(payload))
+  return payload ? decodeImageDocument(toBase64(payload)) : undefined
+}
+
+export function importPng(bytes: Uint8Array) {
+  const doc = embeddedPng(bytes)
+  if (!doc) throw new Error('PNG 未包含工坊源码包。请从原稿导出时勾选「包含可编辑源码」，再下载并导入原文件。')
+  return doc
 }
 
 export function embedPng(bytes: Uint8Array, data: string) {

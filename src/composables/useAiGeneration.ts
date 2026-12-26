@@ -5,6 +5,7 @@ import type { ApplyDiagram, AssistantTarget } from '../utils/aiDiagram'
 export const aiToolsKey: InjectionKey<{
   settings: Readonly<Ref<AiSettings | null>>
   target: Readonly<Ref<AssistantTarget>>
+  screenshot: (file?: File) => void
   apply: ApplyDiagram
   configure: () => void
 }> = Symbol('aiTools')

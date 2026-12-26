@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import {
-  ArrowUp, ArrowUpRight, ChevronRight, Globe, LoaderCircle, MessageSquarePlus,
+  ArrowUp, ArrowUpRight, ChevronRight, ImagePlus, Globe, LoaderCircle, MessageSquarePlus,
   Network, RefreshCw, Settings2, Sparkles, Square, WandSparkles, Workflow, X,
 } from '@lucide/vue'
+import { aiToolsKey } from '../composables/useAiGeneration'
 import AiProposal from './AiProposal.vue'
 import { isDiagramSource } from '../utils/mermaidSourceLines'
 import AiMarkdown from './AiMarkdown.vue'
@@ -38,6 +39,7 @@ interface Turn extends ChatTurn {
 }
 const panel = ref<HTMLElement>()
 const log = ref<HTMLElement>()
+const { screenshot } = inject(aiToolsKey)!
 const composer = ref<HTMLTextAreaElement>()
 const native = Object.hasOwn(HTMLElement.prototype, 'popover')
 const prompt = ref('')
@@ -355,6 +357,8 @@ function handleKey(event: KeyboardEvent) {
             :editor="attached" :index="target.count > 1 ? target.index + 1 : 0" :previous="!!previous"
             :disabled="pending || checking" @select="chooseReference" />
           <span v-else class="blank-hint">从描述生成</span>
+          <button type="button" class="capture" aria-label="截图识别" title="截图识别 · 也可以直接粘贴图片"
+            :disabled="pending || checking" @click="screenshot()"><ImagePlus :size="16" />截图识别</button>
           <span class="key-hint">{{ prompt.length > MAX_PROMPT - 300 ? prompt.length + ' / ' + MAX_PROMPT : 'Shift + Enter 换行' }}</span>
           <button v-if="pending" type="button" class="send" aria-label="停止生成" title="停止生成" @click="cancel"><Square :size="13" fill="currentColor" /></button>
           <button v-else type="button" class="send" aria-label="发送消息" :title="checking ? '正在检查图表…' : '发送（Enter）'" :disabled="!!review || checking || !prompt.trim()" @click="send()"><ArrowUp :size="18" :stroke-width="2.5" /></button>
@@ -434,6 +438,7 @@ textarea {
 }
 textarea::placeholder { color: #79829b; }
 .controls { margin-top: 8px; }
+.controls .capture { display: flex; gap: 4px; width: auto; padding: 0 6px; font-size: 12px; white-space: nowrap; }
 .key-hint, .blank-hint { font-size: 11px; color: var(--text-faint); white-space: nowrap; }
 .key-hint { margin-left: auto; margin-right: 3px; }
 .send { flex: none; width: 30px; height: 30px; color: white; background: var(--primary-strong); border-radius: 9px; }

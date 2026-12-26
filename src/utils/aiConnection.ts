@@ -104,6 +104,11 @@ export function saveAiSettings(settings: AiSettings | null, mode: 'save' | 'rest
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 
+export type ModelMessage = ChatMessage | {
+  role: 'user'
+  content: [{ type: 'text'; text: string }, { type: 'image_url'; image_url: { url: string } }]
+}
+
 function responseError(status: number) {
   if (status === 401 || status === 403) return '密钥无效或没有使用权限，请检查密钥和服务权限。'
   if (status === 429) return '请求过于频繁或额度不足，请稍后重试或检查余额。'
@@ -113,7 +118,7 @@ function responseError(status: number) {
   return '请求失败，请检查服务配置。'
 }
 
-async function request<T>(settings: AiSettings, signal: AbortSignal, body: ChatMessage[] | null, read: (r: Response) => Promise<T>) {
+async function request<T>(settings: AiSettings, signal: AbortSignal, body: ModelMessage[] | null, read: (r: Response) => Promise<T>) {
   const { base, apiKey, model, stream } = validateAiSettings(settings, !!body)
   const timeout = AbortSignal.timeout(body ? 180_000 : 15_000)
   const combined = AbortSignal.any([signal, timeout])
@@ -164,7 +169,7 @@ function completionText(data: any, streaming: boolean) {
   return typeof content === 'string' ? content : ''
 }
 
-export function chatCompletion(settings: AiSettings, messages: ChatMessage[], signal: AbortSignal, onText?: (text: string) => void) {
+export function chatCompletion(settings: AiSettings, messages: ModelMessage[], signal: AbortSignal, onText?: (text: string) => void) {
   return request(settings, signal, messages, async response => {
     let text = ''
     function add(content: string) {

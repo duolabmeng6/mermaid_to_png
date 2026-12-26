@@ -334,10 +334,9 @@ export function useWorkDocuments(
     if (replacement !== undefined) activate(next)
     return true
   }
-  function createFromDiagram(code: string, name = 'AI 图表', account?: string) {
+  function createFromDiagram(code: string, name = 'AI 图表', account?: string, settings = content.value.settings) {
     if (!code.trim()) return false
-    return addNew(createWorkDocument({ code, settings: content.value.settings },
-      availableTitle(library.value.documents, name)), account)
+    return addNew(createWorkDocument({ code, settings }, availableTitle(library.value.documents, name)), account)
   }
   function duplicate(id = library.value.activeId) {
     capture()
@@ -406,14 +405,16 @@ export function useWorkDocuments(
       if (file.size > (all ? MAX_LIBRARY_BYTES : MAX_DOCUMENT_FILE_BYTES)) {
         throw new Error(all ? '文档库文件超过 64 MiB。' : '文档超过 31 MiB，请拆分后导入。')
       }
+      if (!all && /\.(?:jpe?g|webp)$/i.test(file.name)) return { screenshot: file }
       const bytes = await file.arrayBuffer()
       const png = !all && /\.png$/i.test(file.name)
       let source: string
       try { source = png ? '' : new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
       catch { throw new Error('文件不是有效的 UTF-8 文本，请检查源码或 JSON 编码。') }
       if (all || file.name.toLowerCase().endsWith(LIBRARY_EXTENSION)) return parseLibraryFile(source)
-      const incoming = png ? (await import('../utils/editablePng')).importPng(new Uint8Array(bytes))
+      const incoming = png ? (await import('../utils/editablePng')).embeddedPng(new Uint8Array(bytes))
         : readDocumentFile(file.name, source)
+      if (!incoming) return { screenshot: file }
       if (png || /\.svg$/i.test(file.name)) {
         const { theme, layout, nodeSizing } = incoming.settings
         try { await renderMermaidDiagram(incoming.code, theme, layout, nodeSizing) }

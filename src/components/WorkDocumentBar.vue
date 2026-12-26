@@ -39,6 +39,7 @@ const emit = defineEmits<{
   versions: []
   blankCreated: []
   cleared: [count: number]
+  screenshot: [file: File]
   imported: [message: string]
   settings: [entry: SettingsEntry]
   uploadError: [message: string]
@@ -170,6 +171,9 @@ async function readFile(event: Event) {
   if (result === true) {
     manager.value?.close()
     emit('imported', '已导入「' + active.value?.title + '」，保存在本地')
+  } else if ('screenshot' in result) {
+    manager.value?.close()
+    if (result.screenshot) emit('screenshot', result.screenshot)
   } else if ('matching' in result) {
     incoming.value = { file: result.incoming, sourceOnly: result.sourceOnly }
     await ask('match', result.matching)

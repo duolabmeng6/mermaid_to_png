@@ -9,6 +9,7 @@ import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useCanvasNotice } from './composables/useCanvasNotice'
 import { useWorkDocuments, workDocumentsKey } from './composables/useWorkDocuments'
+import { pastedImage } from './utils/imagePaste'
 import { aiToolsKey } from './composables/useAiGeneration'
 import { useDavSync } from './composables/useDavSync'
 import { useDavConfig } from './composables/useDavConfig'
@@ -433,7 +434,18 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
-provide(aiToolsKey, { target: assistantTarget, settings: aiSettings, apply: applySuggestion, configure: () => { settingsEntry.value = 'ai' } })
+const ScreenshotImport = defineAsyncComponent(() => import('./components/ScreenshotImport.vue'))
+const screenshot = shallowRef<{ file?: File }>()
+function openScreenshot(file?: File) {
+  if (!isExporting.value) screenshot.value = { file }
+}
+function onPaste(event: ClipboardEvent) {
+  if (event.defaultPrevented || screenshot.value || isExporting.value || document.querySelector('dialog[open]')) return
+  const image = pastedImage(event)
+  if (image) openScreenshot(image)
+}
+
+provide(aiToolsKey, { screenshot: openScreenshot, target: assistantTarget, settings: aiSettings, apply: applySuggestion, configure: () => { settingsEntry.value = 'ai' } })
 const sessions = editorSessions()
 watch(() => documents.library.value.documents.map(doc => doc.id), sessions.prune)
 function loadDocument(document: WorkDocument, external: boolean) {
@@ -956,6 +968,7 @@ function readStoredSettings() {
 }
 
 onMounted(() => {
+  window.addEventListener('paste', onPaste)
   window.addEventListener('keydown', handleGlobalHistoryShortcut)
   window.addEventListener('storage', updateAssistant)
   window.addEventListener('keydown', saveShortcut, true)
@@ -963,6 +976,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(toastTimer)
+  window.removeEventListener('paste', onPaste)
   window.removeEventListener('keydown', handleGlobalHistoryShortcut)
   window.removeEventListener('storage', updateAssistant)
   window.removeEventListener('keydown', saveShortcut, true)
@@ -977,7 +991,8 @@ onBeforeUnmount(() => {
         <h1>Mermaid 图像工坊</h1>
       </div>
 
-      <WorkDocumentBar ref="documentBar" @versions="openSourceAction('history')" :diagram-invalid="!conversion && !!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
+      <ScreenshotImport v-if="screenshot" :file="screenshot.file" @created="showToast($event, 'success')" @close="screenshot = undefined" />
+      <WorkDocumentBar ref="documentBar" @screenshot="openScreenshot" @versions="openSourceAction('history')" :diagram-invalid="!conversion && !!issue && !isRendering" :documents="documents" :sync="sync" :disabled="isExporting" @settings="settingsEntry = $event"
         @blank-created="locateSource(1)"
         @upload-error="showToast($event, 'error')" @imported="showToast($event, 'success')"
         @cleared="count => showToast(`已将 ${count} 份文档移到回收站，已打开空白文档`, 'success')" />
