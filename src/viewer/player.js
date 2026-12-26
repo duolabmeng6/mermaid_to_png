@@ -40,6 +40,24 @@ export function mountViewer(document) {
   }
   function locate(n) {
     if (!n) return
+    // Frame the next choices above the zoom bar on narrow screens. A long return
+    // edge can span the entire chart, so keep the current step readable first.
+    if (walking && view.clientWidth <= 640 && children[selected].length) {
+      let left = n.x, right = n.x+n.width, top = n.y, bottom = n.y+n.height
+      for (const { to } of children[selected]) {
+        const target = nodes[to]
+        left = Math.min(left,target.x); right = Math.max(right,target.x+target.width)
+        top = Math.min(top,target.y); bottom = Math.max(bottom,target.y+target.height)
+      }
+      const groupScale = Math.min((view.clientWidth-24)/(right-left),(view.clientHeight-72)/(bottom-top))
+      if (groupScale >= .6) {
+        scale = Math.min(Math.max(.95,scale),groupScale)
+        x = (view.clientWidth-(left+right)*scale)/2
+        y = (view.clientHeight-46-(top+bottom)*scale)/2
+        transform()
+        return
+      }
+    }
     const reasonable = Math.min((view.clientWidth-50)/n.width,(view.clientHeight-122)/n.height)
     scale = Math.max(.01, Math.min(Math.max(.95, scale),reasonable))
     const cx = (n.x+n.width/2)*scale, cy = (n.y+n.height/2)*scale
@@ -52,7 +70,7 @@ export function mountViewer(document) {
   $('plus').onclick = () => zoom(1.25)
   $('percent').onclick = () => zoom(1/scale)
   $('fit').onclick = fit
-  const size = new ResizeObserver(fit)
+  const size = new ResizeObserver(() => walking && selected >= 0 ? locate(nodes[selected]) : fit())
   size.observe(view)
   view.onwheel = e => {
     e.preventDefault()

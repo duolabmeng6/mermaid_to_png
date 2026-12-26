@@ -64,7 +64,28 @@ await studio(async ({ page, button, load, shot, editor }) => {
     await reader.keyboard.press('ArrowRight')
     await reader.keyboard.press('ArrowRight')
     if (process.env.SHOTS) await reader.screenshot({ path: process.env.SHOTS + '/offline-rehearsal.png' })
+    await reader.setViewportSize({ width: 375, height: 667 })
+    await reader.waitForFunction(() => window.innerWidth === 375)
+    // Playwright will scroll a clipped button into view, unlike a first-time reader.
+    const visibleChoices = await reader.locator('#choices button').evaluateAll(buttons => buttons.filter(button => {
+      const box = button.getBoundingClientRect()
+      const panel = button.parentElement.getBoundingClientRect()
+      return box.top >= panel.top && box.bottom <= Math.min(innerHeight, panel.bottom) &&
+        box.left >= panel.left && box.right <= Math.min(innerWidth, panel.right)
+    }).length)
+    assert.equal(visibleChoices, 2, 'both choices and destinations should fit without scrolling')
+    await reader.waitForFunction(() => {
+      const view = document.querySelector('#viewport').getBoundingClientRect()
+      const tools = document.querySelector('#tools').getBoundingClientRect()
+      const targets = document.querySelectorAll('.hot.next')
+      return targets.length === 2 && [...targets].every(target => {
+        const rect = target.getBoundingClientRect()
+        return rect.left >= view.left && rect.right <= view.right && rect.top >= view.top && rect.bottom < tools.top
+      })
+    })
     await reader.getByRole('button', { name: /驳回.*补充材料/ }).click()
+    assert.equal(await reader.locator('h2').textContent(), '补充材料')
+    await reader.setViewportSize({ width: 1280, height: 720 })
     await reader.keyboard.press('ArrowRight')
     await reader.keyboard.press('ArrowRight')
     assert.equal(await reader.locator('h2').textContent(), '主管审批')
@@ -82,6 +103,9 @@ await studio(async ({ page, button, load, shot, editor }) => {
     await page.frameLocator('iframe').getByRole('heading', { name: '报销流程 · 外发版' }).waitFor()
     await download()
     assert.equal(await reader.locator('h1').textContent(), '报销流程 · 外发版')
+    await reader.setViewportSize({ width: 320, height: 568 })
+    await reader.waitForFunction(() => innerWidth === 320 && document.documentElement.scrollWidth === innerWidth)
+    await reader.setViewportSize({ width: 1280, height: 720 })
     assert.doesNotMatch(html, /no\.invalid\/private|PRIVATE_SENTINEL/)
     await reader.locator('.hot[aria-label=主管审批]').click()
     assert.equal(await reader.locator('#note').textContent(), note)
