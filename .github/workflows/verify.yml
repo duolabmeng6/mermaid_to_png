@@ -109,6 +109,7 @@ jobs:
             node scripts/assistant.mjs
             node scripts/batch-scope.mjs
             node scripts/mindmap-view.mjs
+            node scripts/flow-run.mjs
             node scripts/blank-canvas.mjs
             node scripts/group-order.mjs
           fi

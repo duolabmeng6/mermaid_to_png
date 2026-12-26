@@ -2,7 +2,7 @@
 import { useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
-  SlidersHorizontal, AlertTriangle,
+  SlidersHorizontal, AlertTriangle, CirclePlay,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
   FileArchive,
@@ -212,6 +212,15 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
+const FlowRun = defineAsyncComponent(() => import('./FlowRun.vue'))
+const running = ref(false)
+watch(() => props.preview, () => { running.value = false })
+function startRun() {
+  if (!isDiagramInteractionCurrent() || props.draftNode) return
+  finishPanel.value?.close()
+  releasePreviewInteractions()
+  running.value = true
+}
 const pngPanel = ref<InstanceType<typeof PngExportPreview>>()
 const checks = ref<FlowIssue[]>([])
 const paths = shallowRef<BranchPath[]>([])
@@ -2010,6 +2019,10 @@ onBeforeUnmount(() => {
           <Maximize2 v-else :size="16" />
           {{ isFullscreen ? '退出全屏' : '全屏预览' }}
         </button>
+        <button v-if="isFlowchart" type="button" class="button rehearse" :disabled="!previewReady || !!draftNode"
+          title="逐步演练流程，选择分支并查看走过的路径" aria-haspopup="dialog" @click="startRun">
+          <CirclePlay :size="16" aria-hidden="true" />流程演练
+        </button>
         <button v-if="isFlowchart" type="button" class="button finish" :disabled="!canExport || !!draftNode"
           title="检查流程和分支，再导出图片" @click="finishDrawing">
           <ListChecks :size="16" aria-hidden="true" />完成绘图
@@ -2403,6 +2416,7 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
+    <FlowRun v-if="running && preview" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
     <dialog v-if="reviewing" ref="finishPanel" class="node-edit-dialog" aria-label="绘图检查" aria-describedby="review-summary"
       @close="reviewClosed">
       <div class="flow-check-form">
@@ -2421,6 +2435,7 @@ onBeforeUnmount(() => {
         <FlowPaths v-else-if="paths.length" :paths="paths" @locate="visitIssue({ id: $event })" />
         <div class="edge-paint">
           <button class="button button--secondary" @click="finishPanel?.close()">继续编辑</button>
+          <button type="button" class="button button--secondary" @click="startRun"><CirclePlay :size="15" />流程演练</button>
           <button class="button" :class="checks.length ? 'button--secondary' : 'button--primary'"
             :disabled="!canExport" @click="finishPanel?.close(); pngPanel?.open()"><FileDown :size="15" />预览并导出 PNG</button>
         </div>
@@ -2652,6 +2667,8 @@ onBeforeUnmount(() => {
 .export-actions > :is(.button, .diagram-kind-label) { flex: none; white-space: nowrap; }
 
 @container (width < 800px) {
+  .preview-header:has(.batch-download) .panel-icon { display: none; }
+  .preview-header:has(.batch-download) .finish svg { display: none; }
   .export-actions > :is(.button, .diagram-kind-label) { padding-inline: 5px; gap: 4px; font-size: 12px; }
   .select-control, .reset-view-button { white-space: nowrap; }
   .node-search input { width: 110px; }
@@ -2745,13 +2762,13 @@ onBeforeUnmount(() => {
   .output-size svg, .selection-hint span:first-child { display: none; }
 }
 
-@container (width < 910px) {
+@container (width < 1010px) {
   .preview-header .export-actions > :is(.sort-mode-button, .connection-mode-button, .button--fullscreen) {
     font-size: 0; gap: 0; width: 32px; padding: 0;
   }
 }
 
-@container (680px <= width < 910px) {
+@container (770px <= width < 1010px) {
   .preview-header .export-actions:not(:has(.batch-download)) > :is(.sort-mode-button, .connection-mode-button) {
     font-size: 12px; gap: 4px; width: auto; padding-inline: 5px;
   }
@@ -2972,6 +2989,8 @@ onBeforeUnmount(() => {
   50% { transform: translateX(9px); }
 }
 
+.button.rehearse { color: #047857; background: #eaf9f3; border-color: #d7f3e8; }
+.button.rehearse:hover:enabled { background: #d6f5e6; border-color: #a2e5c9; }
 .button.finish { color: #4338ca; background: #eef2ff; border-color: #e0e7ff; }
 .button.finish:is(:hover, :focus-visible):enabled { background: #e0e7ff; border-color: #c7d2fe; }
 .check-list { display: grid; gap: 6px; max-height: 40vh; overflow: auto; }

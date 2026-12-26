@@ -8,7 +8,7 @@
 
 [![Mermaid 图像工坊界面截图](docs/images/mermaid-to-png-screenshot.png)](https://my.rongyiapi.com/mermaid_to_png/)
 
-[交互验收清单](docs/acceptance.md) · [离线使用和 WebDAV 配置](docs/offline-webdav.md) · [测试与性能报告](docs/verification.md)
+[流程演练与交付指南](docs/flow-workbench.md) · [交互验收清单](docs/acceptance.md) · [离线使用和 WebDAV 配置](docs/offline-webdav.md) · [测试与性能报告](docs/verification.md)
 
 ## 第一次画流程图
 

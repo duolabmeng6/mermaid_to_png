@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { ArrowLeft, ArrowRight, Check, ChevronRight, CirclePlay, Flag, Maximize2, Minimize2, RotateCcw, X } from '@lucide/vue'
+import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
+import { flowchartStructure } from '../utils/editFlowchartNode'
+import { createRun, traceRun } from '../utils/flowRun'
+import FlowCanvas from './FlowCanvas.vue'
+
+const props = defineProps<{ source: string; title: string; image: RenderedMermaidDiagram }>()
+defineEmits<{ close: [] }>()
+const dialog = ref<HTMLDialogElement>()
+const history = ref<HTMLElement>()
+const canvas = ref<InstanceType<typeof FlowCanvas>>()
+const expanded = ref(false)
+const run = createRun(flowchartStructure(props.source))
+const error = ref(run.error)
+const start = ref(run.starts.length === 1 ? run.starts[0] : '')
+const route = ref<number[]>([])
+const steps = computed(() => traceRun(run, start.value, route.value) ?? [])
+const current = computed(() => steps.value.at(-1))
+const options = computed(() => run.outgoing.get(current.value ?? '') ?? [])
+const complete = computed(() => current.value && !options.value.length)
+const name = (id: string) => run.labels.get(id) || id
+const target = (i: number) => run.edges[i].to
+const condition = (i: number) => run.edges[i].label.trim()
+const nodes = computed(() => {
+  const marks = new Map(Array.from(run.labels.keys(), id => [id, 'muted']))
+  for (const id of steps.value) marks.set(id, 'done')
+  for (const id of current.value ? options.value.map(target) : run.starts) marks.set(id, 'option')
+  if (current.value) marks.set(current.value, 'current')
+  return marks
+})
+const links = computed(() => {
+  const marks = new Map(run.edges.map((_, i) => [i, 'muted']))
+  for (const i of route.value) marks.set(i, 'done')
+  for (const i of options.value) if (marks.get(i) !== 'done') marks.set(i, 'option')
+  return marks
+})
+
+function visitNode(id: string) {
+  if (!current.value && run.starts.includes(id)) start.value = id
+  else {
+    const matches = options.value.filter(i => target(i) === id)
+    if (matches.length === 1) choose(matches[0])
+  }
+}
+function choose(i: number) {
+  if (options.value.includes(i)) route.value.push(i)
+}
+function back() {
+  if (route.value.length) route.value.pop()
+  else if (run.starts.length > 1) start.value = ''
+}
+function reset() {
+  route.value = []
+  start.value = run.starts.length === 1 ? run.starts[0] : ''
+  canvas.value?.focusNode(start.value)
+}
+function key(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || error.value) return
+  if (event.key === 'ArrowLeft') back()
+  else if (event.key === 'ArrowRight' && options.value.length === 1) choose(options.value[0])
+  else if (/^[1-9]$/.test(event.key) && options.value.length > 1) choose(options.value[Number(event.key) - 1])
+  else return
+  event.preventDefault()
+}
+function cancel(event: Event) {
+  if (!expanded.value) return
+  event.preventDefault()
+  expanded.value = false
+}
+onMounted(() => dialog.value?.showModal())
+watch(steps, () => nextTick(() => {
+  if (history.value) history.value.scrollTop = history.value.scrollHeight
+  // A decision replaces the Next button. Keep number and arrow keys inside
+  // this modal even after the browser drops focus from the removed button.
+  if (!dialog.value?.contains(document.activeElement)) dialog.value?.focus({ preventScroll: true })
+}))
+</script>
+
+<template>
+  <dialog ref="dialog" :class="{ expanded }" aria-label="流程演练" @keydown.stop="key" @cancel="cancel" @close="$emit('close')">
+    <header>
+      <span class="icon"><CirclePlay :size="20" /></span>
+      <h2>流程演练</h2><span class="title">{{ title }}</span>
+      <button type="button" class="button button--secondary" :disabled="!!error" @click="reset"><RotateCcw :size="15" />重新演练</button>
+      <button type="button" class="button button--secondary" @click="expanded = !expanded">
+        <Minimize2 v-if="expanded" :size="15" /><Maximize2 v-else :size="15" />{{ expanded ? '退出全屏' : '全屏演练' }}
+      </button>
+      <button type="button" class="button close" aria-label="退出演练" title="退出演练（Esc）" @click="dialog?.close()"><X :size="19" /></button>
+    </header>
+    <div v-if="error" class="error" role="alert">
+      {{ error }}
+      <button type="button" class="button button--primary" @click="dialog?.close()">返回画布</button>
+    </div>
+    <div v-else class="main">
+      <div class="left">
+        <FlowCanvas ref="canvas" :image="image" :graph="run" :nodes="nodes" :links="links" :current="current" follow
+          @mismatch="error = '有部分节点或连线无法与源码一一对应，请检查当前图表后再试。'" @node="visitNode" @link="choose" />
+        <div class="legend">
+          <span><i></i>当前</span><span><i></i>已走过</span><span><i></i>可选择</span>
+          <small>拖动画布 · 滚轮缩放</small>
+        </div>
+      </div>
+      <aside>
+        <div v-if="!current" class="starts">
+          <h3>从哪一步开始？</h3>
+          <p>请选择起点，也可以点击画布上蓝色的节点。</p>
+          <button v-for="id in run.starts" :key="id" class="choice" type="button" @click="visitNode(id)">
+            <strong>{{ name(id) }}</strong><small>{{ id }}</small><ChevronRight :size="15" />
+          </button>
+        </div>
+        <template v-else>
+          <div class="step" :class="{ complete }">
+            <div aria-live="polite" aria-atomic="true">
+              <div class="counter">
+                <Flag v-if="complete" :size="15" />
+                {{ complete ? '演练完成' : '当前步骤' }} · 第 {{ steps.length }} 步
+              </div>
+              <h3>{{ name(current) }}</h3>
+            </div>
+            <p v-if="complete">已走到终点。可以退回之前的步骤，试试其他分支。</p>
+            <p v-else-if="options.length > 1">请选择一个分支</p>
+            <div v-if="options.length > 1" class="choices">
+              <button v-for="(i, j) in options" :key="i" type="button" class="choice" @click="choose(i)">
+                <kbd v-if="j < 9">{{ j + 1 }}</kbd><strong>{{ condition(i) || '分支 ' + (j + 1) }}</strong>
+                <ArrowRight :size="14" /><span>{{ name(target(i)) }}</span>
+              </button>
+            </div>
+            <p v-else-if="options.length">待执行　{{ condition(options[0]) ? condition(options[0]) + ' → ' : '' }}{{ name(target(options[0])) }}</p>
+          </div>
+          <h4>演练记录 <small v-if="route.length">点击已走过的步骤可回退</small></h4>
+          <ol ref="history">
+            <li v-for="(id, j) in steps" :key="j">
+              <button type="button" :aria-current="j === route.length ? 'step' : undefined"
+                @click="route.splice(j); canvas?.focusNode(id)">
+                <i><Check v-if="j < route.length" :size="12" /></i>
+                <span>{{ name(id) }}<small v-if="j < route.length && condition(route[j])">已选择「{{ condition(route[j]) }}」</small></span>
+              </button>
+            </li>
+          </ol>
+          <footer>
+            <button type="button" class="button button--secondary" :disabled="!route.length && run.starts.length === 1"
+              title="上一步（←）" @click="back"><ArrowLeft :size="15" />上一步</button>
+            <button v-if="complete" type="button" class="button button--primary" @click="dialog?.close()">返回画布</button>
+            <button v-else-if="options.length === 1" type="button" class="button button--primary" autofocus
+              title="下一步（→）" @click="choose(options[0])">下一步<ArrowRight :size="15" /></button>
+            <button v-else type="button" class="button button--secondary" @click="canvas?.focusNode(current)">定位当前步骤</button>
+          </footer>
+        </template>
+      </aside>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+dialog { width: min(1320px, 94vw); height: min(860px, 91dvh); max-width: 100vw; max-height: 100dvh; padding: 0;
+  color: var(--text-primary); background: var(--surface); border: var(--line); border-radius: 18px;
+  box-shadow: 0 22px 90px #17254c40; font: 14px/1.5 var(--font-sans); overflow: hidden; }
+dialog[open] { display: flex; flex-direction: column; }
+.expanded { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+header, footer, .legend, .legend span, .choice, .counter, li button, h4 { display: flex; align-items: center; gap: 9px; }
+header { padding: 14px 20px; border-bottom: var(--line); }
+h2, h3, h4, p, ol { margin: 0; }
+h2 { font-size: 17px; }
+.icon { color: var(--primary-strong); background: #eeefff; border-radius: 11px; width: 36px; height: 36px; display: grid; place-items: center; }
+.title { margin: 0 auto 0 6px; border-left: var(--line-strong); padding-left: 14px; color: var(--text-muted);
+  max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.close { background: transparent; color: var(--text-secondary); padding: 0 6px; }
+.close:hover { background: var(--surface-hover); }
+.main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr clamp(330px, 29vw, 420px); }
+.left { display: grid; grid-template-rows: 1fr 46px; min-height: 0; min-width: 0; }
+.legend { padding: 0 20px; font-size: 12px; gap: 18px; color: var(--text-secondary); border-top: var(--line); }
+small { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.legend small, h4 small { margin-left: auto; }
+.legend i { width: 9px; height: 9px; border-radius: 50%; background: #5345ee; }
+.legend span:nth-child(2) i { background: #059669; }
+.legend span:nth-child(3) i { background: #467ddc; }
+aside { display: flex; flex-direction: column; min-height: 0; border-left: var(--line); overflow-wrap: anywhere; }
+.starts { padding: 22px; overflow: auto; }
+.step { max-height: 53%; overflow: auto; padding: 21px; border-bottom: var(--line); background: linear-gradient(145deg,#f2f3ff,white 80%); }
+.counter { font-size: 13px; font-weight: 600; color: var(--primary-strong); }
+.complete { background: linear-gradient(145deg,#e7faf3,white); }
+.complete .counter { color: #047857; }
+h3 { margin: 6px 0; font-size: 21px; }
+p { font-size: 13px; color: var(--text-secondary); }
+.choice { margin-top: 9px; width: 100%; padding: 12px; text-align: left; background: white; border: var(--line-strong);
+  color: var(--text-secondary); font: inherit; cursor: pointer; border-radius: 11px; overflow-wrap: anywhere; }
+.choice svg, kbd { flex: none; }
+.choice:hover, .choice:focus-visible { border-color: #9293ef; background: #f3f4ff; }
+.choice strong { color: var(--text-primary); }
+kbd { display: grid; place-items: center; width: 23px; height: 23px; font: 600 12px var(--font-sans); background: #eeefff; color: var(--primary-strong); border-radius: 6px; }
+h4 { font-size: 14px; padding: 18px 21px 8px; }
+ol { flex: 1; overflow-y: auto; min-height: 0; list-style: none; padding: 0 12px 12px; }
+li button { background: transparent; border: 0; color: var(--text-secondary); width: 100%; text-align: left; cursor: pointer;
+  padding: 8px 10px; font: inherit; border-radius: 9px; overflow-wrap: anywhere; }
+li button:hover { background: var(--surface-soft); }
+li i { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: #d1fae5; color: #047857; }
+li small { display: block; margin-top: 3px; }
+li button[aria-current] { color: var(--primary-strong); font-weight: 600; background: #f1f2ff; }
+li button[aria-current] i { background: var(--primary); border: 4px solid #dbdcff; }
+footer { padding: 16px 20px; border-top: var(--line); }
+footer .button { flex: 1; min-height: 38px; }
+.error { display: grid; place-content: center; justify-items: center; text-align: center; gap: 20px; flex: 1; }
+</style>
