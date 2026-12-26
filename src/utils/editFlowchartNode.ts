@@ -265,6 +265,16 @@ export function flowchartStructure(source: string) {
   return { labels, edges, partial: incomplete, decisions }
 }
 
+// Structural comparisons need every shape, including shapes that cannot
+// currently be changed from the four-option toolbar.
+export function flowchartForms(source: string) {
+  const forms = new Map<string, string>()
+  for (const [id, node] of flowchart(source).nodes) {
+    forms.set(id, node.open || '[')
+  }
+  return forms
+}
+
 export function flowchartLabelRanges(source: string, ids: ReadonlySet<string>) {
   const ranges = new Map<string, NodeLabelRange>()
   // Callers may mutate their copy. Never expose the cached parser objects.

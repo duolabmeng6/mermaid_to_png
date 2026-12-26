@@ -4,6 +4,8 @@ import { History, ShieldCheck, X } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
 import { syncPreview } from '../utils/syncPreview'
+import { pairedFlows } from '../utils/flowChanges'
+import FlowComparison from './FlowComparison.vue'
 import SourceCanvas from './SourceCanvas.vue'
 import SourcePreview from './SourcePreview.vue'
 import { REVISION_LIMIT } from '../utils/workDocuments'
@@ -27,6 +29,8 @@ const selected = ref(0)
 const draft = ref(example?.code ?? '')
 const candidate = computed(() => mode === 'clear' ? '' : example ? draft.value : history[selected.value]?.code ?? '')
 const visual = ref(false)
+const allImages = ref(false)
+const pairs = computed(() => visual.value ? pairedFlows(original, candidate.value) : [])
 const comparison = computed(() => [
   { label: '当前源码', code: original, preview: syncPreview(original, candidate.value, 'full') },
   { label: '历史源码', code: candidate.value, preview: syncPreview(candidate.value, original, 'full') },
@@ -100,15 +104,21 @@ function back() {
               <span>恢复时会用右侧版本替换当前源码</span>
             </template>
             <span v-else>与当前源码相同</span>
+            <button v-if="pairs.length" type="button" class="compare-mode" @click="allImages = !allImages">
+              {{ allImages ? '标注图形差异' : '查看所有原图' }}
+            </button>
             <button type="button" class="compare-mode" :aria-pressed="visual" @click="visual = !visual">
               {{ visual ? '返回源码对比' : '对比图形' }}
             </button>
           </div>
-          <section v-for="side in comparison" :key="side.label">
-            <h3>{{ side.label }}{{ visual ? '预览 · 使用当前排版' : '' }}</h3>
-            <SourceCanvas v-if="visual" :code="side.code" :settings="doc.settings" :label="side.label + '预览'" empty="此版本为空" />
-            <SourcePreview v-else :preview="side.preview" :aria-label="side.label" />
-          </section>
+          <FlowComparison v-if="pairs.length && !allImages" :pairs="pairs" :settings="doc.settings" after-title="恢复后" />
+          <template v-else>
+            <section v-for="side in comparison" :key="side.label">
+              <h3>{{ side.label }}{{ visual ? '预览 · 使用当前排版' : '' }}</h3>
+              <SourceCanvas v-if="visual" :code="side.code" :settings="doc.settings" :label="side.label + '预览'" empty="此版本为空" />
+              <SourcePreview v-else :preview="side.preview" :aria-label="side.label" />
+            </section>
+          </template>
         </div>
       </div>
       <div v-else class="empty"><History :size="32"/>还没有保存的版本。清空或替换前会自动保留一份。</div>
@@ -159,6 +169,9 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .comparison-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
 .compare-mode { margin-left: auto; padding: 5px 10px; color: var(--primary-strong); background: #f2f3ff; }
+.versions:has(.visual) { height: min(640px, calc(94dvh - 204px)); }
+.comparison > .visual { grid-column: 1 / -1; }
+.compare-mode + .compare-mode { margin-left: 0; }
 .comparison-note span { color: var(--text-secondary); font-size: 12px; }
 .comparison section { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
 .comparison h3 { margin: 0; font-size: 13px; font-weight: 600; }

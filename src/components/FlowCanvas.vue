@@ -12,6 +12,7 @@ const props = defineProps<{
   links: ReadonlyMap<number, string>
   current?: string
   follow?: boolean
+  compact?: boolean
 }>()
 const emit = defineEmits<{ mismatch: []; node: [id: string]; link: [index: number] }>()
 const stage = ref<HTMLElement>()
@@ -36,9 +37,10 @@ function fit(follow = false) {
   const view = stage.value!
   const { width, height } = props.image.dimensions
   if (!view.clientWidth || !view.clientHeight) return
-  const ratio = Math.min((view.clientWidth - 64) / width, (view.clientHeight - 90) / height)
+  const pad = props.compact ? 20 : 48
+  const ratio = Math.min((view.clientWidth - pad) / width, (view.clientHeight - pad - (props.compact ? 0 : 42)) / height)
   zoom.value = Math.max(follow && ratio < .65 ? .9 : .001, Math.min(1.35, ratio))
-  offset.value = { x: (view.clientWidth - width * zoom.value) / 2, y: (view.clientHeight - 42 - height * zoom.value) / 2 }
+  offset.value = { x: (view.clientWidth - width * zoom.value) / 2, y: (view.clientHeight - (props.compact ? 0 : 42) - height * zoom.value) / 2 }
 }
 function scale(factor: number, x?: number, y?: number) {
   const view = stage.value!
@@ -52,16 +54,18 @@ function wheel(event: WheelEvent) {
   const box = stage.value!.getBoundingClientRect()
   scale(event.deltaY > 0 ? .86 : 1 / .86, event.clientX - box.left, event.clientY - box.top)
 }
-function focusNode(id?: string) {
+function focusNode(id?: string, center = false) {
   const node = id && elements?.nodes.get(id)
   if (!node || !stage.value) return
   const view = stage.value.getBoundingClientRect()
   const rect = node.getBoundingClientRect()
-  if (rect.left >= view.left + 24 && rect.right <= view.right - 24 &&
+  if (!center && rect.left >= view.left + 24 && rect.right <= view.right - 24 &&
       rect.top >= view.top + 24 && rect.bottom <= view.bottom - 62) return
+  const ratio = center && zoom.value < 1 ? 1 / zoom.value : 1
+  zoom.value *= ratio
   offset.value = {
-    x: offset.value.x + view.left - rect.left + (view.width - rect.width) / 2,
-    y: offset.value.y + view.top - rect.top + (view.height - rect.height) / 2,
+    x: view.width / 2 - (rect.left - view.left - offset.value.x + rect.width / 2) * ratio,
+    y: (view.height - (props.compact ? 0 : 42)) / 2 - (rect.top - view.top - offset.value.y + rect.height / 2) * ratio,
   }
 }
 defineExpose({ focusNode })
@@ -108,11 +112,11 @@ onMounted(() => { index(); resize.observe(stage.value!) })
 onBeforeUnmount(() => resize.disconnect())
 watch(() => props.image, index, { flush: 'post' })
 watch([() => props.nodes, () => props.links], paint)
-watch(() => props.current, focusNode, { flush: 'post' })
+watch(() => props.current, id => focusNode(id), { flush: 'post' })
 </script>
 
 <template>
-  <div class="canvas">
+  <div class="canvas" :class="{ compact }">
     <div ref="stage" class="stage" @wheel.prevent="wheel" @pointerdown.prevent="down" @pointermove="move"
       @pointerup="up" @pointercancel="drag = undefined" @click.prevent>
       <div ref="paper" class="paper" :style="style" v-html="markup"></div>
@@ -133,8 +137,16 @@ watch(() => props.current, focusNode, { flush: 'post' })
 .stage:active { cursor: grabbing; }
 .paper { transform-origin: 0 0; }
 .paper :deep(svg) { display: block; width: 100%; height: 100%; overflow: visible; }
+.compact { display: flex; flex-direction: column; }
+.compact .stage { position: relative; flex: 1; }
+.compact .tools { position: static; transform: none; align-self: center; background: transparent; border: none; padding: 1px; box-shadow: none; }
+.compact .paper :deep(:is([data-mark="added"], [data-mark="changed"], [data-mark="removed"]) > :is(rect,path,polygon,circle,ellipse):not(.marker)) {
+  vector-effect: non-scaling-stroke;
+}
 .paper :deep([data-mark="current"]) { --accent: #5345ee; filter: drop-shadow(0 2px 5px #6356e860); }
-.paper :deep([data-mark="done"]) { --accent: #059669; }
+.paper :deep([data-mark="removed"]) { --accent: #e11d48; }
+.paper :deep([data-mark="changed"]) { --accent: #ea7b0b; }
+.paper :deep([data-mark="added"]), .paper :deep([data-mark="done"]) { --accent: #059669; }
 .paper :deep([data-mark="option"]) { --accent: #467ddc; cursor: pointer; }
 .paper :deep([data-mark="option"]:hover) { --accent: #2145c6; filter: drop-shadow(0 2px 4px #5862ce59); }
 .paper :deep([data-mark="muted"]) { opacity: .48; }

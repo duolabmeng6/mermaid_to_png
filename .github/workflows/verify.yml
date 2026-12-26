@@ -110,6 +110,7 @@ jobs:
             node scripts/batch-scope.mjs
             node scripts/mindmap-view.mjs
             node scripts/flow-run.mjs
+            node scripts/flow-changes.mjs
             node scripts/blank-canvas.mjs
             node scripts/group-order.mjs
           fi

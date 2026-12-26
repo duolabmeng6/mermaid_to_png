@@ -129,7 +129,7 @@ async function apply(newDocument: boolean, reviewed = false) {
         <button v-if="preferNew" type="button" class="primary" :disabled="busy || saving" @click="apply(true)">另存为新文档</button>
       </div>
     </template>
-    <AiComparison v-if="comparing && restored && image" :current="target.source" :proposal="restored"
+    <AiComparison v-if="comparing && restored && image" :current="target.source" :settings="target.settings" :proposal="restored"
       :stale="stale" :busy="busy || saving" @close="comparing = false" @apply="apply($event, true)" />
     <p v-if="notice" class="warning" role="status">{{ notice }}</p>
     <dialog v-if="image" ref="large" aria-label="AI 图表预览">

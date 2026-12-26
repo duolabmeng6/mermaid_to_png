@@ -214,6 +214,9 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await click('对比当前图')
   await comparison.locator('strong').filter({hasText: '新增节点'}).waitFor()
   assert.ok((await comparison.innerText()).includes('B → 新增节点'))
+  await comparison.locator('.visual g.node[data-mark="added"]').filter({ hasText: '新增节点' }).waitFor()
+  assert.equal(await comparison.locator('.visual g.edge[data-mark="added"]').count(), 1)
+  await shot('ai-flow-changes')
   await page.keyboard.press('Escape')
   await comparison.waitFor({ state: 'detached' })
   // A graph switch should preserve a local, unsubmitted draft without quoting

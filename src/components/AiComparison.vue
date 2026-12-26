@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import FlowComparison from './FlowComparison.vue'
+import type { DocumentSettings } from '../utils/workDocuments'
+import { pairedFlows } from '../utils/flowChanges'
 import { Diff, X } from '@lucide/vue'
 import { compareDiagrams, type prepareProposal } from '../utils/aiComparison'
 
 const props = defineProps<{
-  current: string; proposal: ReturnType<typeof prepareProposal>; stale: boolean; busy: boolean
+  current: string; settings: DocumentSettings; proposal: ReturnType<typeof prepareProposal>; stale: boolean; busy: boolean
 }>()
 const emit = defineEmits<{ close: []; apply: [newDocument: boolean] }>()
 const dialog = ref<HTMLDialogElement>()
 const diff = computed(() => compareDiagrams(props.current, props.proposal.source))
+const pairs = computed(() => pairedFlows(diff.value.before, diff.value.after))
 onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="comparison" aria-label="对比当前图" @close="emit('close')">
+  <dialog ref="dialog" class="comparison" :class="{ graphic: pairs.length }" aria-label="对比当前图" @close="emit('close')">
     <header><Diff :size="18" />对比当前图
       <button type="button" aria-label="关闭方案对比" @click="dialog?.close()"><X :size="18" /></button>
     </header>
@@ -24,6 +28,7 @@ onMounted(() => dialog.value?.showModal())
         <p v-if="proposal.styleCount">工坊节点样式　保留 {{ proposal.styles }} / {{ proposal.styleCount }} 个节点</p>
         <p v-if="proposal.custom.length">{{ proposal.custom.length }} 条手写样式或链接指令已改变或移除</p>
       </div>
+      <FlowComparison v-if="pairs.length" :pairs="pairs" :settings="settings" after-title="替换后" />
       <p v-if="diff.partial" class="hint">部分内容需要核对源码。下方仅列出能识别的变化。</p>
       <p v-if="!diff.groups.length" class="hint">未发现节点和连线变化，可展开源码检查方向、样式和其他修改。</p>
       <div v-for="group in diff.groups" :key="group.title" class="group" :class="group.kind">
@@ -52,6 +57,8 @@ onMounted(() => dialog.value?.showModal())
 
 <style scoped>
 .comparison { padding: 0; width: min(740px, 92vw); color: var(--text-primary); font: 13px/1.6 var(--font-sans); }
+.comparison.graphic { width: min(1080px, 92vw); }
+.visual { height: clamp(290px, 49dvh, 490px); margin: 8px 0; }
 .comparison[open] { display: flex; flex-direction: column; max-height: min(760px, 86dvh); }
 header, footer { display: flex; align-items: center; gap: 9px; padding: 14px 20px; }
 header { border-bottom: var(--line); font-size: 16px; font-weight: 650; }
