@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { Copy, Download, ListChecks } from '@lucide/vue'
+import { makeSop, sopHeadings, sopMarkdown } from '../utils/flowSop'
+import { downloadBase } from '../utils/exportNames'
+import { createPngBlob, saveBlob } from '../utils/exportDiagram'
+import type { OfficeDiagram } from '../utils/officeDiagram'
+
+const props = defineProps<{ chart: OfficeDiagram; source: string; title: string }>()
+const doc = reactive(makeSop(props.chart, props.title, props.source))
+const hasNotes = doc.steps.some(step => !!step.note)
+const notes = ref(false)
+const diagram = ref(false)
+const working = ref(false)
+const message = ref('')
+const fallback = ref('')
+const base = computed(() => downloadBase(doc.title, '流程', 200) + '-SOP')
+function markdown() {
+  saveBlob(new Blob([sopMarkdown(doc, notes.value)], { type: 'text/markdown;charset=utf-8' }), base.value + '.md')
+}
+async function copy() {
+  const content = sopMarkdown(doc, notes.value)
+  try {
+    await navigator.clipboard.writeText(content)
+    message.value = '已复制 Markdown'
+  } catch {
+    fallback.value = content
+    message.value = '浏览器没有允许自动复制，请在文本框中手动复制。'
+  }
+}
+async function word() {
+  if (working.value) return
+  working.value = true
+  message.value = ''
+  try {
+    const { sopWord } = await import('../utils/sopWord')
+    let figure
+    if (diagram.value) {
+      const { svg, width, height } = props.chart
+      const { blob } = await createPngBlob(svg, Math.max(width, height) <= 2500 ? 2 : 1, 'transparent')
+      figure = { width, height, bytes: new Uint8Array(await blob.arrayBuffer()) }
+    }
+    saveBlob(sopWord(doc, notes.value, figure), base.value + '.docx')
+  } catch {
+    message.value = diagram.value ? '附图失败，请取消附图重试或单独导出图片。' : '无法生成 Word 文件，请先下载 Markdown。'
+  } finally { working.value = false }
+}
+</script>
+
+<template>
+  <section class="sop">
+    <div class="editor">
+      <aside>
+        <strong><ListChecks :size="18" />标准操作流程</strong>
+        <p>按流程生成执行表。可以直接在右侧填写每一步的负责人和操作说明。</p>
+        <label>文档标题<input v-model="doc.title" :disabled="working" maxlength="120" placeholder="标准操作流程" /></label>
+        <label>适用范围与目的<textarea v-model="doc.purpose" :disabled="working" rows="3" maxlength="1500" placeholder="例如，员工出差报销审批"></textarea></label>
+        <label v-if="hasNotes" class="choice"><input v-model="notes" :disabled="working" type="checkbox" />附上节点备注</label>
+        <label class="choice"><input v-model="diagram" :disabled="working" type="checkbox" />在 Word 末页附上流程图</label>
+        <p>不含资料链接。请核对从节点名称预填的角色。关闭窗口后不保留本次填写的内容。</p>
+      </aside>
+      <div class="preview">
+        <article v-if="!fallback">
+          <small>标准操作流程　/　SOP　·　{{ doc.steps.length }} 个步骤</small>
+          <h3>{{ doc.title.trim() || '标准操作流程' }}</h3>
+          <p v-if="doc.purpose.trim()">{{ doc.purpose }}</p>
+          <div class="ends"><b>起点</b>{{ doc.start }}</div><div class="ends"><b>终点</b>{{ doc.end }}</div>
+          <table>
+            <thead><tr><th v-for="col in sopHeadings()" :key="col">{{ col }}</th></tr></thead>
+            <tbody><tr v-for="(step, i) in doc.steps" :key="i">
+              <td>{{ i + 1 }}</td><td>{{ step.label }}</td>
+              <td><input v-model="step.owner" :disabled="working" :aria-label="'第 ' + (i + 1) + ' 步负责人'" maxlength="80" placeholder="待填写" /></td>
+              <td><textarea v-model="step.description" :disabled="working" :aria-label="'第 ' + (i + 1) + ' 步操作说明'" maxlength="2000" rows="1" placeholder="添加说明"></textarea>
+                <div v-if="notes && step.note" class="note">{{ step.note }}</div></td>
+              <td>{{ step.outcomes.join('\n') || '流程结束' }}</td>
+            </tr></tbody>
+          </table>
+          <div v-if="doc.warnings.length" class="warnings">
+            <b>待核对</b><div v-for="(warning, i) in doc.warnings" :key="i">{{ warning }}</div>
+          </div>
+        </article>
+        <template v-else>
+          <button type="button" class="button button--secondary" @click="fallback = ''; message = ''">返回表格</button>
+          <textarea readonly aria-label="手动复制 Markdown" :value="fallback" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
+        </template>
+      </div>
+    </div>
+    <footer>
+      <span role="status">{{ message || '填写内容只用于本次交付，不修改流程图。' }}</span>
+      <button class="button button--secondary" :disabled="working" @click="copy"><Copy :size="15" />复制 Markdown</button>
+      <button class="button button--secondary" :disabled="working" @click="markdown">下载 Markdown</button>
+      <button class="button button--primary" :disabled="working" @click="word"><Download :size="15" />{{ working ? '正在生成…' : '下载 Word' }}</button>
+    </footer>
+  </section>
+</template>
+
+<style scoped>
+.sop, .editor { display: flex; flex: 1; min-height: 0; }
+.sop { flex-direction: column; font-size: 13px; line-height: 1.65; }
+aside { width: 266px; padding: 20px; overflow: auto; flex: none; border-right: var(--line); }
+strong, .choice, footer, .ends { display: flex; gap: 8px; align-items: center; }
+strong, small, b, td:first-child { color: var(--primary-strong); font-weight: 650; }
+small { font-size: 12px; }
+strong { font-size: 15px; }
+p, footer span { color: var(--text-secondary); white-space: pre-wrap; }
+label { margin-top: 16px; display: grid; gap: 6px; font-weight: 600; }
+input, textarea { font: 400 13px/1.6 var(--font-sans); border-radius: 7px; border: var(--line); padding: 7px 8px; width: 100%; min-width: 0; color: var(--text-primary); }
+textarea { resize: vertical; }
+input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: var(--primary-strong); }
+.preview { flex: 1; min-width: 0; overflow: auto; background: #f4f6fb; padding: 16px; }
+.preview > textarea { margin-top: 10px; min-height: 85%; }
+article { background: white; border: var(--line); border-radius: 12px; padding: 22px; overflow-wrap: anywhere; }
+h3 { margin: 4px 0 10px; font-size: 21px; }
+.ends { margin: 2px 0; }
+.ends b { flex: none; }
+table { margin-top: 18px; width: 100%; table-layout: fixed; border-spacing: 0; }
+th, td { text-align: left; padding: 8px 9px; }
+th { background: #4842aa; color: white; }
+th:first-child { width: 54px; border-radius: 7px 0 0; }
+th:nth-child(2) { width: 19%; }
+th:nth-child(3) { width: 15%; }
+th:nth-child(4) { width: 27%; }
+th:last-child { border-radius: 0 7px 0 0; }
+td { white-space: pre-wrap; border-bottom: var(--line); }
+tr:nth-child(even) td { background: #f6f8fe; }
+td:nth-child(2) { font-weight: 600; }
+td :is(input,textarea) { padding: 5px; vertical-align: middle; }
+td textarea { field-sizing: content; max-height: 160px; min-height: 34px; }
+.note { color: #5d6882; margin-top: 4px; }
+.warnings { background: #fff6ec; color: #934410; padding: 10px; border-radius: 9px; margin-top: 12px; }
+.warnings b { color: inherit; }
+footer { border-top: var(--line); padding: 14px 20px; }
+footer span { flex: 1; }
+</style>

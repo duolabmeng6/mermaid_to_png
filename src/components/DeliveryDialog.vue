@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { Download, FileOutput, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
+import { Download, FileOutput, ListChecks, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
+import SopDelivery from './SopDelivery.vue'
 import { officeDiagram, type OfficeDiagram } from '../utils/officeDiagram'
 import { mountViewer } from '../viewer/player.js'
 import { shareHtml } from '../utils/shareHtml'
@@ -11,6 +12,7 @@ const props = defineProps<{
   source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: () => string
 }>()
 defineEmits<{ close: [] }>()
+const format = ref<'html' | 'sop'>('html')
 const dialog = ref<HTMLDialogElement>()
 const name = ref(props.title)
 const base = computed(() => downloadBase(name.value.replace(/\.html$/i, ''), props.title))
@@ -51,10 +53,20 @@ onMounted(async () => {
 <template>
   <dialog ref="dialog" aria-label="分享与交付" @close="$emit('close')" @keydown.stop>
     <header><FileOutput :size="21" /><h2>分享与交付</h2>
+      <nav aria-label="交付格式">
+        <button type="button" :aria-pressed="format === 'html'" @click="format = 'html'"><Globe :size="16" />交互 HTML</button>
+        <button type="button" :aria-pressed="format === 'sop'" :disabled="!chart?.starts.length"
+          :title="chart?.starts.length ? '从流程图制作标准操作流程' : '仅适用于单向流程图'" @click="format = 'sop'">
+          <ListChecks :size="16" />SOP 文档
+        </button>
+      </nav>
       <span>只导出当前图 · 文件保存在本机</span>
       <button type="button" class="close" aria-label="关闭分享与交付" @click="dialog?.close()"><X :size="19" /></button>
     </header>
-    <main>
+    <KeepAlive>
+      <SopDelivery v-if="chart?.starts.length && format === 'sop'" :chart="chart" :title="title" :source="source" />
+    </KeepAlive>
+    <main v-show="format === 'html'">
       <aside>
         <strong class="format"><Globe :size="17" />交互 HTML</strong>
         <p>发送一个文件，收件人用浏览器打开就能查看，无需联网或安装软件。</p>
@@ -74,7 +86,7 @@ onMounted(async () => {
         <div v-else-if="!error" class="working"><LoaderCircle :size="19" />正在准备图表…</div>
       </div>
     </main>
-    <footer>
+    <footer v-show="format === 'html'">
       <span v-if="error" role="alert">{{ error }}</span>
       <span v-else-if="chart?.starts.length">可查找节点、放大和演练分支</span>
       <span v-else-if="chart?.kind === 'mind'">可查找节点、放大和折叠分支</span>
@@ -97,6 +109,13 @@ h2 { margin: 0 8px 0 0; font-size: 18px; color: var(--text-primary); }
 header span, footer span, p, .caption span, .filename b { color: var(--text-secondary); }
 .close { margin-left: auto; padding: 6px; border: none; background: transparent; color: var(--text-secondary); border-radius: 8px; }
 .close:hover { background: var(--surface-hover); }
+nav, nav button { display: flex; align-items: center; gap: 6px; }
+nav { background: #f1f4fa; border-radius: 10px; padding: 4px; margin-right: auto; }
+nav button { font: 600 13px var(--font-sans); border: 0; border-radius: 8px; padding: 7px 14px; color: var(--text-secondary); background: transparent; }
+nav button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 2px 6px #222d5012; }
+nav button:hover:enabled { color: var(--primary-strong); }
+nav button:disabled { opacity: .55; cursor: default; }
+header .close { margin-left: 12px; }
 main { flex: 1; min-height: 0; display: flex; }
 aside { flex: none; width: 276px; border-right: var(--line); padding: 20px; overflow: auto; }
 .format { color: var(--primary-strong); font-size: 15px; }
