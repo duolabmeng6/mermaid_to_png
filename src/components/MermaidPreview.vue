@@ -160,7 +160,7 @@ const props = defineProps<{
   activeDiagramCode: string
   fullCode: string | null
   localView: boolean
-  imagePayload: () => string
+  imagePayload: (title?: string) => string
   exportImage: RenderedMermaidDiagram | null
   exportError: string
   diagramTitle: string

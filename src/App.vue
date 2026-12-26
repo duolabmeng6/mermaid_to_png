@@ -571,12 +571,12 @@ function locateFailure(position: number) {
   if (failure && batchCurrent.value) selectDiagram(failure.index, failure.message)
 }
 
-function imagePayload() {
+function imagePayload(title?: string) {
   const source = fullCode.value
   if (!source || (exportScope.value === 'visible' && source !== viewCode.value)) {
     throw new Error('请切换到完整脑图后再包含可编辑源码。')
   }
-  return encodeImageDocument(source, activeDiagram.value?.title || exportTitle.value, documentContent.value.settings)
+  return encodeImageDocument(source, title || activeDiagram.value?.title || exportTitle.value, documentContent.value.settings)
 }
 
 async function exportAsSvg(name: string, editable = false) {

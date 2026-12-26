@@ -9,7 +9,7 @@ import { saveBlob } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 
 const props = defineProps<{
-  source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: () => string
+  source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: (title: string) => string
 }>()
 defineEmits<{ close: [] }>()
 const PresentationDelivery = defineAsyncComponent(() => import('./PresentationDelivery.vue'))
@@ -33,8 +33,8 @@ onBeforeUnmount(() => clearPreview?.())
 const html = computed(() => {
   if (!chart.value) return {}
   try {
-    const payload = includeSource.value ? props.imagePayload() : ''
-    return { payload, page: shareHtml(chart.value, props.title, includeNotes.value, payload, true) }
+    const payload = includeSource.value ? props.imagePayload(base.value) : ''
+    return { payload, page: shareHtml(chart.value, base.value, includeNotes.value, payload, true) }
   } catch (e) { return { error: (e as Error).message } }
 })
 const error = computed(() => failure.value || html.value.error)
@@ -76,7 +76,8 @@ onMounted(async () => {
         <strong class="format"><Globe :size="17" />交互 HTML</strong>
         <p>发送一个文件，收件人用浏览器打开就能查看，无需联网或安装软件。</p>
         <label class="filename">文件名
-          <span><input v-model="name" :placeholder="title" maxlength="160" /><b>.html</b></span>
+          <!-- Commit once on change, so typing never rebuilds the diagram or encodes the payload per key. -->
+          <span><input v-model.lazy="name" :placeholder="title" maxlength="160" @keydown.enter.prevent="($event.target as HTMLInputElement).blur()" /><b>.html</b></span>
         </label>
         <label v-if="noteCount"><input v-model="includeNotes" type="checkbox" />包含 {{ noteCount }} 条节点备注</label>
         <label><input v-model="includeSource" type="checkbox" :disabled="embedDisabled" />包含可编辑源码</label>
