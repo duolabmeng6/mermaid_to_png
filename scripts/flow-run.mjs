@@ -52,6 +52,18 @@ await studio(async ({ page, button, editor, load, shot }) => {
   await shot('expense-finish')
   await page.keyboard.press('Escape')
   await button('全屏演练').waitFor()
+  // A browser can stop allowing dialog.cancel to be prevented after several Esc presses.
+  for (let i = 0; i < 5; i++) {
+    await button('全屏演练').click()
+    await page.keyboard.press('Escape')
+    await button('全屏演练').waitFor()
+    await at('财务打款')
+  }
+  await button('全屏演练').click()
+  await page.keyboard.down('Escape')
+  await page.keyboard.down('Escape')
+  await page.keyboard.up('Escape')
+  await button('全屏演练').waitFor()
   await dialog.getByRole('listitem').nth(2).getByRole('button').click()
   await at('是否通过？')
   await button('重新演练').click()

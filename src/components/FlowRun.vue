@@ -89,6 +89,13 @@ function reset() {
   canvas.value?.focusNode(start.value)
 }
 function key(event: KeyboardEvent) {
+  // A native dialog cancel can become non-cancelable after repeated dismissals.
+  // Consume Escape here before it reaches the dialog, including key auto-repeat.
+  if (event.key === 'Escape' && (expanded.value || event.repeat)) {
+    event.preventDefault()
+    expanded.value = false
+    return
+  }
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || error.value) return
   if (event.key === 'ArrowLeft') back()
   else if (event.key === 'ArrowRight' && options.value.length === 1) choose(options.value[0])
