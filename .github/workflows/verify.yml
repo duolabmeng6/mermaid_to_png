@@ -121,6 +121,7 @@ jobs:
             node scripts/document-links.mjs
             node scripts/subflows.mjs
             node scripts/create-subflow.mjs
+            node scripts/subflow-run.mjs
             node scripts/blank-canvas.mjs
             node scripts/group-order.mjs
           fi

@@ -307,8 +307,8 @@ export function useWorkDocuments(
   // and revision history. Purging the document also removes its scenarios.
   const updateScenario = edit((id: string, expected: string, change: FlowScenario | string) => {
     capture()
-    const doc = active.value
-    if (!doc || doc.id !== id || doc.code !== expected || temporary.value) return false
+    const doc = findDocument(id)
+    if (!doc || doc.code !== expected || temporary.value) return false
     const next = { ...toRaw(doc) }
     const items = next.scenarios ?? []
     if (typeof change === 'string') {

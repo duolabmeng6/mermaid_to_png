@@ -243,6 +243,24 @@ describe('WebDAV 与本地写入的交错', () => {
     expect(controls.active.value?.links).toBeUndefined()
   })
 
+  it('子流程演练只记录到对应文档，过期路径不会覆盖修改，父文档保持打开', async () => {
+    const { controls, id, sent } = await linked()
+    const code = 'flowchart TD\nA[查验] --> B[签字]'
+    await controls.createFromDiagram(code)
+    const child = controls.active.value!.id
+    expect(await controls.selectDocument(id)).toBe(true)
+    const scenario = { id:'detail', name:'通过', diagram:0, start:'A', path:['sign'] }
+    expect(await controls.updateScenario(child,code + '过期',scenario)).toBe(false)
+    expect(await controls.updateScenario(child,code,scenario)).toBe(true)
+    expect(controls.findDocument(child)?.scenarios).toEqual([scenario])
+    expect(controls.active.value!.scenarios).toBeUndefined()
+    expect(controls.active.value!.id).toBe(id)
+    expect(serializeWorkDocument(controls.active.value!)).toBe(sent)
+    expect(await controls.updateScenario(child,code,scenario.id)).toBe(true)
+    expect(controls.findDocument(child)?.scenarios).toBeUndefined()
+    expect(controls.active.value!.id).toBe(id)
+  })
+
   it('收到远端版本后仍能从本地历史取回原稿', async () => {
     const { controls, content, id, link, sent } = await linked()
     expect(await controls.revise(id, initial.code, '手动保存')).toBe(true)

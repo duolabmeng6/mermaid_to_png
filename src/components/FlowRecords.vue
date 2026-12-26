@@ -2,11 +2,12 @@
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import { ArrowRight, Check, Play, Trash2 } from '@lucide/vue'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
+import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import type { FlowRun } from '../utils/flowRun'
 import { coverage, recordScenario, replayScenario, routeToBranch, type FlowScenario } from '../utils/flowScenario'
 import { inspectRoutes } from '../utils/inspectRoutes'
 
-const props = defineProps<{ run: FlowRun; diagram: number; start: string; route: number[]; steps: string[] }>()
+const props = defineProps<{ owner: string; source: string; run: FlowRun; diagram: number; start: string; route: number[]; steps: string[] }>()
 const emit = defineEmits<{
   rewind: [step: number]
   show: [start: string, route: number[], play?: string]
@@ -22,7 +23,7 @@ const pending = ref(false)
 const deleting = ref('')
 const error = ref('')
 const name = (id: string) => props.run.labels.get(id) || id
-const saved = computed(() => (documents.active.value?.scenarios ?? []).filter(item => item.diagram === props.diagram)
+const saved = computed(() => (documents.findDocument(props.owner)?.scenarios ?? []).filter(item => item.diagram === props.diagram)
   .map(item => ({ item, path: replayScenario(props.run, item) })))
 const stats = computed(() => coverage(props.run, [props.route, ...saved.value.flatMap(({ path }) => path ? [path] : [])]))
 const unreachable = computed(() => new Set(inspectRoutes(props.run, props.start).unreachable))
@@ -41,8 +42,12 @@ function tryBranch(i: number) {
 }
 async function update(remove?: FlowScenario) {
   if (pending.value) return
-  const doc = documents.active.value
-  if (!doc || documents.temporary.value) {
+  const doc = documents.findDocument(props.owner)
+  if (!doc || extractMermaidBlocks(doc.code)[props.diagram]?.code !== props.source) {
+    error.value = '文档已变更，请重新打开演练。'
+    return
+  }
+  if (documents.temporary.value) {
     error.value = '浏览器禁止本地存储，暂时无法保存情景。'
     return
   }
