@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
 import { ArrowUpRight, Link2, CornerDownRight, Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
+import { toolbarGap } from '../utils/toolbarGap'
 import type { decisionTools } from '../utils/flowReview'
 
 const props = defineProps<{ anchor: SVGElement; association?: string; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
@@ -45,18 +46,22 @@ watchEffect(cleanup => {
       // At high zoom the selected shape can fill the entire viewport.
       candidates.push({ left, top: y > h - y - box.height ? 4 : Math.max(4, h - height - 4) })
     }
-    const spots = candidates.map(pos => ({ ...pos, x: originX + pos.left, y: originY + pos.top, cost: 0 }))
+    const spots = candidates.map(pos => ({ ...pos, x: originX + pos.left, y: originY + pos.top, covered: 0, wires: 0 }))
     function avoid(box: DOMRect, node: Element) {
       if (node === anchor) return
       for (const spot of spots) {
         const dx = Math.min(spot.x + width, box.right) - Math.max(spot.x, box.left)
         const dy = Math.min(spot.y + height, box.bottom) - Math.max(spot.y, box.top)
         // A straight wire can have a zero-width or zero-height bounding box.
-        if (dx >= 0 && dy >= 0) spot.cost += node.localName === 'path' ? 35 : dx * dy
+        if (node.localName === 'path') {
+          if (dx >= 0 && dy >= 0) spot.wires++
+        } else if (dx > 0 && dy > 0) spot.covered += dx * dy
       }
     }
     const svg = anchor.ownerSVGElement
-    if (svg && spots.length > 1) {
+    const map = stage.parentElement?.querySelector('.map')
+    const mapRect = map?.getBoundingClientRect()
+    if (svg) {
       const rect = svg.getBoundingClientRect()
       const frame = [rect.x, rect.y, rect.width, rect.height].join()
       if (svg !== obstacles?.svg || frame !== obstacles.frame) {
@@ -66,10 +71,19 @@ watchEffect(cleanup => {
         obstacles = { svg, frame, bounds }
       }
       obstacles.bounds.forEach(avoid)
-      const map = stage.parentElement?.querySelector('.map')
-      if (map) avoid(map.getBoundingClientRect(), map)
+      if (map && mapRect) avoid(mapRect, map)
     }
-    const best = spots.reduce((a, b) => b.cost < a.cost ? b : a)
+    const best = spots.reduce((a, b) => b.covered < a.covered || (a.covered === b.covered && b.wires < a.wires) ? b : a)
+    if (best.covered && obstacles?.svg === svg) {
+      const bounds = mapRect ? [mapRect] : []
+      obstacles.bounds.forEach((rect, node) => { if (node.localName !== 'path') bounds.push(rect) })
+      const gap = toolbarGap(box, { left: originX, top: originY, right: originX + w, bottom: originY + h },
+        width, height, spots.map(spot => spot.x), bounds)
+      if (gap) {
+        best.left = gap.x - originX
+        best.top = gap.y - originY
+      }
+    }
     element.style.left = stage.scrollLeft + best.left + 'px'
     element.style.top = stage.scrollTop + best.top + 'px'
   }
