@@ -7,7 +7,7 @@ import { flowEntries, type NodeAnnotation } from './nodeAnnotation'
 
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface OfficeNode extends Bounds { label: string; annotation?: NodeAnnotation }
-export interface OfficeEdge { from: number; to: number; label: string }
+export interface OfficeEdge { from: number; to: number; label: string; arrow?: string }
 export interface OfficeDiagram {
   svg: string
   width: number
@@ -47,7 +47,7 @@ function inspect(root: SVGSVGElement, source: string) {
       const run = createRun(graph)
       for (const [i, edge] of graph.edges.entries()) {
         for (const el of elements.links.get(i)!) el.dataset.route = String(i)
-        edges.push({ from: indexes.get(edge.from)!, to: indexes.get(edge.to)!, label: edge.label })
+        edges.push({ from: indexes.get(edge.from)!, to: indexes.get(edge.to)!, label: edge.label, arrow: edge.arrow })
       }
       if (!run.error) starts.push(...run.starts.map(id => indexes.get(id)!))
     }
@@ -61,8 +61,11 @@ function inspect(root: SVGSVGElement, source: string) {
       for (const [i, node] of tree.entries()) {
         add(groups[i], node.label, notes.get(i))
         if (node.parentIndex === null) continue
-        const connection = paths.get('edge:' + groups[i].dataset.id)
-        if (connection) connection.dataset.item = String(i)
+        const connection = paths.get('edge:' + (groups[i].dataset.ast || groups[i].dataset.id))
+        if (connection) {
+          connection.dataset.item = String(i)
+          connection.dataset.route = String(edges.length)
+        }
         edges.push({ from: node.parentIndex, to: i, label: '' })
       }
     }
@@ -90,15 +93,19 @@ export async function officeDiagram(source: string, svg: string, background: str
           (a.localName === 'href' && !a.value.startsWith('#'))) el.removeAttributeNode(a)
     }
   }
-  const container = document.createElement('div')
-  container.style.cssText = 'position:fixed;inset:0;visibility:hidden;overflow:hidden;pointer-events:none;contain:strict'
-  container.attachShadow({ mode: 'closed' }).append(root)
-  document.body.append(container)
-  try {
+  return measureDiagram(root, () => {
     const { width, height } = root.getBoundingClientRect()
     if (!width || !height) throw new Error('无法测量图表尺寸。')
     const details = inspect(root, source)
     for (const el of root.querySelectorAll('[data-ast]')) el.removeAttribute('data-ast')
     return { width, height, ...details, svg: new XMLSerializer().serializeToString(root) }
-  } finally { container.remove() }
+  })
+}
+
+export function measureDiagram<T>(root: SVGSVGElement, inspect: () => T): T {
+  const container = document.createElement('div')
+  container.style.cssText = 'position:fixed;inset:0;visibility:hidden;overflow:hidden;pointer-events:none;contain:strict'
+  container.attachShadow({ mode: 'closed' }).append(root)
+  document.body.append(container)
+  try { return inspect() } finally { container.remove() }
 }

@@ -2099,7 +2099,7 @@ onBeforeUnmount(() => {
         title="调整文字大小、节点间距和排版方式"><SlidersHorizontal :size="14" />图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
 
       <button type="button" class="reset-view-button delivery" aria-haspopup="dialog" :disabled="!canExport"
-        aria-label="分享与交付" title="分享交互 HTML 或导出 SOP 操作文档" @click="delivering = true">
+        aria-label="分享与交付" title="分享交互 HTML、导出 SOP 操作文档或 PowerPoint" @click="delivering = true">
         <FileOutput :size="15" />分享与交付
       </button>
       <div :class="isFlowchart ? 'view-controls' : 'other-controls'">

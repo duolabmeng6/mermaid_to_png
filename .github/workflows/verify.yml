@@ -117,6 +117,7 @@ jobs:
             node scripts/workbook.mjs
             node scripts/share-html.mjs
             node scripts/sop.mjs
+            node scripts/presentation.mjs
             node scripts/blank-canvas.mjs
             node scripts/group-order.mjs
           fi

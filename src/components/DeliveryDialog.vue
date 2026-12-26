@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { Download, FileOutput, ListChecks, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Presentation, Download, FileOutput, ListChecks, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
 import SopDelivery from './SopDelivery.vue'
 import { officeDiagram, type OfficeDiagram } from '../utils/officeDiagram'
 import { mountViewer } from '../viewer/player.js'
@@ -12,7 +12,8 @@ const props = defineProps<{
   source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: () => string
 }>()
 defineEmits<{ close: [] }>()
-const format = ref<'html' | 'sop'>('html')
+const PresentationDelivery = defineAsyncComponent(() => import('./PresentationDelivery.vue'))
+const format = ref<'html' | 'sop' | 'ppt'>('html')
 const dialog = ref<HTMLDialogElement>()
 const name = ref(props.title)
 const base = computed(() => downloadBase(name.value.replace(/\.html$/i, ''), props.title))
@@ -59,12 +60,16 @@ onMounted(async () => {
           :title="chart?.starts.length ? '从流程图制作标准操作流程' : '仅适用于单向流程图'" @click="format = 'sop'">
           <ListChecks :size="16" />SOP 文档
         </button>
+        <button type="button" :aria-pressed="format === 'ppt'" :disabled="!chart" @click="format = 'ppt'">
+          <Presentation :size="16" />PowerPoint
+        </button>
       </nav>
       <span>只导出当前图 · 文件保存在本机</span>
       <button type="button" class="close" aria-label="关闭分享与交付" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <KeepAlive>
       <SopDelivery v-if="chart?.starts.length && format === 'sop'" :chart="chart" :title="title" :source="source" />
+      <PresentationDelivery v-else-if="chart && format === 'ppt'" :chart="chart" :title="title" :source="source" :background="background" />
     </KeepAlive>
     <main v-show="format === 'html'">
       <aside>
