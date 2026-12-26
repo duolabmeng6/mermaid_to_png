@@ -1,5 +1,5 @@
 import type { InjectionKey } from 'vue'
-import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DocumentLink } from '../utils/documentLinks'
+import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { validScenario, type FlowScenario } from '../utils/flowScenario'
 import { renderMermaidDiagram } from './useMermaidRenderer'
@@ -712,6 +712,7 @@ export function useWorkDocuments(
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
+    openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: edit(clearDocuments), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: edit(emptyTrash) }

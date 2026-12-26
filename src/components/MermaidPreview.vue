@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
 import { useLazyDialog } from '../composables/useLazyDialog'
@@ -191,7 +192,7 @@ const pngScale = defineModel<PngScale>('pngScale', { required: true })
 const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
 
 const emit = defineEmits<{
-  openLink: [link: DocumentLink, node: string]
+  openLink: [link: DocumentLink]
   linked: [message: string]
   locateSource: []
   startDiagram: [source: string, nameFrom?: string, canvas?: boolean]
@@ -271,7 +272,7 @@ const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
 const {
   locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
   getPaintedDiagramRect, diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
-  restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
+  snapshotViewport, restoreViewport, restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
 } = usePreviewViewport(props, syncInlineNodeEditorPosition)
 const previewPanel = ref<HTMLElement | null>(null)
 const fullscreenButton = ref<HTMLButtonElement | null>(null)
@@ -370,7 +371,7 @@ function openLink(id: string) {
   const link = nodeLinks.value.get(id)
   if (!link || !destination(id)) return manageLink(id)
   closeContextMenu()
-  emit('openLink',link,id)
+  emit('openLink',link)
 }
 function linked(message: string) {
   const id = editingLink.value
@@ -423,7 +424,7 @@ function cancelPendingFocus() {
   historyNodeAnchor = undefined
   pendingNode = undefined
 }
-defineExpose({ setPendingNodeFocus, toggleFullscreen, prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel, isFullscreen })
+defineExpose({ snapshotViewport, restoreVisit, setPendingNodeFocus, toggleFullscreen, prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel, isFullscreen })
 
 function handleSearchKeydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return
@@ -519,6 +520,25 @@ const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length 
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
+const visit = shallowRef<{ stop?: SubflowStop }>()
+function restoreVisit(stop?: SubflowStop) {
+  visit.value = { stop }
+}
+watch([visit,previewReady,editableNodes], async ([request]) => {
+  if (!request || !isDiagramInteractionCurrent()) return
+  visit.value = undefined
+  const { stop } = request
+  const ready = editableNodes.value
+  await restoreViewport(stop?.position)
+  if (ready !== editableNodes.value) return
+  const id = stop && [...nodeLinks.value].find(([,link]) => link.id === stop.link)?.[0]
+  const node = id && findEditableNodeById(id)
+  if (!node) return
+  setNodeSelection(id)
+  node.focus({ preventScroll:true })
+  const stage = previewStage.value?.getBoundingClientRect(), box = node.getBoundingClientRect()
+  if (stage && (box.bottom < stage.top || box.top > stage.bottom || box.right < stage.left || box.left > stage.right)) locateNode(id)
+}, { flush:'post' })
 const canExport = computed(() => !props.draftNode && previewReady.value && !!props.exportImage && !props.isExporting)
 watch(canExport, enabled => { if (!enabled) delivering.value = false })
 const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 && !props.isExporting)
@@ -1938,7 +1958,7 @@ watch(() => props.activeDiagramIndex, () => {
   searchIndex.value = -1
   edgeLabelDialog.value?.close()
 })
-watch(() => props.errorMessage, error => { if (error) cancelPendingFocus() })
+watch(() => props.errorMessage, error => { if (error) { visit.value = undefined; cancelPendingFocus() } })
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source, index], [, previousIndex]) => {
   dismissPreviewTransientState()
   if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()

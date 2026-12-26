@@ -8,7 +8,8 @@ import ShortcutHelp from './components/ShortcutHelp.vue'
 import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useCanvasNotice } from './composables/useCanvasNotice'
-import { linkTarget, type DocumentLink } from './utils/documentLinks'
+import { useSubflows } from './composables/useSubflows'
+import DocumentTrail from './components/DocumentTrail.vue'
 import { useWorkDocuments, workDocumentsKey } from './composables/useWorkDocuments'
 import { pastedImage } from './utils/imagePaste'
 import { aiToolsKey } from './composables/useAiGeneration'
@@ -288,17 +289,8 @@ function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
 }
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument, welcome.value)
 provide(workDocumentsKey, documents)
-async function openLink(link: DocumentLink) {
-  if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
-  const target = () => linkTarget(documents.findDocument(link.target),link)
-  if (!target() || !await documents.selectDocument(link.target)) {
-    showToast('无法打开子流程，请检查关联文档和当前文档的保存状态。','error')
-    return
-  }
-  const next = target()
-  if (!next || documentId.value !== link.target) return
-  selectDiagram(next.index)
-}
+const { steps: flowTrail, busy: navigating, back: returnToFlow, follow: openLink, dismiss: endNavigation } =
+  useSubflows(documents, activeDiagramIndex, editorCollapsed, sourceOnly, mermaidPreview, message => showToast(message,'error'))
 // Offer a title only on an untouched, unnamed local document. A document
 // awaiting upload must keep the name chosen when it was created.
 function suggestBlankTitle(firstStep: string) {
@@ -1067,6 +1059,8 @@ onBeforeUnmount(() => {
         </a>
       </div>
     </header>
+    <DocumentTrail v-if="flowTrail.length" :steps="flowTrail" :disabled="navigating || isExporting"
+      :title="activeDiagram?.title || documents.active.value?.title || '当前图'" @back="returnToFlow" @dismiss="endNavigation" />
     <RestoredDocument v-if="documents.active.value?.restoreHint" :key="documentId" :sync="sync" :documents="documents"
       :doc="documents.active.value" @settings="settingsEntry = 'dav'" />
     <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :config-sync="configSync" :documents="documents" :ai="aiSettings"

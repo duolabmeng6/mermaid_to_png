@@ -8,6 +8,7 @@ import {
 } from '../utils/previewNavigation'
 
 type PreviewZoom = 'fit' | number
+export interface PreviewPosition { zoom: PreviewZoom; locked: boolean; left: number; top: number; translate: string }
 
 export const PRESET_PREVIEW_ZOOMS = [0.5, 0.75, 1, 1.25]
 export function usePreviewViewport(
@@ -114,6 +115,25 @@ export function usePreviewViewport(
     const stage = previewStage.value
     if (!stage) return
     previewScrollPosition = { left: stage.scrollLeft, top: stage.scrollTop }
+  }
+
+  function snapshotViewport(): PreviewPosition {
+    rememberPreviewPosition()
+    return { ...previewScrollPosition, zoom:previewZoom.value, locked:locked.value, translate:diagramElement.value?.style.translate || '' }
+  }
+
+  async function restoreViewport(view?: PreviewPosition) {
+    cancelPendingZoomAnchor()
+    const stage = previewStage.value
+    if (!stage) return
+    previewZoom.value = view?.zoom ?? 'fit'
+    lockPadding.value = view?.locked ? viewportPadding(stage) : ''
+    const element = diagramElement.value
+    if (element) element.style.translate = view?.translate || ''
+    await nextTick()
+    if (element !== diagramElement.value) return
+    stage.scrollTo({ left:view?.left ?? 0, top:view?.top ?? 0, behavior:'instant' })
+    rememberPreviewPosition()
   }
 
   function restorePreviewPosition() {
@@ -247,6 +267,6 @@ export function usePreviewViewport(
   return {
     locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
     getPaintedDiagramRect, diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
-    restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
+    snapshotViewport, restoreViewport, restorePreviewPosition, handlePreviewWheel, cancelPendingZoomAnchor, alignAfterInsert, clearOffset,
   }
 }
