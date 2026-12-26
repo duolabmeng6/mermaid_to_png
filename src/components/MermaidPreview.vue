@@ -2428,12 +2428,12 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <template v-if="contextMenu.nodeId">
+            <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
             <DiagramMenuItem v-if="nodeLinks.has(contextMenu.nodeId) && destination(contextMenu.nodeId)" :icon="ArrowUpRight"
               @click="openLink(contextMenu.nodeId)">打开子流程</DiagramMenuItem>
             <DiagramMenuItem v-if="isFlowchart || isMindmapDiagram" :icon="Link2" @click="manageLink(contextMenu.nodeId)">
               {{ nodeLinks.has(contextMenu.nodeId) ? '管理文档关联' : '关联文档' }}
             </DiagramMenuItem>
-            <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
             <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
             <DiagramMenuItem :icon="Pencil" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
             <DiagramMenuItem v-if="isFlowchart" :icon="Sparkles" @click="editSelection">AI 修改选中内容</DiagramMenuItem>
