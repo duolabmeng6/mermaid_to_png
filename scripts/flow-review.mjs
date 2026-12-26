@@ -73,3 +73,17 @@ await studio(async ({ page, button, load, editor, ready }) => {
     assert.equal(await editor.inputValue(), before)
   }
 })
+
+await studio(async ({ page, button, load, editor }) => {
+  const source = 'flowchart TD\nA[开始] -->|正常| Z[结束]\nX[核实] --> Y[重试]\nY -->|回退| X\nY -->|完成| Z\nA -->|排队| L[等待] --> L'
+  await load(source)
+  const panel = page.getByRole('dialog', { name: '绘图检查' })
+  await button('完成绘图').click()
+  assert.equal(await panel.getByRole('button', { name: /无法从起点/ }).count(), 2)
+  await panel.getByRole('button', { name: /等待.*没有出口/ }).click()
+  await page.locator('.diagram g.is-node-selected[data-id="L"]').waitFor()
+  await button('完成绘图').click()
+  await panel.getByRole('button', { name: /无法从起点.*核实/ }).click()
+  await page.locator('.diagram g.is-node-selected[data-id="X"]').waitFor()
+  assert.equal(await editor.inputValue(), source)
+})

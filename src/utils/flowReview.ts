@@ -1,4 +1,6 @@
 import { flowchartStructure, type FlowchartEdge } from './editFlowchartNode'
+import { createRun } from './flowRun'
+import { inspectRoutes } from './inspectRoutes'
 
 type Graph = ReturnType<typeof flowchartStructure>
 
@@ -84,6 +86,16 @@ export function reviewFlow(source: string | Graph, rendered: ReadonlySet<string>
   groups.sort((a, b) => b.length - a.length)
   for (const group of groups.slice(1)) {
     issues.push({ id: group[0], message: '「' + labels.get(group[0]) + '」所在的 ' + group.length + ' 个步骤与主流程分开，请确认' })
+  }
+  const { unreachable, traps } = inspectRoutes(createRun({ labels, edges, decisions, partial }))
+  for (const id of unreachable) {
+    issues.push({ id, message: '无法从起点沿箭头到达「' + labels.get(id) + '」，请核对连接方向' })
+  }
+  for (const group of traps) {
+    const id = group[0]
+    const names = group.slice(0, 3).map(key => '「' + labels.get(key) + '」').join('、')
+    const rest = group.length > 3 ? '等 ' + group.length + ' 个步骤' : ''
+    issues.push({ id, message: names + rest + '形成的循环没有出口，请确认是否需要结束分支' })
   }
   return issues
 }
