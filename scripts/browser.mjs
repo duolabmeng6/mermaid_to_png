@@ -1,5 +1,6 @@
 import { pick, choices } from './picker.mjs'
 import { launch } from './launch.mjs'
+import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
@@ -31,6 +32,8 @@ try {
   await page.goto(process.env.STUDIO_URL || 'http://localhost:5173')
   await nodes.first().waitFor()
   await inspect('home')
+  // The duplicate-import prompt is only shown for documents the user kept.
+  await saveSample(page)
   const repo = page.getByRole('link', { name: '打开 GitHub 仓库' })
   await repo.click({ trial: true })
   assert.equal(await repo.getAttribute('href'), 'https://github.com/duolabmeng6/mermaid_to_png')
