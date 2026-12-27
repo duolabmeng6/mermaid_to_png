@@ -50,6 +50,13 @@ h2{font-size:17px;overflow-wrap:anywhere;margin:2px 0 7px}
 #note{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;line-height:1.7;color:#38486b}
 #toggle{margin-top:6px}
 #walk .list button{display:block;border:var(--line);font-size:13px;padding:10px}
+#walk .list button:not(.primary){color:#2e3386;background:#f0f2ff;border-color:#c0c6ff}
+#walk .list button:not(.primary):hover{background:#e1e6ff;border-color:var(--purple)}
+#walk .row,#launch .row{gap:6px}
+#walk .row button,#launch button{padding:7px 3px;font-size:13px;white-space:normal}
+#walk .row #leave{background:transparent;border-color:transparent;color:#66728b;font-weight:500}
+#walk .row #leave:hover{background:#f1f4fa}
+#last{margin-bottom:6px;font-size:13px;color:#424b6c;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #walk .list button b{color:#4442bf;display:block}
 #walk .list button.primary b{color:white}
 #progress{color:#168466;font-weight:600}
@@ -65,7 +72,8 @@ h2{font-size:17px;overflow-wrap:anywhere;margin:2px 0 7px}
   #detail{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:10px;padding:8px 10px;flex-shrink:1;min-height:44px}
   #detail h2{margin:0;font-size:16px}
   #note,#toggle{grid-column:1/-1}
-  #walk{flex:1 0 136px;gap:6px}
+  #walk{flex:1 0 140px;gap:6px}
+  #walk .row button,#launch button{min-height:44px}
   #choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-height:64px}
   #walk .list button{padding:5px 8px;min-width:0;min-height:44px}
   #choices button:only-child{grid-column:1/-1}
@@ -89,7 +97,10 @@ h2{font-size:17px;overflow-wrap:anywhere;margin:2px 0 7px}
   </div>
 </section>
 <aside>
-  <button id="run" class="primary" hidden>流程演练</button>
+  <div id="launch" hidden>
+    <div id="last" hidden role="status"></div>
+    <div class="row"><button id="run" class="primary">流程演练</button><button id="again" hidden>重新开始</button></div>
+  </div>
   <section id="detail" hidden aria-live="polite">
     <small id="current"></small><h2></h2><p id="note"></p>
     <button id="toggle" hidden></button>
@@ -98,7 +109,7 @@ h2{font-size:17px;overflow-wrap:anywhere;margin:2px 0 7px}
     <div id="progress" role="status"></div>
     <div id="choices" class="list"></div>
     <div id="trail"></div>
-    <div class="row"><button id="back">上一步</button><button id="restart">重新演练</button></div>
+    <div class="row"><button id="back">上一步</button><button id="restart">重新演练</button><button id="leave">退出演练</button></div>
   </section>
   <section id="search">
     <input type="search" id="query" aria-label="查找节点" placeholder="查找节点">

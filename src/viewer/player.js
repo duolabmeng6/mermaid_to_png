@@ -127,7 +127,7 @@ export function mountViewer(document) {
   function paintImage() {
     let style = ''
     if (hidden.size) style += [...hidden].map(i => '[data-item="' + i + '"]').join(',') + '{display:none!important}'
-    if (path.length) style += [...new Set(path)].map(i => '[data-route="' + i + '"] path:not(.marker)').join(',') +
+    if (walking && path.length) style += [...new Set(path)].map(i => '[data-route="' + i + '"] path:not(.marker)').join(',') +
       '{stroke:#15956f!important;stroke-width:3px!important}'
     const markup = chart.svg.replace(/<\/svg>\s*$/, () => '<style>' + style + '</style></svg>')
     const previous = graphicUrl
@@ -187,7 +187,7 @@ export function mountViewer(document) {
       $('toggle').textContent = folded.has(i) ? '展开下级分支' : '折叠下级分支'
     }
     const next = new Set(!walking ? [] : i < 0 ? starts : children[i].map(e => e.to))
-    const visited = new Set(steps)
+    const visited = new Set(walking ? steps : [])
     points.forEach((el,index) => {
       el.hidden = hidden.has(index)
       el.className = 'hot ' + (index === i ? 'active' : next.has(index) ? 'next' : visited.has(index) ? 'visited' : '')
@@ -237,26 +237,42 @@ export function mountViewer(document) {
   }
   $('back').onclick = () => { steps.pop(); path.pop(); showSteps() }
   $('restart').onclick = () => { path = []; steps = starts.length === 1 ? [...starts] : []; showSteps() }
-  $('run').hidden = !starts.length
-  $('run').onclick = () => {
-    walking = !walking
-    $('search').hidden = walking
-    $('walk').hidden = !walking
-    $('run').textContent = walking ? '退出演练' : '流程演练'
-    if (walking) $('restart').click()
-    else {
-      steps = []; path = []
-      choose(-1,false); paintImage(); fit()
-    }
+  // Pause only in this viewer. Searching must not change the saved path,
+  // and restarting or reloading a downloaded file clears it completely.
+  function setWalking(active) {
+    walking = active
+    $('launch').hidden = active || !starts.length
+    $('search').hidden = active
+    $('walk').hidden = !active
   }
+  function begin(resume) {
+    setWalking(true)
+    if (resume && steps.length) showSteps()
+    else $('restart').click()
+  }
+  function leave() {
+    setWalking(false)
+    const paused = steps.length > 0
+    $('run').textContent = paused ? '从上次继续' : '流程演练'
+    $('again').hidden = $('last').hidden = !paused
+    $('last').textContent = paused ? '上次 · 第 ' + steps.length + ' 步 · ' + nodes[steps.at(-1)].label : ''
+    choose(-1,false)
+    paintImage()
+    fit()
+    $('run').focus({ preventScroll:true })
+  }
+  $('launch').hidden = !starts.length
+  $('run').onclick = () => begin(true)
+  $('again').onclick = () => begin(false)
+  $('leave').onclick = leave
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault()
-      if (walking) $('run').click()
+      if (walking) leave()
       sidebar(true); $('query').select()
     }
     if (e.target === $('query') || e.altKey || e.ctrlKey || e.metaKey) return
-    if (walking && e.key === 'Escape') $('run').click()
+    if (walking && e.key === 'Escape') leave()
     if (walking && e.key === 'ArrowLeft') $('back').click()
     if (walking && e.key === 'ArrowRight' && $('choices').childElementCount === 1) $('choices').firstChild.click()
     if (walking && /^[1-9]$/.test(e.key)) $('choices').children[Number(e.key)-1]?.click()
