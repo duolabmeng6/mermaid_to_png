@@ -4,6 +4,7 @@ import { Globe, ImagePlus, LoaderCircle, Maximize2, ScanLine, ShieldCheck, Spark
 import { useAiGeneration } from '../composables/useAiGeneration'
 import { chatCompletion } from '../utils/aiConnection'
 import { inspectImage, screenshotMessages, screenshotSource } from '../utils/screenshot'
+import { inspectScreenshotFlow } from '../utils/screenshotFlow'
 import { pastedImage } from '../utils/imagePaste'
 import DiagramIntake from './DiagramIntake.vue'
 
@@ -14,6 +15,17 @@ const input = ref<HTMLInputElement>()
 const image = shallowRef<Awaited<ReturnType<typeof inspectImage>>>()
 const prompt = ref('')
 const result = ref('')
+const recognized = ref('')
+const adjusting = ref(false)
+const selected = ref<string[]>([])
+const flow = computed(() => inspectScreenshotFlow(result.value))
+const correction = computed(() => flow.value?.correct(selected.value))
+function preview(source: string) {
+  result.value = source
+  selected.value = flow.value?.options.map(o => o.id) ?? []
+  adjusting.value = false
+  error.value = ''
+}
 const loading = ref(false)
 const zoom = ref(false)
 const original = computed(() => image.value?.doc)
@@ -26,7 +38,8 @@ async function choose(file?: File) {
   loading.value = true
   image.value = undefined
   zoom.value = false
-  result.value = error.value = ''
+  recognized.value = ''
+  preview('')
   try {
     const data = await inspectImage(file)
     if (serial === id) image.value = data
@@ -50,14 +63,15 @@ function generate() {
       throw e
     })
     signal.throwIfAborted()
-    result.value = screenshotSource(reply)
+    recognized.value = screenshotSource(reply)
+    preview(recognized.value)
   })
 }
 onMounted(() => choose(props.file))
 </script>
 
 <template>
-  <DiagramIntake heading="截图识别" :title="title" :source="original?.code ?? result" :settings="original?.settings"
+  <DiagramIntake heading="截图识别" :title="title" :source="original?.code ?? (adjusting ? '' : result)" :settings="original?.settings"
     :instruction="original ? '检测到工坊源码，已在本地还原' : '把截图或白板照片转成可以继续编辑的图'"
     :error="error" :busy="loading || pending" @close="$emit('close')" @created="$emit('created', $event)"
     @paste.stop="choose(pastedImage($event))" @drop="choose($event.dataTransfer?.files[0])">
@@ -72,12 +86,32 @@ onMounted(() => choose(props.file))
         </div>
         <div class="photo" :class="{ zoom }"><img :src="image.url" alt="本次识别的图片" /></div>
         <div v-if="original" class="info"><ShieldCheck :size="16" />原有源码和排版设置已读取，无需发送给 AI。</div>
-        <div v-else-if="result" class="meta">
-          <span>请核对图中文字、分支和箭头方向。</span>
-          <button type="button" :disabled="saving" @click="result = ''">调整识别要求</button>
-        </div>
+        <template v-else-if="result && !adjusting">
+          <div class="meta">
+            <strong v-if="flow" role="status">{{ flow.steps }} 个步骤 · {{ flow.connections }} 条连线</strong>
+            <span v-else>请核对图中文字和连接关系。</span>
+            <button v-if="recognized !== result" type="button" :disabled="saving" @click="preview(recognized)">撤销修正</button>
+            <button type="button" :disabled="saving" @click="adjusting = true">调整识别要求</button>
+          </div>
+          <div v-if="flow" class="conditions">箭头文字　{{ flow.conditions.join('、') || '暂无，请核对分支条件' }}</div>
+          <div v-if="flow?.options.length" class="suggestion">
+            <strong>这些步骤可能是箭头文字</strong>
+            <span>勾选需要合并的项，在本地修正，无需重传。</span>
+            <div class="choices">
+              <label v-for="item in flow.options" :key="item.id">
+                <input v-model="selected" type="checkbox" :value="item.id" :disabled="saving" />{{ item.label }}
+              </label>
+              <button type="button" class="button button--secondary" :disabled="saving || !correction"
+                @click="correction && preview(correction)">改为箭头文字</button>
+            </div>
+            <span v-if="selected.length && !correction">无法安全合并，请调整识别要求。</span>
+          </div>
+        </template>
         <template v-else>
-          <label for="picture-hint">补充要求（选填）</label>
+          <div class="meta">
+            <label for="picture-hint">补充要求（选填）</label>
+            <button v-if="result" type="button" :disabled="pending" @click="preview(result)">返回上次结果</button>
+          </div>
           <textarea id="picture-hint" v-model="prompt" :disabled="pending" maxlength="1000" rows="2" placeholder="例如，只画左边的流程，保留驳回路径"></textarea>
         </template>
       </template>
@@ -88,7 +122,7 @@ onMounted(() => choose(props.file))
     </template>
     <template #empty>
       <template v-if="pending"><LoaderCircle class="spin" :size="27" />正在识别图中文字和连接关系…</template>
-      <template v-else-if="original || result">可查看源码或换一张图片。</template>
+      <template v-else-if="original || (result && !adjusting)">可查看源码或换一张图片。</template>
       <template v-else>
         <ShieldCheck :size="30" color="#168663" /><strong>先在本地检查图片</strong>
         <div>有工坊源码的 PNG 会直接还原。<br />普通截图需要支持图片的 AI 模型。</div>
@@ -110,7 +144,15 @@ onMounted(() => choose(props.file))
 <style scoped>
 .meta, .meta button, .service, .info, .drop { display: flex; align-items: center; gap: 7px; }
 .meta { min-height: 32px; color: var(--text-secondary); }
-.meta span, .service { margin-right: auto; }
+.meta span, .service, .meta strong, .meta label { margin-right: auto; }
+.conditions { margin-top: -10px; overflow-wrap: anywhere; color: var(--text-secondary); line-height: 1.6; }
+.suggestion { display: grid; gap: 5px; border-radius: 12px; background: #f4f5ff; padding: 12px 14px; }
+.suggestion strong { font-size: 14px; }
+.choices, .choices label { display: flex; align-items: center; gap: 6px; }
+.choices { flex-wrap: wrap; margin-top: 4px; gap: 8px 15px; }
+.choices button { margin-left: auto; }
+.choices label { cursor: pointer; min-height: 32px; font-weight: 500; }
+.choices input { accent-color: var(--primary-strong); margin: 0; width: 15px; height: 15px; }
 .meta button { padding: 6px 8px; color: var(--primary-strong); border: 0; background: none; border-radius: 7px; font-weight: 600; }
 .meta button:hover:enabled { background: var(--surface-hover); }
 .drop, .photo { min-height: 140px; flex: 1; border-radius: 13px; }

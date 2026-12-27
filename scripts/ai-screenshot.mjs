@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { studio } from './studio.mjs'
 
-const source = 'flowchart TD\nA[申请] --> B{审批}\nB -->|通过| C[付款]\nB -->|驳回| D[补材料]\nD --> A'
+const source = 'flowchart TD\nA[申请] --> B{审批}\nB -->|通过| C[付款]\nB -->|驳回| D[补材料]\nD -->|重新提交| A'
+const mistaken = 'flowchart TD\nA[申请] --> B{审批}\nB --> C(["通过"]) --> D[付款]\nB --> E(["驳回"]) --> F[补材料]\nF --> G(["重新提交"]) --> A'
 const privateDoc = '# 不发送正文\n~~~mermaid\nflowchart TD\nA[保留原稿] --> B\n~~~\n# 附录\n~~~mermaid\nflowchart TD\nX[另一张也不发送] --> Y\n~~~'
 const service = { revision: 'test', model: 'vision-test', remember: true, apiKey: 'test', stream: false, base: 'https://local.invalid/v1' }
 await studio(async ({ page, button, editor, load, shot, ready }) => {
@@ -25,7 +26,7 @@ await studio(async ({ page, button, editor, load, shot, ready }) => {
     requests.push(messages)
     const hint = messages.at(-1).content[0].text
     if (hint === '等待') await new Promise(resolve => { release = resolve })
-    const content = hint === '外部链接' ? source + '\nclick B "https://example.org"' : '~~~mermaid\n' + source + '\n~~~'
+    const content = hint === '外部链接' ? source + '\nclick B "https://example.org"' : '~~~mermaid\n' + (hint === '条件框' ? mistaken : source) + '\n~~~'
     await route.fulfill({ json: { choices: [{ message: { content }, finish_reason: 'stop' }] } }).catch(() => {})
   })
   await load(source)
@@ -102,5 +103,40 @@ await studio(async ({ page, button, editor, load, shot, ready }) => {
   await dialog.waitFor({ state: 'hidden' })
   assert.equal(await editor.inputValue(), source)
   await ready()
+  assert.ok(await paste(png))
+  await hint.fill('条件框')
+  await send.click()
+  await dialog.getByText('7 个步骤 · 7 条连线').waitFor()
+  await dialog.locator('.paper > svg').waitFor()
+  await shot('picture-suggestion')
+  const sent = requests.length
+  assert.match(requests.at(-1)[0].content, /B -->\|通过\| D/)
+  await dialog.getByLabel('驳回').uncheck()
+  await button('改为箭头文字').click()
+  await dialog.getByText('5 个步骤 · 5 条连线').waitFor()
+  await button('撤销修正').click()
+  await dialog.getByText('7 个步骤 · 7 条连线').waitFor()
+  await button('改为箭头文字').click()
+  await dialog.getByText('4 个步骤 · 4 条连线').waitFor()
+  await dialog.getByText(/通过、驳回、重新提交/).waitFor()
+  await button('调整识别要求').click()
+  await button('返回上次结果').click()
+  await dialog.locator('.paper > svg').waitFor()
+  await shot('picture-corrected')
+  await button('新建本地文档').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await ready()
+  const corrected = await editor.inputValue()
+  assert.match(corrected, /B -->\|"通过"\| D/)
+  assert.match(corrected, /B -->\|"驳回"\| F/)
+  assert.match(corrected, /F -->\|"重新提交"\| A/)
+  await button('流程演练').click()
+  const run = page.getByRole('dialog', { name: '流程演练' })
+  await run.locator('.starts button').filter({ hasText: '申请' }).click()
+  await run.getByRole('heading', { name: '申请', exact: true }).waitFor()
+  await button('下一步').click()
+  await run.getByRole('button', { name: /通过.*付款/ }).click()
+  await run.getByRole('heading', { name: '付款', exact: true }).waitFor()
+  assert.equal(requests.length, sent)
   console.log('Screenshots · private local PNG, mixed paste, explicit vision consent, abort, unsafe response, isolated Markdown and undo OK')
 })
