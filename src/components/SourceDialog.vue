@@ -15,6 +15,7 @@ const props = defineProps<{
   documents: WorkDocuments
   source: string
   count: number
+  canvas?: boolean
 }>()
 const emit = defineEmits<{ close: []; done: [message: string] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -28,7 +29,7 @@ const history = doc.revisions ?? []
 const selected = ref(0)
 const draft = ref(example?.code ?? '')
 const candidate = computed(() => mode === 'clear' ? '' : example ? draft.value : history[selected.value]?.code ?? '')
-const visual = ref(false)
+const visual = ref(mode === 'history' && !!props.canvas)
 const allImages = ref(false)
 const pairs = computed(() => visual.value ? pairedFlows(original, candidate.value) : [])
 const comparison = computed(() => [
@@ -99,7 +100,11 @@ function back() {
         </div>
         <div class="comparison">
           <div class="comparison-note" role="status">
-            <template v-if="comparison[0].preview.line">
+            <template v-if="visual && candidate !== original">
+              <strong>当前图 → 恢复后</strong>
+              <span>确认恢复将替换整份文档</span>
+            </template>
+            <template v-else-if="comparison[0].preview.line">
               <strong>首处差异在第 {{ comparison[0].preview.line }} 行</strong>
               <span>恢复时会用右侧版本替换当前源码</span>
             </template>

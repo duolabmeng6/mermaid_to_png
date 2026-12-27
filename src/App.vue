@@ -1066,7 +1066,7 @@ onBeforeUnmount(() => {
     <SystemSettings v-if="settingsEntry" :entry="settingsEntry" :sync="sync" :config-sync="configSync" :documents="documents" :ai="aiSettings"
       :disabled="isExporting" @close="closeSettings" @saved="saveAssistant" />
 
-    <SourceDialog v-if="sourceAction" :action="sourceAction" :documents="documents" :source="code"
+    <SourceDialog v-if="sourceAction" :action="sourceAction" :canvas="editorCollapsed" :documents="documents" :source="code"
       :count="diagrams.length" @close="sourceAction = undefined" @done="showToast($event, 'success')" />
     <RecoveryDialog v-if="viewingRecovery && recoveryCode" :source="recoveryCode" :settings="documentContent.settings"
       @close="viewingRecovery = false" @restore="restoreDiagram" />

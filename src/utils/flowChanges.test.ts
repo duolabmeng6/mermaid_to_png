@@ -34,3 +34,18 @@ it('pairs matching Markdown blocks by unique heading and never invents a compari
   expect(pairs[1].before).toBe(pairs[1].after)
   expect(pairedFlows('flowchart TD\nA --> B', 'sequenceDiagram\nA->>B: hello')).toEqual([])
 })
+
+it('插入一个步骤，分别计入步骤和连线，定位变更前后的确切连线', () => {
+  const a = 'flowchart LR\nA[审批] --> B[打款]'
+  const b = 'flowchart LR\nA[审批] --> X[核验发票] --> B[打款]'
+  const diff = compareFlows(a, b)
+  expect(diff.steps).toEqual({ added: 1, removed: 0, changed: 0 })
+  expect(diff.connections).toEqual({ added: 2, removed: 1, changed: 0 })
+  expect(diff.changes.map(item => [item.before, item.after])).toEqual([
+    [undefined,undefined], [0,undefined], [undefined,0], [undefined,1],
+  ])
+  const reversed = compareFlows(b, a)
+  expect(reversed.steps).toEqual({ added: 0, removed: 1, changed: 0 })
+  const parallel = compareFlows('flowchart TD\nB -->|先| D\nB -->|后| D', 'flowchart TD\nB -->|后| D\nB -->|新| D')
+  expect(parallel.changes).toMatchObject([{ before: 0, after: 1, kind: 'changed' }])
+})

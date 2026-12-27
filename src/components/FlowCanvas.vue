@@ -55,21 +55,33 @@ function wheel(event: WheelEvent) {
   const box = stage.value!.getBoundingClientRect()
   scale(event.deltaY > 0 ? .86 : 1 / .86, event.clientX - box.left, event.clientY - box.top)
 }
+let highlighted: SVGElement | undefined
+function focusChange(id: string, edge?: number) {
+  highlighted?.removeAttribute('data-located')
+  highlighted = edge === undefined ? elements?.nodes.get(id) : elements?.links.get(edge)?.[0]
+  highlighted?.setAttribute('data-located', 'true')
+  if (highlighted) focusElement(highlighted, true, edge !== undefined)
+}
 function focusNode(id?: string, center = false) {
   const node = id && elements?.nodes.get(id)
-  if (!node || !stage.value) return
+  if (node) focusElement(node, center)
+}
+function focusElement(node: SVGElement, center: boolean, line = false) {
+  if (!stage.value) return
   const view = stage.value.getBoundingClientRect()
   const rect = node.getBoundingClientRect()
   if (!center && rect.left >= view.left + 24 && rect.right <= view.right - 24 &&
       rect.top >= view.top + 24 && rect.bottom <= view.bottom - 62) return
-  const ratio = center && zoom.value < 1 ? 1 / zoom.value : 1
+  const target = center ? Math.max(1, zoom.value) / zoom.value : 1
+  const ratio = line ? Math.min(target, Math.max(1, view.width - 48) / (rect.width || 1),
+    Math.max(1, view.height - 48) / (rect.height || 1)) : target
   zoom.value *= ratio
   offset.value = {
     x: view.width / 2 - (rect.left - view.left - offset.value.x + rect.width / 2) * ratio,
     y: (view.height - (props.compact ? 0 : 42)) / 2 - (rect.top - view.top - offset.value.y + rect.height / 2) * ratio,
   }
 }
-defineExpose({ focusNode })
+defineExpose({ focusNode, focusChange })
 
 let drag: { id: number; x: number; y: number; target: Element } | undefined
 function down(event: PointerEvent) {
@@ -150,6 +162,8 @@ watch(() => props.current, id => focusNode(id), { flush: 'post' })
 .compact .paper :deep(:is([data-mark="added"], [data-mark="changed"], [data-mark="removed"]) > :is(rect,path,polygon,circle,ellipse):not(.marker)) {
   vector-effect: non-scaling-stroke;
 }
+.paper :deep([data-located][data-mark]:not([data-mark=""])) { filter: drop-shadow(0 0 3px #5750e8ad); }
+.paper :deep(g.edge[data-located][data-mark]:not([data-mark=""]) > path:not(.marker)) { stroke-width: 4px !important; }
 .paper :deep([data-mark="current"]) { --accent: #5345ee; filter: drop-shadow(0 2px 5px #6356e860); }
 .paper :deep([data-mark="removed"]) { --accent: #e11d48; }
 .paper :deep([data-mark="changed"]) { --accent: #ea7b0b; }

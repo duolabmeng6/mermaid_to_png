@@ -3,7 +3,7 @@ import { extractMermaidBlocks, type MermaidBlock } from './extractMermaidBlocks'
 import { scanMermaidSourceLines } from './mermaidSourceLines'
 
 type Mark = 'added' | 'removed' | 'changed'
-interface Change { kind: Mark; text: string; id: string; to?: string }
+interface Change { kind: Mark; text: string; id: string; to?: string; before?: number; after?: number }
 
 export function pairedFlows(left: string, right: string) {
   const a = extractMermaidBlocks(left), b = extractMermaidBlocks(right)
@@ -85,10 +85,10 @@ export function compareFlows(original: string, proposed: string) {
     return j === undefined || !available.delete(j)
   })
   const pairs = buckets('pair')
-  function wire(kind: Mark, graph: typeof a, i: number) {
+  function wire(kind: Mark, graph: typeof a, i: number, old?: number) {
     const { from, to, label } = graph.edges[i]
     const text = graph.labels.get(from) + ' → ' + graph.labels.get(to) + (label ? '（' + label + '）' : '')
-    changes.push({ id: from, to, kind, text })
+    changes.push({ id: from, to, kind, text, before: kind === 'removed' ? i : old, after: kind === 'removed' ? undefined : i })
   }
   for (const { pair, i } of left) {
     const j = pairs.get(pair)?.pop()
@@ -99,7 +99,7 @@ export function compareFlows(original: string, proposed: string) {
       available.delete(j)
       before.links.set(i, 'changed')
       after.links.set(j, 'changed')
-      wire('changed', b, j)
+      wire('changed', b, j, i)
     }
   }
   for (const i of available) {
@@ -107,6 +107,11 @@ export function compareFlows(original: string, proposed: string) {
     wire('added', b, i)
   }
   const counts = { added: 0, removed: 0, changed: 0 }
-  changes.forEach(change => counts[change.kind]++)
-  return { before, after, changes, counts }
+  const steps = { ...counts }, connections = { ...counts }
+  for (const change of changes) {
+    const group = change.to ? connections : steps
+    group[change.kind]++
+    counts[change.kind]++
+  }
+  return { before, after, changes, counts, steps, connections }
 }
