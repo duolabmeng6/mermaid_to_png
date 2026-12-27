@@ -1,4 +1,5 @@
 import { validLink, type DocumentLink } from './documentLinks'
+import { validSopDraft, type SopDraft } from './sopDraft'
 import { validScenario, type FlowScenario } from './flowScenario'
 import { unzlibSync, zlibSync } from 'fflate'
 import { fromBase64, toBase64 } from './base64'
@@ -23,6 +24,7 @@ export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
   /** Local-only fingerprint for a requested first upload. No address or credentials. */
   pendingUpload?: string
+  sopDrafts?: SopDraft[]
   scenarios?: FlowScenario[]
   links?: DocumentLink[]
   /** The server accepted creation. Verify this exact file before linking it. */
@@ -134,6 +136,8 @@ export function parseLibrary(source: string): DocumentLibrary {
     if (recovery) doc.recovery = recovery
     const links = list[index].links
     if (Array.isArray(links)) doc.links = links.filter(validLink)
+    const drafts = list[index].sopDrafts
+    if (Array.isArray(drafts)) doc.sopDrafts = drafts.filter(validSopDraft)
     const scenarios = list[index].scenarios
     if (Array.isArray(scenarios)) doc.scenarios = scenarios.filter(validScenario)
     const revisions = list[index].revisions

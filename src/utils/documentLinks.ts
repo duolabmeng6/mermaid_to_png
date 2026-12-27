@@ -13,7 +13,7 @@ export interface DocumentLink {
   page: DiagramRef
 }
 
-function validRef(value: DiagramRef) {
+export function validRef(value: DiagramRef) {
   return !!value && Number.isSafeInteger(value.index) && value.index >= 0 && Number.isSafeInteger(value.count) &&
     value.index < value.count && typeof value.title === 'string' && typeof value.signature === 'string'
 }
@@ -100,14 +100,23 @@ export function linkTarget(doc: WorkDocument | undefined, link: Pick<DocumentLin
 // A mind map uses positional DOM IDs. Track an unambiguous rename or branch
 // move while editing instead of silently switching to the next node by index.
 export function followLinkEdits(doc: WorkDocument, code: string) {
-  if (!doc.links?.length || code === doc.code) return
+  if ((!doc.links?.length && !doc.sopDrafts?.length) || code === doc.code) return
   const before = extractMermaidBlocks(doc.code), after = extractMermaidBlocks(code)
-  doc.links = doc.links.map(link => {
-    const old = resolveDiagram(before, link.diagram)
-    if (old < 0) return link
-    let index = resolveDiagram(after, link.diagram)
+  function locate(diagram: DiagramRef) {
+    const old = resolveDiagram(before, diagram)
+    if (old < 0) return
+    let index = resolveDiagram(after, diagram)
     if (index < 0 && before.length === after.length && before.every((b,i) => i === old || b.code === after[i].code)) index = old
-    if (index < 0) return link
+    if (index >= 0) return { old, index }
+  }
+  if (doc.sopDrafts) doc.sopDrafts = doc.sopDrafts.map(draft => {
+    const found = locate(draft.diagram)
+    return found ? { ...draft, diagram: diagramRef(after, found.index) } : draft
+  })
+  doc.links = doc.links?.map(link => {
+    const found = locate(link.diagram)
+    if (!found) return link
+    const { old, index } = found
     const from = before[old].code, to = after[index].code
     const next = { ...link, diagram: diagramRef(after,index) }
     if (link.key.startsWith('f:') && isFlowchartSource(to)) {

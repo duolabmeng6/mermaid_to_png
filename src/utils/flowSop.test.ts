@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { flowchartStructure } from './editFlowchartNode'
 import { makeSop, sopMarkdown, sopRows } from './flowSop'
+import { diagramRef } from './documentLinks'
+import { extractMermaidBlocks } from './extractMermaidBlocks'
+import { makeSopDraft, restoreSopDraft, validSopDraft } from './sopDraft'
 import { sopWord } from './sopWord'
 import { strFromU8, unzipSync } from 'fflate'
 import type { OfficeDiagram } from './officeDiagram'
@@ -16,6 +19,27 @@ function diagram(code: string): OfficeDiagram {
 }
 
 describe('SOP export', () => {
+  it('本机草稿按步骤标识和文字恢复，同名行重排后正确匹配，改名、备注和资料不混入', () => {
+    const source = 'flowchart TD\nA[复核] --> B[付款]\nA --> D[复核]'
+    const page = diagramRef(extractMermaidBlocks(source),0)
+    const initial = makeSop(diagram(source), '申请', source)
+    const edited = structuredClone(initial)
+    expect(makeSopDraft(edited, initial, page)).toBeUndefined()
+    edited.steps[0].owner = '小李'
+    edited.steps[1].description = '交接单'
+    edited.steps[2].note = '未勾选内容'
+    edited.steps[2].owner = '小张'
+    const draft = makeSopDraft(edited, initial, page)!
+    expect(validSopDraft(draft)).toBe(true)
+    expect(JSON.stringify(draft)).not.toContain('未勾选内容')
+    const other = 'flowchart TD\nA[复核] --> D[复核]\nA --> B[补单]'
+    const { doc, skipped } = restoreSopDraft(makeSop(diagram(other), '新标题', other), draft)
+    expect(skipped).toBe(1)
+    expect(doc.title).toBe('新标题')
+    expect(doc.steps.map(step => step.owner)).toEqual(['小李', '小张', ''])
+    expect(doc.steps[2].description).toBe('')
+    expect(doc.steps[0].outcomes[0]).toContain('第 2 步「复核」')
+  })
   it('keeps repeated names, alternate starts, missing conditions and back edges distinct', () => {
     const src = 'flowchart LR\nA[【员工】提交] --> B[主管审批]\nX[提交] --> B\nB -->|通过| C[完成]\nB --> D[提交]\nD --> B\nE[讨论] --> F[修改] --> E'
     const sop = makeSop(diagram(src), '测试', src)

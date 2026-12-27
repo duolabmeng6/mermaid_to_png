@@ -3,6 +3,7 @@ import { reviewFlow } from './flowReview'
 import type { OfficeDiagram } from './officeDiagram'
 
 export interface SopStep {
+  nodeId: string
   label: string
   owner: string
   description: string
@@ -36,15 +37,16 @@ export function makeSop(chart: OfficeDiagram, title: string, source: string): So
   nodes.forEach((_, i) => order.add(i))
   const numbers = new Map([...order].map((i, index) => [i, index + 1]))
   const target = (i: number) => '第 ' + numbers.get(i) + ' 步「' + nodes[i].label + '」'
+  const graph = flowchartStructure(source)
+  const ids = [...graph.labels.keys()]
   const steps = Array.from(order, i => {
     const { label, annotation } = nodes[i]
     const outcomes = next[i].map(({ label: condition, to }, j) => {
       const when = condition || (next[i].length > 1 ? '分支 ' + (j + 1) + '（待补条件）' : '')
       return (when ? when + ' → ' : '') + target(to)
     })
-    return { label, owner: namedRole(label), description: '', note: annotation?.note ?? '', outcomes }
+    return { nodeId: ids[i], label, owner: namedRole(label), description: '', note: annotation?.note ?? '', outcomes }
   })
-  const graph = flowchartStructure(source)
   const warnings = reviewFlow(graph, new Set(graph.labels.keys()), edges.length).map(issue => issue.message)
   return {
     title, purpose: '', steps, warnings,

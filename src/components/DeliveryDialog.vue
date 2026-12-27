@@ -18,6 +18,15 @@ const documents = inject(workDocumentsKey)!
 const scenarios = computed(() => documents.active.value?.scenarios?.filter(s => s.diagram === props.diagram).length ?? 0)
 const format = ref<'html' | 'sop' | 'ppt'>('html')
 const dialog = ref<HTMLDialogElement>()
+let saveSop: (() => Promise<boolean>) | undefined
+const unsaved = ref(false)
+async function close() {
+  if (saveSop && !await saveSop()) {
+    unsaved.value = true
+    return
+  }
+  dialog.value?.close()
+}
 const name = ref(props.title)
 const base = computed(() => downloadBase(name.value.replace(/\.html$/i, ''), props.title))
 const chart = shallowRef<OfficeDiagram>()
@@ -46,7 +55,7 @@ function download() {
   const file = shareHtml(chart.value, base.value, includeNotes.value, html.value.payload)
   saveBlob(new Blob([file], { type: 'text/html;charset=utf-8' }), base.value + '.html')
 }
-watch(() => [props.source, props.svg], () => dialog.value?.close())
+watch(() => [props.source, props.svg], () => void close())
 onMounted(async () => {
   dialog.value?.showModal()
   try { chart.value = await officeDiagram(props.source, props.svg, props.background) }
@@ -55,7 +64,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="分享与交付" @close="$emit('close')" @keydown.stop>
+  <dialog ref="dialog" aria-label="分享与交付" @cancel.prevent="close" @close="$emit('close')" @keydown.stop>
     <header><FileOutput :size="21" /><h2>分享与交付</h2>
       <nav aria-label="交付格式">
         <button type="button" :aria-pressed="format === 'html'" @click="format = 'html'"><Globe :size="16" />交互 HTML</button>
@@ -68,10 +77,14 @@ onMounted(async () => {
         </button>
       </nav>
       <span>只导出当前图 · 文件保存在本机</span>
-      <button type="button" class="close" aria-label="关闭分享与交付" @click="dialog?.close()"><X :size="19" /></button>
+      <button type="button" class="close" aria-label="关闭分享与交付" @click="close"><X :size="19" /></button>
     </header>
+    <div v-if="unsaved" role="alert" class="unsaved">
+      未能保存 SOP 草稿，请先下载或重试。
+      <button type="button" @click="dialog?.close()">不保存并关闭</button>
+    </div>
     <KeepAlive>
-      <SopDelivery v-if="chart?.starts.length && format === 'sop'" :chart="chart" :title="title" :source="source" />
+      <SopDelivery v-if="chart?.starts.length && format === 'sop'" :page="diagram" @register="saveSop = $event" :chart="chart" :title="title" :source="source" />
       <PresentationDelivery v-else-if="chart && format === 'ppt'" :chart="chart" :title="title" :source="source" :background="background" />
     </KeepAlive>
     <main v-show="format === 'html'">
@@ -108,6 +121,8 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.unsaved { background: #fff2e4; color: #8c4112; padding: 9px 20px; }
+.unsaved button { background: white; border: var(--line); color: inherit; border-radius: 7px; padding: 5px 10px; }
 aside p.scope { background: #f1f4ff; color: #3d4da7; padding: 10px 12px; border-radius: 9px; }
 dialog { padding: 0; width: min(1170px, 95vw); height: min(780px, 94dvh); border: var(--line); border-radius: 18px;
   box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; white-space: normal; }

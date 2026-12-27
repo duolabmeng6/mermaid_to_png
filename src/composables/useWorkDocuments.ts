@@ -1,6 +1,7 @@
 import type { InjectionKey } from 'vue'
 import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
+import { draftForDiagram, validSopDraft, type SopDraft } from '../utils/sopDraft'
 import { validScenario, type FlowScenario } from '../utils/flowScenario'
 import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
@@ -250,7 +251,7 @@ export function useWorkDocuments(
       // Server documents never own the local navigation graph or rehearsals.
       const metadata = { ...local }
       followLinkEdits(metadata,update.incoming.code)
-      next = { ...update.incoming, id, sync: update.link, revisions, links: metadata.links, scenarios: local.scenarios }
+      next = { ...update.incoming, id, sync: update.link, revisions, links: metadata.links, scenarios: local.scenarios, sopDrafts: metadata.sopDrafts }
       if (copy) {
         copy.links = local.links
         copy.scenarios = local.scenarios
@@ -302,6 +303,22 @@ export function useWorkDocuments(
     if (!storageConflict) persist()
     return false
   })
+
+  // Keep a separate, revision-checked local draft for each diagram. Never
+  // mark the document dirty for WebDAV when only the SOP has changed.
+  const updateSopDraft = edit((id: string, expected: string, diagram: number, previous?: string, draft?: SopDraft) => {
+    capture()
+    const doc = findDocument(id)
+    if (!doc || doc.code !== expected || temporary.value) return false
+    const blocks = extractMermaidBlocks(expected)
+    const current = draftForDiagram(doc.sopDrafts, blocks, diagram)
+    if (!blocks[diagram] || current?.id !== previous || (draft &&
+        (!validSopDraft(draft) || resolveDiagram(blocks, draft.diagram) !== diagram))) return false
+    const items = (doc.sopDrafts ?? []).filter(item => item.id !== previous)
+    if (draft) items.push(draft)
+    const next = { ...toRaw(doc), sopDrafts: items.length ? items : undefined }
+    return commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })
+  }, true)
 
   // Keep rehearsal paths under the document write lock, out of sync payloads
   // and revision history. Purging the document also removes its scenarios.
@@ -718,7 +735,7 @@ export function useWorkDocuments(
   })
 
   const remove = edit(removeDocument)
-  return { library, active, status, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
+  return { library, active, status, updateSopDraft, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),

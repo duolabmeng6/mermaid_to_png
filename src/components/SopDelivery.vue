@@ -1,17 +1,27 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Copy, Download, ListChecks } from '@lucide/vue'
+import { useSopDraft } from '../composables/useSopDraft'
 import { makeSop, sopHeadings, sopMarkdown } from '../utils/flowSop'
 import { downloadBase } from '../utils/exportNames'
 import { createPngBlob, saveBlob } from '../utils/exportDiagram'
 import type { OfficeDiagram } from '../utils/officeDiagram'
 
-const props = defineProps<{ chart: OfficeDiagram; source: string; title: string }>()
-const doc = reactive(makeSop(props.chart, props.title, props.source))
+const props = defineProps<{ chart: OfficeDiagram; source: string; title: string; page: number }>()
+const emit = defineEmits<{ register: [save: () => Promise<boolean>] }>()
+const { doc, draft, waiting, confirming, skipped, dirty, error, changed, restore, flush } =
+  useSopDraft(makeSop(props.chart, props.title, props.source), props.page)
+emit('register', () => flush())
 const hasNotes = doc.steps.some(step => !!step.note)
 const notes = ref(false)
 const diagram = ref(false)
 const working = ref(false)
+const locked = computed(() => working.value || waiting.value || confirming.value)
+async function discard() {
+  working.value = true
+  try { await flush(true) }
+  finally { working.value = false }
+}
 const message = ref('')
 const fallback = ref('')
 const base = computed(() => downloadBase(doc.title, '流程', 200) + '-SOP')
@@ -49,15 +59,29 @@ async function word() {
 
 <template>
   <section class="sop">
-    <div class="editor">
+    <div class="draft" v-if="draft || dirty || error" role="status">
+      <span v-if="error">本机草稿未保存。请先下载文件，检查空间或其他标签页的改动。</span>
+      <span v-else-if="confirming">放弃填写内容并恢复默认值？</span>
+      <span v-else-if="waiting">这张图有一份本机草稿，可恢复上次填写的内容。</span>
+      <span v-else>{{ dirty ? '正在保存草稿…' : '草稿已保存在此浏览器' }}<template v-if="skipped"> · {{ skipped }} 个步骤已更改或移除，未套用旧内容</template></span>
+      <template v-if="confirming">
+        <button type="button" :disabled="working" @click="confirming = false">取消</button>
+        <button type="button" class="discard" :disabled="working" @click="discard">确认放弃</button>
+      </template>
+      <template v-else>
+        <button type="button" :disabled="working" @click="confirming = true">放弃草稿</button>
+        <button v-if="waiting" type="button" class="restore" :disabled="working" @click="restore">恢复草稿</button>
+      </template>
+    </div>
+    <div class="editor" @input="changed">
       <aside>
         <strong><ListChecks :size="18" />标准操作流程</strong>
         <p>按流程生成执行表。可以直接在右侧填写每一步的负责人和操作说明。</p>
-        <label>文档标题<input v-model="doc.title" :disabled="working" maxlength="120" placeholder="标准操作流程" /></label>
-        <label>适用范围与目的<textarea v-model="doc.purpose" :disabled="working" rows="3" maxlength="1500" placeholder="例如，员工出差报销审批"></textarea></label>
+        <label>文档标题<input v-model="doc.title" :disabled="locked" maxlength="120" placeholder="标准操作流程" /></label>
+        <label>适用范围与目的<textarea v-model="doc.purpose" :disabled="locked" rows="3" maxlength="1500" placeholder="例如，员工出差报销审批"></textarea></label>
         <label v-if="hasNotes" class="choice"><input v-model="notes" :disabled="working" type="checkbox" />附上节点备注</label>
         <label class="choice"><input v-model="diagram" :disabled="working" type="checkbox" />在 Word 末页附上流程图</label>
-        <p>不含资料链接。请核对从节点名称预填的角色。关闭窗口后不保留本次填写的内容。</p>
+        <p>请核对预填角色。草稿仅存本机，不随文档同步。资料链接不会导出。</p>
       </aside>
       <div class="preview">
         <article v-if="!fallback">
@@ -69,8 +93,8 @@ async function word() {
             <thead><tr><th v-for="col in sopHeadings()" :key="col">{{ col }}</th></tr></thead>
             <tbody><tr v-for="(step, i) in doc.steps" :key="i">
               <td>{{ i + 1 }}</td><td>{{ step.label }}</td>
-              <td><input v-model="step.owner" :disabled="working" :aria-label="'第 ' + (i + 1) + ' 步负责人'" maxlength="80" placeholder="待填写" /></td>
-              <td><textarea v-model="step.description" :disabled="working" :aria-label="'第 ' + (i + 1) + ' 步操作说明'" maxlength="2000" rows="1" placeholder="添加说明"></textarea>
+              <td><input v-model="step.owner" :disabled="locked" :aria-label="'第 ' + (i + 1) + ' 步负责人'" maxlength="80" placeholder="待填写" /></td>
+              <td><textarea v-model="step.description" :disabled="locked" :aria-label="'第 ' + (i + 1) + ' 步操作说明'" maxlength="2000" rows="1" placeholder="添加说明"></textarea>
                 <div v-if="notes && step.note" class="note">{{ step.note }}</div></td>
               <td>{{ step.outcomes.join('\n') || '流程结束' }}</td>
             </tr></tbody>
@@ -86,7 +110,7 @@ async function word() {
       </div>
     </div>
     <footer>
-      <span role="status">{{ message || '填写内容只用于本次交付，不修改流程图。' }}</span>
+      <span role="status">{{ message || '填写 SOP 不会修改流程图。' }}</span>
       <button class="button button--secondary" :disabled="working" @click="copy"><Copy :size="15" />复制 Markdown</button>
       <button class="button button--secondary" :disabled="working" @click="markdown">下载 Markdown</button>
       <button class="button button--primary" :disabled="working" @click="word"><Download :size="15" />{{ working ? '正在生成…' : '下载 Word' }}</button>
@@ -97,6 +121,13 @@ async function word() {
 <style scoped>
 .sop, .editor { display: flex; flex: 1; min-height: 0; }
 .sop { flex-direction: column; font-size: 13px; line-height: 1.65; }
+.draft { display: flex; align-items: center; gap: 8px; padding: 9px 20px; background: #f1f3ff; border-bottom: var(--line); }
+.draft span { flex: 1; }
+.draft button { color: var(--text-secondary); font-weight: 600; border: none; border-radius: 8px; background: transparent; padding: 6px 12px; }
+.draft button:hover { background: #e3e7ff; }
+.draft .restore { color: white; background: var(--primary-strong); }
+.draft .restore:hover { background: #3730a3; }
+.draft .discard { color: #b91c1c; }
 aside { width: 266px; padding: 20px; overflow: auto; flex: none; border-right: var(--line); }
 strong, .choice, footer, .ends { display: flex; gap: 8px; align-items: center; }
 strong, small, b, td:first-child { color: var(--primary-strong); font-weight: 650; }

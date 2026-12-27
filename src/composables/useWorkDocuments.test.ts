@@ -216,6 +216,25 @@ describe('WebDAV 与本地写入的交错', () => {
       Array.from({ length: 8 }, (_, i) => '版本' + (10 - i)))
   })
 
+  it('SOP 草稿只在本机保存，拒绝过期写入，不随上传、复制或迁移导出', async () => {
+    const { controls, data, id, sent } = await linked()
+    const diagram = diagramRef(extractMermaidBlocks(initial.code), 0)
+    const draft = { diagram, id: 'draft1', purpose:'私有操作草稿', rows:[] }
+    expect(await controls.updateSopDraft(id, initial.code, 0, undefined, draft)).toBe(true)
+    expect(await controls.updateSopDraft(id, initial.code, 0, undefined, { ...draft, id:'draft2' })).toBe(false)
+    expect(await controls.updateSopDraft(id, initial.code + '旧版', 0, draft.id)).toBe(false)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents[0].sopDrafts).toEqual([draft])
+    expect(serializeWorkDocument(controls.active.value!)).toBe(sent)
+    expect(controls.active.value?.sync?.dirty).toBe(false)
+    const { serializeLibraryFile } = await import('../utils/libraryFile')
+    expect(serializeLibraryFile(controls.library.value, true, true)).not.toContain('私有操作草稿')
+    expect(await controls.duplicate(id)).toBe(true)
+    expect(controls.active.value?.sopDrafts).toBeUndefined()
+    expect(await controls.selectDocument(id)).toBe(true)
+    expect(await controls.updateSopDraft(id, initial.code, 0, draft.id)).toBe(true)
+    expect(controls.active.value?.sopDrafts).toBeUndefined()
+  })
+
   it('关联和演练仅属于本地，下载更新后仍保留，过期或无效的更改不能覆盖关联', async () => {
     const { controls, id, link, sent } = await linked()
     const code = 'flowchart LR\nB[付款]'
