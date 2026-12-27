@@ -82,7 +82,7 @@ export function importLibrary(local: DocumentLibrary, incoming: DocumentLibrary,
     if (restored !== doc) changed = true
     return restored
   }
-  const activeId = mode === 'merge' ? local.activeId : ids.get(incoming.activeId)!
+  const activeId = mode === 'merge' && local.documents.length ? local.activeId : ids.get(incoming.activeId)!
   const next = { version: 1 as const, activeId, documents: documents.map(restore), trash: trash.map(restore) }
   return changed ? next : local
 }

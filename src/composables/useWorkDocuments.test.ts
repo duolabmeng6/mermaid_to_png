@@ -68,7 +68,7 @@ function find(root: Host, predicate: (node: Host) => boolean): Host | undefined 
     if (match) return match
   }
 }
-async function setup(existing?: string, backup?: string, locks?: unknown, blockStorage = false) {
+async function setup(existing?: string, backup?: string, locks?: unknown, blockStorage = false, firstVisit = false) {
   vi.useFakeTimers()
   const data = new Map<string, string>()
   if (existing !== undefined) data.set(LIBRARY_KEY, existing)
@@ -104,7 +104,7 @@ async function setup(existing?: string, backup?: string, locks?: unknown, blockS
         const documents = useWorkDocuments(content, ref(false), document => {
           loaded.value = document.id
           content.value = { code: document.code, settings: document.settings }
-        })
+        }, firstVisit)
         controls = documents
         return () =>
           h('select', {
@@ -118,6 +118,40 @@ async function setup(existing?: string, backup?: string, locks?: unknown, blockS
   await nextTick()
   return { content, root, loaded, saved: controls.saved, data, events, controls }
 }
+
+describe('首次导入的示例生命周期', () => {
+  const choose = (source: string) => ({
+    target: { files: [new File([source], '我的图表.mmd')], value: '' },
+  }) as unknown as Event
+  it.each([initial.code, 'flowchart LR\nS[申请] --> F[打款]'])('导入时不把临时样例当成已有文件或占用文件名', async code => {
+    const { controls, data } = await setup(undefined, undefined, undefined, false, true)
+    const demo = controls.active.value!.id
+    expect(await controls.importDocument(choose(code))).toBe(true)
+    const parsed = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(parsed.documents).toHaveLength(1)
+    expect(parsed.documents[0]).toMatchObject({ title:'我的图表', code })
+    expect(parsed.activeId).not.toBe(demo)
+  })
+  it('文件读取中编辑过同名示例，保留两份', async () => {
+    const { controls, content, data } = await setup(undefined, undefined, undefined, false, true)
+    const pending = controls.importDocument(choose('flowchart LR\nA --> B'))
+    content.value.code = 'flowchart LR\nS[用户编辑过]'
+    expect(await pending).toBe(true)
+    const { documents } = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(documents).toHaveLength(2)
+    expect(documents[0]).toMatchObject({title:'我的图表', code:'flowchart LR\nS[用户编辑过]'})
+    expect(documents[1].title).not.toBe('我的图表')
+  })
+  it('首次合并文档库直接进入导入的活动文档，不把系统示例保存在回收站', async () => {
+    const { controls } = await setup(undefined, undefined, undefined, false, true)
+    const second = createWorkDocument({ ...initial, code:'flowchart LR\nA --> X' },'新增')
+    const library = { version:1 as const, documents:[second], activeId:second.id }
+    expect(await controls.importAll({library,exportedAt:new Date().toISOString()},'merge')).toBe(true)
+    expect(controls.library.value.documents).toHaveLength(1)
+    expect(controls.active.value?.code).toBe(second.code)
+    expect(controls.library.value.trash ?? []).toHaveLength(0)
+  })
+})
 
 describe('按文档接收标签页变更', () => {
   async function pair() {

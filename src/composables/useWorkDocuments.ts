@@ -363,10 +363,17 @@ export function useWorkDocuments(
     return false
   }
 
+  function isUneditedSample() {
+    return !!sampleId && sampleId === active.value?.id && !expectedStored &&
+      library.value.documents.length === 1 && matchesEditor(active.value)
+  }
+  function importBase() {
+    return isUneditedSample() ? { ...library.value, documents: [] } : library.value
+  }
   function addNew(doc: WorkDocument, pendingUpload?: string) {
     if (pendingUpload && !temporary.value) doc.pendingUpload = pendingUpload
     capture()
-    if (sampleId && sampleId === active.value?.id && !expectedStored && library.value.documents.length === 1)
+    if (isUneditedSample())
       return commit({ documents: [doc], activeId: doc.id })
     return addDocument(doc)
   }
@@ -457,7 +464,7 @@ export function useWorkDocuments(
   }
   function importAll(file: LibraryFile, mode: ImportMode) {
     capture()
-    const next = importLibrary(library.value, file.library, mode)
+    const next = importLibrary(importBase(), file.library, mode)
     return next === library.value || commit(next)
   }
   async function importDocument(event: Event, all = false) {
@@ -487,12 +494,12 @@ export function useWorkDocuments(
       }
       if (!disposed) return await write(() => {
         capture()
-        const local = library.value.documents
+        const local = importBase().documents
         const sourceOnly = isSourceFile(file.name)
         const matching = matchingDocument(local, incoming, sourceOnly)
         if (matching) return { matching, incoming, sourceOnly }
         const title = availableTitle(local, incoming.title)
-        return addDocument({ ...incoming, title })
+        return addNew({ ...incoming, title })
       })
     } catch (error) {
       if (!disposed) return { error: error instanceof SyntaxError || error instanceof TypeError
@@ -737,8 +744,8 @@ export function useWorkDocuments(
   const remove = edit(removeDocument)
   return { library, active, status, updateSopDraft, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
-    exportAll, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
-      !signal?.aborted && (!doc.sync || !temporary.value) && addDocument(doc)),
+    exportAll, importBase, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
+      !signal?.aborted && (!doc.sync || !temporary.value) && addNew(doc)),
     openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,

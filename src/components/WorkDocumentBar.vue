@@ -225,7 +225,7 @@ function requestExport() {
 }
 async function applyImport(mode: ImportMode) {
   if (!transfer.value || transfer.value === 'export' || busy.value) return
-  const count = library.value.documents.length
+  const count = documents.importBase().documents.length
   if (!await importAll(transfer.value.file, mode)) {
     transferError.value = status.value
     return
@@ -617,7 +617,7 @@ async function submitAction() {
     <DocumentExportDialog v-if="exportReview" :title="exportReview.doc.title" :options="exportReview.options"
       @cancel="exportReview = undefined" @download="documents.confirmExport" />
     <LibraryTransfer v-if="transfer" :incoming="transfer === 'export' ? undefined : transfer"
-      :library="library" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
+      :library="transfer === 'export' ? library : documents.importBase()" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
       @download="downloadAll" @apply="applyImport" />
 
     <dialog v-if="promptMounted" ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">
