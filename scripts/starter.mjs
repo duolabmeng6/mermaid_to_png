@@ -134,6 +134,22 @@ await studio(async ({ page, button, shot }) => {
     assert.ok((await guide.innerText()).includes(expected))
     if (query === '演练 回放') await shot('help-walk')
   }
+  for (const [query, title, expected] of [
+    ['怎么做子流程', '新建子流程', '子流程与关联文档'],
+    ['导出PPT', 'PPT', '分享与交付'],
+  ]) {
+    await field.fill(query)
+    const guide = panel.locator('.guides details').first()
+    assert.match(await guide.locator('summary').innerText(), new RegExp(title))
+    if (!await guide.evaluate(el => el.open)) await guide.locator('summary').click()
+    assert.ok((await guide.innerText()).includes(expected))
+    await shot(query.includes('PPT') ? 'help-slide' : 'help-subflow')
+  }
+  await field.fill('不存在的问法xyz')
+  await panel.getByText(/没有匹配的问题/).waitFor()
+  // Escape in a native search field clears its value before closing a popover.
+  await field.fill('')
+  await panel.getByText('从零画报销审批，驳回后重新提交').waitFor()
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
   await button('画流程图').click()

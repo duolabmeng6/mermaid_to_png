@@ -27,8 +27,8 @@ await studio(async ({ page, node, editor, load, ready, button, inline, shot }) =
   const position = () => stage.evaluate(el => [el.scrollLeft,el.scrollTop,el.querySelector('.diagram svg')?.getBoundingClientRect().width])
   const link = async (id,title) => {
     await node(id).click({button:'right'})
-    await page.getByRole('menuitem',{name:'关联文档'}).click()
-    const dialog = page.getByRole('dialog',{name:'关联文档'})
+    await page.getByRole('menuitem',{name:'子流程与关联文档'}).click()
+    const dialog = page.getByRole('dialog',{name:'子流程与关联文档'})
     await dialog.getByTitle(title,{exact:true}).click()
     await button('保存关联').click()
     await dialog.waitFor({state:'hidden'})
@@ -87,8 +87,8 @@ await studio(async ({ page, node, button, editor, load, ready }) => {
   const md = '## 报销\n~~~mermaid\nflowchart TD\nA[主流程] --> B[明细]\n~~~\n## 报销明细\n~~~mermaid\nflowchart LR\nC[影像确认] --> D[盖章]\n~~~'
   await load(md)
   await node('B').click()
-  await button('关联文档').click()
-  const dialog = page.getByRole('dialog',{ name:'关联文档' })
+  await button('子流程与关联文档').click()
+  const dialog = page.getByRole('dialog',{ name:'子流程与关联文档' })
   await dialog.getByRole('button',{ name:/本文档/ }).click()
   await button('保存关联').click()
   await dialog.waitFor({ state:'hidden' })

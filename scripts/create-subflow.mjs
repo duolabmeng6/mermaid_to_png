@@ -7,7 +7,7 @@ await studio(async ({ page, node, nodes, button, editor, inline, load, ready, sh
   const data = () => page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1')))
   const start = async () => {
     await node('B').click({button:'right'})
-    await page.getByRole('menuitem',{name:'关联文档'}).click()
+    await page.getByRole('menuitem',{name:'子流程与关联文档'}).click()
     await button('新建子流程').click()
   }
   await start()

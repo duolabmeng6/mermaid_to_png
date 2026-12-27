@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
+import { searchHelp } from '../utils/helpSearch'
 import { CircleHelp, ChevronDown, Keyboard } from '@lucide/vue'
 
 const id = useId()
@@ -31,19 +32,19 @@ const guides: [string, string | string[], string?][] = [
     '打开「未走分支」，当前判断可直接接着走。选「从起点另走」可试其他路线，再点「返回原路线」继续原来的演练。「完成绘图」能定位走不到的节点和没有出口的循环。演练不会真的提交审批。',
   ]],
   ['怎样对比版本，或用 AI 只改选中的步骤？', [
-    '点「版本 → 保存当前版本」。改完后再进「版本 → 对比图形」。绿色表示新增，红色表示删除，橙色表示修改。右侧为恢复后的预览。',
+    '点「版本 → 保存当前版本」。改完后再进「版本 → 对比图形」。步骤和连线分别计数，点数字可定位。从画布的保存状态点「查看版本」直接看图，右侧展示恢复后的效果。',
     '右键节点，选「AI 修改选中内容」。核对「查看发送内容」，再点「生成修改预览」。确认后点「应用选区修改」，可撤销。',
   ]],
   ['如何把 Excel 表格或截图变成流程图？', [
-    '点「新建文档 → 表格转流程图 → 试用报销示例」。也可以粘贴「步骤、下一步、条件」三列，或选择 .xlsx、CSV 文件，核对预览再新建本地文档。',
-    '打开「AI 助手 → 截图识别」。带可编辑源码的 PNG 可离线恢复。普通截图需配置视觉模型，请先遮住敏感内容，确认接收方再点「发送并识别」。',
+    '点「新建文档 → 表格转流程图 → 试用报销示例」。也可以粘贴「步骤、下一步、条件」三列，或选择 .xlsx、CSV 文件，核对推荐工作表和实际关系，再新建本地文档。',
+    '打开「AI 助手 → 截图识别」。带可编辑源码的 PNG 可离线恢复。普通截图需配置视觉模型，请先遮住敏感内容，确认接收方再点「发送并识别」。条件被当成步骤时，可勾选建议项「改为箭头文字」。',
   ]],
   ['怎样分享离线演示，导出 Word 或 PPT？', [
-    '点「分享与交付 → 交互 HTML」。同事用浏览器打开文件就能搜索、缩放和演练。勾选「包含可编辑源码」后，对方还能导回工坊继续编辑。',
-    '选「SOP 文档」，核对流程图中的负责人、步骤和去向，下载 Word 或 Markdown。选「PowerPoint」可导出一页幻灯片，流程图和脑图支持可编辑图形。',
+    '点「分享与交付 → 交互 HTML」。同事用浏览器打开文件就能搜索、缩放和演练。退出演练可在同一页继续。勾选「包含可编辑源码」后，对方还能导回工坊继续编辑。',
+    '选「SOP 文档」，核对流程图中的负责人、步骤和去向，下载 Word 或 Markdown。重新打开时可恢复本机草稿。选「PowerPoint」可导出一页幻灯片，流程图和脑图支持可编辑图形。',
   ]],
-  ['如何关联文档、进入子流程再返回？', [
-    '右键节点，点「关联文档」。选择本地文档中的一张图，或点「新建子流程」。点击节点右上角的小箭头打开，点「返回上级」回到原位置。',
+  ['如何新建子流程、关联文档并返回上级？', [
+    '选中节点，点工具条的「子流程」，或右键选择「子流程与关联文档」。选择本地文档中的一张图，或点「新建子流程」。点击节点右上角的小箭头打开，点「返回上级」回到原位置。',
     '流程演练走到这个节点时，可点「演练子流程」。返回后仍停在上级原步骤。迁移关联和情景请用「导出全部文档」，WebDAV 不同步这些记录。',
   ]],
   ['如何用一行文字生成报销审批图？', '在空白文档粘贴下面的步骤，右侧自动预览，点「使用这张图」。无需 AI。', '提交申请 → 主管审批 → 财务打款'],
@@ -56,13 +57,7 @@ const guides: [string, string | string[], string?][] = [
   ['如何找回误删的内容？', '编辑后按 Ctrl 或 Cmd 加 Z。也可打开「版本」对比和恢复。整份文档被删时，请到「管理文档」的回收站查看。'],
   ['AI 助手要付费吗？', '手动画图和文字转换可离线使用。AI 助手需配置模型服务，费用由服务商决定。发送前请检查引用的内容。'],
 ]
-const results = computed(() => {
-  const words = query.value.trim().toLowerCase().split(/\s+/)
-  return guides.filter(row => {
-    const text = row.flat().join(' ').toLowerCase()
-    return words.every(word => text.includes(word))
-  })
-})
+const results = computed(() => searchHelp(guides, query.value))
 const shortcuts = [
   ['双击节点', '在画布内编辑文字'],
   ['Tab', '创建下级节点并编辑，长按只创建一次'],
@@ -100,7 +95,8 @@ const shortcuts = [
       <details ref="guidesPanel" class="tutorial guides">
         <summary>帮助中心 · 常见问题与中文示例</summary>
         <input v-model="query" type="search" aria-label="搜索帮助" placeholder="搜索报销、演练、Excel、子流程、导出…" />
-        <details v-for="[question, answer, sample] in loaded ? results : []" :key="question">
+        <p v-if="results.items.length && results.related.length" class="related" role="status">相关帮助 · {{ results.related.join('、').toUpperCase() }}</p>
+        <details v-for="[question, answer, sample] in loaded ? results.items : []" :key="question">
           <summary>{{ question }}</summary>
           <ol v-if="Array.isArray(answer)">
             <li v-for="line in answer" :key="line">{{ line }}</li>
@@ -108,7 +104,7 @@ const shortcuts = [
           <p v-else>{{ answer }}</p>
           <pre v-if="sample">{{ sample }}</pre>
         </details>
-        <p v-if="!results.length">没有匹配的问题，请换个关键词。</p>
+        <p v-if="!results.items.length">没有匹配的问题。试试「子流程」「导出 PPT」或「驳回」。</p>
       </details>
       <strong>画布与编辑器快捷键</strong>
       <dl v-if="loaded">
@@ -119,6 +115,7 @@ const shortcuts = [
 </template>
 
 <style scoped>
+.related { font-size: 12px; margin: 6px 0; color: var(--primary-strong); }
 .tutorial { margin-bottom:12px; padding:10px; border-radius:8px; background:#f2f4ff; line-height:1.7 }
 .tutorial summary { color:var(--primary-strong); cursor:pointer; font-weight:600 }
 .tutorial ol { padding-left:20px; margin-bottom:0 }

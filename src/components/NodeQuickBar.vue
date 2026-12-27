@@ -127,9 +127,9 @@ watchEffect(cleanup => {
     </template>
     <button v-if="!multiple && association" type="button" class="open-page" aria-label="打开子流程"
       :title="'打开「'+association+'」'" @click="$emit('link')"><ArrowUpRight/>子流程</button>
-    <button v-else-if="!multiple" type="button" :aria-label="association === '' ? '修复关联' : '关联文档'"
-      :title="association === '' ? '目标已移除或变化，点击修复关联' : '关联文档'" @click="$emit('link')">
-      <Link2 />{{ association === '' ? '修复关联' : '' }}
+    <button v-else-if="!multiple" type="button" class="subflow" :aria-label="association === '' ? '修复关联' : '子流程与关联文档'"
+      :title="association === '' ? '目标已移除或变化，点击修复关联' : '新建子流程或关联已有文档'" @click="$emit('link')">
+      <Link2 />{{ association === '' ? '修复关联' : '子流程' }}
     </button>
     <button type="button" title="更多" aria-label="更多" @click="$emit('menu', $event, false)"><Ellipsis /></button>
   </div>
@@ -140,7 +140,7 @@ watchEffect(cleanup => {
 button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
 .node-quick { max-width:calc(100% - 8px); flex-wrap:wrap; width:max-content }
 .node-quick button:is([title="形状"],[title="颜色"],[title="外观"]) { font-size:0; gap:0; padding-inline:7px }
-.compact button { font-size:0; gap:0; padding:5px 7px }
+.compact button:not(.subflow, .open-page) { font-size:0; gap:0; padding:5px 7px }
 .yes { color:#047857; background:#ecfdf5 }
 .no { color:#be123c; background:#fff1f2 }
 .port { cursor:crosshair; background:#e5f5ff; color:#15689c; touch-action:none }
