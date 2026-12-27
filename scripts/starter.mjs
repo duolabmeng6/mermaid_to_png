@@ -127,7 +127,9 @@ await studio(async ({ page, button, shot }) => {
     ['子流程', '返回上级'],
   ]) {
     await field.fill(query)
-    const guide = panel.locator('.guides details')
+    // A second relevant guide (e.g. cross-computer migration) can also
+    // mention the term. Open the guide that contains the expected steps.
+    const guide = panel.locator('.guides details').filter({ hasText: expected })
     await guide.locator('summary').click()
     assert.ok((await guide.innerText()).includes(expected))
     if (query === '演练 回放') await shot('help-walk')
