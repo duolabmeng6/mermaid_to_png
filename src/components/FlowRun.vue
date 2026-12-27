@@ -13,6 +13,7 @@ const nested = !!props.parents?.length
 const dialog = ref<HTMLDialogElement>()
 const records = ref<InstanceType<typeof FlowRecords>>()
 const replay = shallowRef<{ name: string; path: number[] }>()
+const original = shallowRef<{ start: string; route: number[] }>()
 const paused = ref(false)
 const canvas = ref<InstanceType<typeof FlowCanvas>>()
 const expanded = ref(false)
@@ -43,12 +44,18 @@ const links = computed(() => {
 })
 
 function showPath(id: string, path: number[], play?: string) {
+  original.value = undefined
   replay.value = play ? { name: play, path } : undefined
   paused.value = false
   start.value = id
   route.value = play ? [] : path.slice()
   records.value?.showHistory()
   nextTick(() => canvas.value?.focusNode(current.value))
+}
+function detour(path: number[]) {
+  const before = original.value ?? (route.value.length ? { start: start.value, route: route.value } : undefined)
+  showPath(start.value, path)
+  original.value = before
 }
 function rewind(step: number) {
   replay.value = undefined
@@ -82,6 +89,7 @@ function back() {
   else if (run.starts.length > 1) start.value = ''
 }
 function reset() {
+  original.value = undefined
   replay.value = undefined
   records.value?.showHistory()
   route.value = []
@@ -178,8 +186,11 @@ watch(steps, () => nextTick(() => {
           </div>
           <p v-else-if="options.length">待执行　{{ condition(options[0]) ? condition(options[0]) + ' → ' : '' }}{{ name(target(options[0])) }}</p>
         </div>
+        <button v-if="original" class="return-route" type="button" @click="showPath(original.start, original.route)">
+          <ArrowLeft :size="15" /> 返回原路线 · 第 {{ original.route.length + 1 }} 步
+        </button>
         <FlowRecords ref="records" :owner="owner" :source="source" :run="run" :diagram="diagram" :start="start" :route="route" :steps="steps"
-          @rewind="rewind" @locate="canvas?.focusNode($event)" @show="showPath" />
+          @continue="choose" @detour="detour" @rewind="rewind" @locate="canvas?.focusNode($event)" @show="showPath" />
         <footer v-if="replay" class="playing">
           <span>{{ replay.name }} · {{ route.length + 1 }} / {{ replay.path.length + 1 }}</span>
           <button type="button" class="button button--secondary" @click="paused = !paused">{{ paused ? '继续回放' : '暂停回放' }}</button>
@@ -241,6 +252,9 @@ footer .button { flex: 1; min-height: 38px; }
 .playing span { flex: 1 1 100px; min-width: 0; color: var(--primary-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .playing .button { flex: 0 0 auto; }
 .error { display: grid; place-content: center; justify-items: center; text-align: center; gap: 20px; flex: 1; }
+.return-route { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 9px; margin: 0;
+  font: 600 13px var(--font-sans); cursor: pointer; color: var(--primary-strong); background: #f3f4ff; border: 0; border-bottom: var(--line); }
+.return-route:hover { background: #e6e9ff; }
 .subflow { display: flex; align-items: center; width: 100%; padding: 10px 12px; margin: 10px 0; gap: 7px; border: 1px solid #d7d7ff;
   background: white; color: var(--primary-strong); border-radius: 10px; font: 600 13px var(--font-sans); }
 .subflow:hover { background: #f4f4ff; }
