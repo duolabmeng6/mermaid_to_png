@@ -29,6 +29,7 @@ import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
 import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type WorkDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
+import { suggestedDiagramTitle } from './utils/diagramTitle'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
 import BatchNotice from './components/BatchNotice.vue'
 import { batchItem, moveChartViews, type BatchItem, type ChartView } from './utils/batchScope'
@@ -295,7 +296,7 @@ const { steps: flowTrail, busy: navigating, back: returnToFlow, follow: openLink
 // awaiting upload must keep the name chosen when it was created.
 function suggestBlankTitle(firstStep: string) {
   const doc = documents.active.value
-  if (!doc || !/^未命名文档(?: \d+)?$/.test(doc.title) || doc.code.trim() || doc.revisions?.length ||
+  if (!doc || doc.titleMode === 'manual' || !/^未命名文档(?: \d+)?$/.test(doc.title) || doc.code.trim() || doc.revisions?.length ||
       doc.sync || doc.restoreHint || doc.pendingUpload || doc.uploadReceipt) return
   return availableTitle(documents.library.value.documents, flowDocumentTitle(firstStep))
 }
@@ -551,17 +552,18 @@ function handleGlobalHistoryShortcut(event: KeyboardEvent) {
   if (navigateHistory(action)) event.preventDefault()
 }
 
-const exportTitle = computed(() => {
-  let name = documents.active.value?.title ?? '图表'
-  if ((/^未命名文档(?: \d+)?$/.test(name) || (name === '我的图表' && code.value !== defaultDiagramCode)) && diagrams.value.length === 1 && !activeDiagram.value?.title) {
-    const source = activeDiagramCode.value.slice(0, 2048)
-    const label = source.match(/^\s*title:\s*([^\n]+)/m)?.[1]
-      ?? source.match(/^\s*root\(\(([^)]+)\)\)/m)?.[1]
-      ?? source.match(/^\s*[\w-]+\["?([^"\]\n]+)"?\]/m)?.[1]
-    if (label) name = downloadBase(label, name, 90)
+const deliveryTitle = computed(() => {
+  const doc = documents.active.value
+  const name = doc?.title ?? '图表'
+  const unnamed = /^未命名文档(?: \d+)?$/.test(name) || (name === '我的图表' && code.value !== defaultDiagramCode)
+  if (doc?.titleMode !== 'manual' && unnamed && diagrams.value.length === 1 && !activeDiagram.value?.title) {
+    const label = suggestedDiagramTitle(activeDiagramCode.value)
+    if (label) return label
   }
-  return diagramName(name, activeDiagram.value?.title ?? null, activeDiagramIndex.value, diagrams.value.length)
+  return name
 })
+const exportTitle = computed(() => diagramName(deliveryTitle.value, activeDiagram.value?.title ?? null,
+  activeDiagramIndex.value, diagrams.value.length))
 const batchReport = shallowRef<BatchReport>()
 const batchCurrent = computed(() => !!batchReport.value && canRetryBatch(batchReport.value, diagrams.value))
 watch([documentId, loadedRevision], () => { batchReport.value = undefined })
@@ -1147,7 +1149,7 @@ onBeforeUnmount(() => {
           :export-image="exportImage" :image-payload="imagePayload"
           :export-error="exportError"
           v-model:export-scope="exportScope"
-          :download-title="exportTitle"
+          :download-title="exportTitle" :delivery-title="diagrams.length === 1 ? deliveryTitle : exportTitle"
           :diagram-title="activeDiagram?.title || documents.active.value?.title || '当前图'"
           :issue-hint="issue?.hint"
           @locate-source="locateSource(issue?.line)"

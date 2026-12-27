@@ -165,6 +165,7 @@ const props = defineProps<{
   exportError: string
   diagramTitle: string
   downloadTitle: string
+  deliveryTitle: string
   activeDiagramIndex: number
   styleNodes: (nodeIds: string[], change: NodeStyleChange) => string | undefined
   editPreviewText: (original: string, next: string | null) => boolean
@@ -2488,7 +2489,7 @@ onBeforeUnmount(() => {
       :apply="addBranch" @close="branchFrom = undefined" />
     <DeliveryDialog v-if="delivering && canExport && exportImage" :diagram="activeDiagramIndex" :links="nodeLinks.size"
       :source="(exportScope === 'full' ? fullCode : activeDiagramCode) ?? activeDiagramCode"
-      :svg="exportImage.exportSvg" :title="downloadBase(filename, downloadTitle)" :background="backgroundColor"
+      :svg="exportImage.exportSvg" :title="filename === downloadTitle ? deliveryTitle : downloadBase(filename, downloadTitle)" :background="backgroundColor"
       :embed-disabled="embedDisabled" :image-payload="imagePayload" @close="delivering = false" />
     <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="applyFlowEdit" @close="selectionTask = undefined" />
     <DocumentLinkDialog v-if="editingLink" :node="editingLink" :diagram="activeDiagramIndex" :view="activeDiagramCode"

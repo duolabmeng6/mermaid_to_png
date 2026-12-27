@@ -153,6 +153,58 @@ describe('首次导入的示例生命周期', () => {
   })
 })
 
+describe('新脑图的名称', () => {
+  const map = (title: string) => 'mindmap\n  root(("' + title + '"))\n    交通费'
+  it('欢迎页临时示例跟随中心文字并记住手动名称，手动改回占位名也不覆盖', async () => {
+    const { controls, content, data } = await setup(undefined, undefined, undefined, false, true)
+    content.value.code = map('中心主题')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('我的图表')
+    content.value.code = map('出差报销指南')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('出差报销指南')
+    content.value.code = map('报销（定稿）')
+    await controls.saveNow()
+    const read = () => parseLibrary(data.get(LIBRARY_KEY)!).documents[0]
+    expect(read()).toMatchObject({ title: '报销（定稿）', titleMode: 'auto' })
+    await controls.rename(controls.active.value!.id, '我的图表')
+    content.value.code = map('新主题')
+    await controls.saveNow()
+    expect(read()).toMatchObject({ title: '我的图表', titleMode: 'manual' })
+    expect(serializeWorkDocument(read())).not.toContain('titleMode')
+  })
+  it('新建未命名脑图避开同名文档，改分支不重新取名', async () => {
+    const { controls, content } = await setup()
+    await controls.rename(controls.active.value!.id, '报销')
+    expect(await controls.newDocument('未命名文档', 'mindmap', undefined, true)).toBe(true)
+    content.value.code = map('报销')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('报销 2')
+    await controls.rename(controls.library.value.documents[0].id, '其他')
+    content.value.code += '\n    住宿费'
+    await nextTick()
+    expect(controls.active.value?.title).toBe('报销 2')
+    content.value.code = map('差旅')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('差旅')
+  })
+  it('不重命名旧文档、创建时手填名称或正在等待上传的文档', async () => {
+    const saved = createWorkDocument(initial, '我的图表')
+    const { controls, content } = await setup(JSON.stringify({ version: 1, documents: [saved], activeId: saved.id }))
+    content.value.code = map('差旅')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('我的图表')
+    await controls.newDocument('自定义名称', 'mindmap')
+    content.value.code = map('报销')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('自定义名称')
+    await controls.newDocument('未命名文档', 'mindmap', 'a'.repeat(64), true)
+    content.value.code = map('入职')
+    await nextTick()
+    expect(controls.active.value?.title).toBe('未命名文档')
+  })
+})
+
 describe('按文档接收标签页变更', () => {
   async function pair() {
     const a = createWorkDocument(initial, 'A')

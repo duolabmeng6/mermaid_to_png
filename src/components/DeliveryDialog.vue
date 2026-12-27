@@ -28,7 +28,8 @@ async function close() {
   dialog.value?.close()
 }
 const name = ref(props.title)
-const base = computed(() => downloadBase(name.value.replace(/\.html$/i, ''), props.title))
+const caption = computed(() => name.value.trim().replace(/\.html$/i, '').trim() || props.title)
+const base = computed(() => downloadBase(caption.value, downloadBase(props.title)))
 const chart = shallowRef<OfficeDiagram>()
 const includeNotes = ref(false)
 const includeSource = ref(false)
@@ -45,14 +46,14 @@ onBeforeUnmount(() => clearPreview?.())
 const html = computed(() => {
   if (!chart.value) return {}
   try {
-    const payload = includeSource.value ? props.imagePayload(base.value) : ''
-    return { payload, page: shareHtml(chart.value, base.value, includeNotes.value, payload, true) }
+    const payload = includeSource.value ? props.imagePayload(caption.value) : ''
+    return { payload, page: shareHtml(chart.value, caption.value, includeNotes.value, payload, true) }
   } catch (e) { return { error: (e as Error).message } }
 })
 const error = computed(() => failure.value || html.value.error)
 function download() {
   if (!html.value.page || !chart.value) return
-  const file = shareHtml(chart.value, base.value, includeNotes.value, html.value.payload)
+  const file = shareHtml(chart.value, caption.value, includeNotes.value, html.value.payload)
   saveBlob(new Blob([file], { type: 'text/html;charset=utf-8' }), base.value + '.html')
 }
 watch(() => [props.source, props.svg], () => void close())
@@ -95,6 +96,7 @@ onMounted(async () => {
           <!-- Commit once on change, so typing never rebuilds the diagram or encodes the payload per key. -->
           <span><input v-model.lazy="name" :placeholder="title" maxlength="160" @keydown.enter.prevent="($event.target as HTMLInputElement).blur()" /><b>.html</b></span>
         </label>
+        <p v-if="base !== caption" class="actual-name">实际下载名为 {{ base }}.html，网页标题保留原文。</p>
         <label v-if="noteCount"><input v-model="includeNotes" type="checkbox" />包含 {{ noteCount }} 条节点备注</label>
         <label><input v-model="includeSource" type="checkbox" :disabled="embedDisabled" />包含可编辑源码</label>
         <p v-if="embedDisabled">需要分享源码时，请切换到完整脑图。</p>
@@ -151,6 +153,7 @@ label { font-weight: 600; margin: 12px 0; cursor: pointer; }
 .filename span { border: var(--line-strong); border-radius: 9px; padding: 8px; }
 .filename input { border: 0; padding: 0; font-size: 14px; flex: 1; min-width: 0; }
 .filename b { font-weight: 400; }
+.actual-name { margin-top: -12px; overflow-wrap: anywhere; }
 input[type=checkbox] { margin: 0; accent-color: var(--primary-strong); width: 16px; height: 16px; }
 .safe { color: #217d65; font-size: 12px; gap: 5px; }
 .preview { display: flex; flex: 1; flex-direction: column; min-width: 0; background: #f4f6fb; padding: 13px 16px 16px; gap: 11px; }

@@ -22,6 +22,8 @@ export interface DocumentContent { code: string; settings: DocumentSettings }
 export const REVISION_LIMIT = 8
 export interface SourceRevision { at: string; reason: string; code: string }
 export interface WorkDocument extends DocumentContent {
+  /** Only new, unnamed local documents follow a mindmap's centre label. */
+  titleMode?: 'auto' | 'manual'
   /** Local-only fingerprint for a requested first upload. No address or credentials. */
   pendingUpload?: string
   sopDrafts?: SopDraft[]
@@ -132,6 +134,8 @@ export function parseLibrary(source: string): DocumentLibrary {
     // a live sync target until the user verifies it against WebDAV.
     const hint = storedLink(list[index].restoreHint)
     if (hint && !list[index].sync) doc.restoreHint = hint
+    const mode = list[index].titleMode
+    if (mode === 'auto' || mode === 'manual') doc.titleMode = mode
     const recovery = readRecovery(list[index].recovery)
     if (recovery) doc.recovery = recovery
     const links = list[index].links

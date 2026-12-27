@@ -1,6 +1,7 @@
 import type { InjectionKey } from 'vue'
 import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
+import { mindmapTitle } from '../utils/diagramTitle'
 import { draftForDiagram, validSopDraft, type SopDraft } from '../utils/sopDraft'
 import { validScenario, type FlowScenario } from '../utils/flowScenario'
 import { renderMermaidDiagram } from './useMermaidRenderer'
@@ -74,15 +75,23 @@ export function useWorkDocuments(
     const doc = active.value
     if (doc?.code.trim()) doc.revisions = withRevision(toRaw(doc), '整篇替换前').revisions
   }
+  function followMindmapTitle(doc: WorkDocument, code: string) {
+    if (doc.titleMode !== 'auto' || doc.sync || doc.pendingUpload || doc.uploadReceipt || doc.restoreHint) return
+    const label = mindmapTitle(code)
+    if (!label || label === '中心主题' || label === doc.title || label === mindmapTitle(doc.code)) return
+    doc.title = availableTitle(library.value.documents.filter(item => item.id !== doc.id), label)
+  }
   function capture() {
     const current = active.value
     if (!current || matchesEditor(current)) return false
     const { code, settings } = content.value
+    if (sampleId === current.id && !current.titleMode && (!code.trim() || code.includes('mindmap'))) current.titleMode = 'auto'
     sampleId = ''
     saved.value = false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
     if (current.code !== code) {
+      followMindmapTitle(current, code)
       followLinkEdits(toRaw(current), code)
       if (!code.trim() && current.code.trim()) {
         current.revisions = withRevision(toRaw(current), '清空前').revisions
@@ -377,14 +386,18 @@ export function useWorkDocuments(
       return commit({ documents: [doc], activeId: doc.id })
     return addDocument(doc)
   }
-  function newDocument(title = availableTitle(library.value.documents, '新脑图'), templateId = 'mindmap', account?: string) {
+  function newDocument(title?: string, templateId = 'mindmap', account?: string, autoTitle = title === undefined) {
     const template = documentTemplates.find(item => item.id === templateId)
-    if (!template || !title.trim()) return false
-    return addNew(createWorkDocument({
+    const name = title ?? availableTitle(library.value.documents, '新脑图')
+    if (!template || !name.trim()) return false
+    const doc = createWorkDocument({
       settings: { ...content.value.settings, layout: 'source',
         theme: template.id === 'mindmap' ? 'business-blue' : content.value.settings.theme },
       code: template.code,
-    }, title), account)
+    }, name)
+    if (!autoTitle) doc.titleMode = 'manual'
+    else if (!account && (templateId === 'mindmap' || templateId === 'blank')) doc.titleMode = 'auto'
+    return addNew(doc, account)
   }
   // Save both versions atomically. A failed write must leave the original in the editor.
   function revise(id: string, expected: string, reason: string, replacement?: string) {
@@ -393,6 +406,7 @@ export function useWorkDocuments(
     if (!current || current.id !== id || current.code !== expected) return false
     const next = withRevision(toRaw(current), reason)
     if (replacement !== undefined) {
+      followMindmapTitle(next, replacement)
       followLinkEdits(next,replacement)
       next.code = replacement
       next.updatedAt = new Date().toISOString()
@@ -425,8 +439,9 @@ export function useWorkDocuments(
     if (!document || !title.trim()) return false
     capture()
     const next = documentTitle(title)
-    return document.title === next || commit({ documents: library.value.documents.map(item =>
-      item.id === id ? { ...toRaw(item), title: next, updatedAt: new Date().toISOString(),
+    if (document.title === next && document.titleMode !== 'auto') return true
+    return commit({ documents: library.value.documents.map(item =>
+      item.id === id ? { ...toRaw(item), title: next, titleMode: 'manual', updatedAt: new Date().toISOString(),
         ...(item.sync ? { sync: { ...item.sync, dirty: true } } : {}) } : item) })
   }
   const exportReview = shallowRef<{ doc: WorkDocument; options: SharingOptions }>()

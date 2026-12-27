@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import { studio } from './studio.mjs'
 
@@ -80,4 +80,73 @@ await studio(async ({ page, editor, button, ready, shot }) => {
   assert.equal(await page.locator('.batch-notice').count(), 0)
   await download(button('导出 SVG'), '退款操作手册-04-归档.svg')
   console.log('Export · paired names, user edits, illegal characters, locating and retrying only failed entries OK')
+})
+
+await studio(async ({ page, button, node, inline, shot }) => {
+  const doc = page.locator('.document-title input')
+  const root = node('node_0')
+  const edit = async label => {
+    await root.dblclick()
+    await inline.fill(label)
+    await inline.press('Enter')
+    await root.filter({ hasText: label }).waitFor()
+    await button('导出 SVG').click({ trial: true })
+  }
+  const download = async (target, name) => {
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), target.click()])
+    assert.equal(file.suggestedFilename(), name)
+    const bytes = await readFile(await file.path())
+    if (process.env.SHOTS) await writeFile(process.env.SHOTS + '/' + name, bytes)
+    return bytes
+  }
+  const title = '出差报销指南'
+  await button('画思维导图').click()
+  await edit(title)
+  await shot('mindmap-title')
+  assert.equal(await doc.inputValue(), title)
+  await download(button('导出 SVG'), title + '.svg')
+  await button('导出 PNG').click()
+  await download(page.locator('.png-preview-dialog[open] a[download]'), title + '.png')
+  await page.keyboard.press('Escape')
+  await button('分享与交付').click()
+  const html = await download(button('下载交互 HTML'), title + '.html')
+  assert.ok(html.toString().includes('"title":"' + title + '"'))
+  await button('PowerPoint').click()
+  const slideTitle = page.getByLabel('幻灯片标题', { exact: true })
+  assert.equal(await slideTitle.inputValue(), title)
+  await page.getByLabel('幻灯片预览', { exact: true }).waitFor()
+  await shot('mindmap-slide')
+  const deck = await download(button('下载 PowerPoint'), title + '.pptx')
+  const slide = new TextDecoder().decode(unzipSync(deck)['ppt/slides/slide1.xml'])
+  assert.match(slide, /<a:t>出差报销指南<\/a:t>/)
+  await button('关闭分享与交付').click()
+  const manual = '-财务 / 试行版-'
+  await doc.fill(manual)
+  await doc.press('Enter')
+  await page.waitForFunction(value =>
+    JSON.parse(localStorage.getItem('mermaid-image-studio:documents:v1')).documents[0].title === value, manual)
+  await page.reload()
+  await edit('报销指南（修订）')
+  assert.equal(await doc.inputValue(), manual)
+  await button('分享与交付').click()
+  const revised = await download(button('下载交互 HTML'), '-财务 - 试行版-.html')
+  assert.ok(revised.toString().includes('"title":"' + manual + '"'))
+  await button('PowerPoint').click()
+  assert.equal(await slideTitle.inputValue(), manual)
+  await button('关闭分享与交付').click()
+  const create = async name => {
+    await button('新建文档').click()
+    const dialog = page.locator('.action-dialog[open]')
+    if (name) await dialog.getByLabel('文档名称').fill(name)
+    await dialog.getByText('脑图', { exact: true }).click()
+    await button('创建并打开').click()
+    await root.filter({ hasText: '中心主题' }).waitFor()
+  }
+  await create()
+  await edit('差旅 & 住宿（初稿）')
+  assert.equal(await doc.inputValue(), '差旅 & 住宿（初稿）')
+  await create('规则手册')
+  await edit('公司差旅')
+  assert.equal(await doc.inputValue(), '规则手册')
+  console.log('Mindmap · root label, paired downloads, slide text, new documents and a manual title after reload OK')
 })

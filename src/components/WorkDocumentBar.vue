@@ -15,6 +15,7 @@ import FileActions from './FileActions.vue'
 import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
+import { suggestedDiagramTitle } from '../utils/diagramTitle'
 import { copyTitle, documentTypes } from '../utils/documentImport'
 import { documentExcerpt } from '../utils/documentExcerpt'
 import { sharingOptions } from '../utils/documentSharing'
@@ -121,6 +122,7 @@ const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue')
 const choosing = ref(false)
 const picked = shallowRef<import('../types/diagram').DiagramExample>()
 const templateId = ref('blank')
+const customTitle = ref(false)
 const actions = { match: '这份文档已存在', preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
   clear: '清空本地文档', purge: '永久删除', empty: '清空回收站' }
 const action = ref<keyof typeof actions>('create')
@@ -367,13 +369,8 @@ function chooseTemplate(example: typeof office[number]) {
   picked.value = example
   templateId.value = 'custom'
 }
-const suggested = computed(() => {
-  const source = (aiSource.value ?? target.value?.code ?? '').slice(0, 2048)
-  const label = source.match(/^\s*title:\s*([^\n]+)/m)?.[1]
-    ?? source.match(/^\s*root\(\(([^)]+)\)\)/m)?.[1]
-    ?? source.match(/^\s*[\w-]+\["?([^"\]\n]+)"?\]/m)?.[1]
-  return label?.trim().slice(0, MAX_TITLE_LENGTH)
-})
+const suggested = computed(() =>
+  suggestedDiagramTitle(aiSource.value ?? target.value?.code ?? '')?.slice(0, MAX_TITLE_LENGTH))
 
 async function ask(next: keyof typeof actions, document?: WorkDocument, source?: string) {
   aiSource.value = source
@@ -382,6 +379,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   target.value = document
   picked.value = undefined
   templateId.value = 'blank'
+  customTitle.value = false
   createInCloud.value = next === 'create' && !!destination.value && sync.directory.defaults.value.createInCloud
   title.value = document?.title ?? availableTitle(library.value.documents, source ? 'AI 图表' : '未命名文档')
   invalid.value = false
@@ -415,7 +413,7 @@ async function submitAction() {
   function applyAction() {
     switch (action.value) {
       case 'create': return source ? documents.createFromDiagram(source, title.value, account)
-        : newDocument(title.value, templateId.value, account)
+        : newDocument(title.value, templateId.value, account, !customTitle.value)
       case 'clear': return clearDocuments()
       case 'empty': return emptyTrash()
       case 'remove': return id && removeDocument(id)
@@ -642,9 +640,9 @@ async function submitAction() {
           <label class="name-field">
             文档名称
             <input ref="nameInput" v-model="title" :maxlength="MAX_TITLE_LENGTH" autofocus
-              :aria-invalid="invalid" :aria-describedby="invalid ? 'name-error' : undefined" @input="invalid = false" />
+              :aria-invalid="invalid" :aria-describedby="invalid ? 'name-error' : undefined" @input="invalid = false; customTitle = true" />
           </label>
-          <button v-if="suggested && suggested !== title" class="pick-template" type="button" @click="title = suggested">使用建议名称 · {{ suggested }}</button>
+          <button v-if="suggested && suggested !== title" class="pick-template" type="button" @click="title = suggested; customTitle = true">使用建议名称 · {{ suggested }}</button>
           <p v-if="action === 'rename' && target?.sync" class="details">同步后远端文档内的标题也会更新，文件名保持不变。</p>
           <p v-if="invalid" id="name-error" class="danger" role="alert">请输入文档名称。</p>
           <p v-if="aiSource" class="details">将这张图保存到新文档，原文档保持不变。</p>
