@@ -1,18 +1,28 @@
 import { traceRun, type FlowRun } from './flowRun'
 
-export interface FlowScenario {
+type Recording = {
+  start: string
+  path: string[]
+  completed?: boolean // Older recordings did not distinguish pauses from completed routes.
+}
+export interface FlowScenario extends Recording {
   id: string
   name: string
   diagram: number
-  start: string
-  path: string[]
+  previous?: Recording
+}
+
+function validRecording(item: Recording) {
+  return !!item && typeof item.start === 'string' && !!item.start &&
+    (item.completed === undefined || typeof item.completed === 'boolean') &&
+    Array.isArray(item.path) && item.path.length > 0 && item.path.every(key => typeof key === 'string')
 }
 
 export function validScenario(item: FlowScenario) {
   return !!item && typeof item.id === 'string' && !!item.id &&
     typeof item.name === 'string' && !!item.name.trim() && item.name.length <= 60 &&
-    Number.isSafeInteger(item.diagram) && item.diagram >= 0 && typeof item.start === 'string' &&
-    Array.isArray(item.path) && item.path.length > 0 && item.path.every(key => typeof key === 'string')
+    Number.isSafeInteger(item.diagram) && item.diagram >= 0 &&
+    validRecording(item) && (item.previous === undefined || validRecording(item.previous))
 }
 
 // Do not keep positional edge indices across revisions. A new edge inserted
@@ -34,12 +44,27 @@ function identify(run: FlowRun) {
 }
 export function recordScenario(run: FlowRun, start: string, route: number[], diagram: number, name: string): FlowScenario {
   const { keys } = identify(run)
-  return { id: crypto.randomUUID(), name: name.trim(), diagram, start, path: route.map(i => keys[i]) }
+  const last = run.edges[route.at(-1) ?? -1]?.to ?? start
+  return { id: crypto.randomUUID(), name: name.trim(), diagram, start, path: route.map(i => keys[i]),
+    completed: run.outgoing.get(last)?.length === 0 }
+}
+
+// Keep a single reversible snapshot. A new update must not nest earlier revisions.
+export function reviseScenario(item: FlowScenario, next: Recording): FlowScenario {
+  const { id, name, diagram, start, path, completed } = item
+  return { id, name, diagram, start: next.start, path: next.path, completed: next.completed, previous: { start, path, completed } }
 }
 export function replayScenario(run: FlowRun, item: FlowScenario) {
   const { indices } = identify(run)
   const path = item.path.map(key => indices.get(key) ?? -1)
   return run.starts.includes(item.start) && traceRun(run, item.start, path) ? path : null
+}
+
+export function scenarioStatus(run: FlowRun, item: FlowScenario, route = replayScenario(run, item)) {
+  if (!route) return '已失效'
+  const end = run.edges[route[route.length - 1]].to
+  if (!run.outgoing.get(end)?.length) return '已走完'
+  return item.completed === false ? '中途保存' : item.completed ? '待补走' : '未到终点'
 }
 
 export function coverage(run: FlowRun, routes: number[][]) {

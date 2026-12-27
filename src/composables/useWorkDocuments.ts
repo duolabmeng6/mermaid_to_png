@@ -305,7 +305,7 @@ export function useWorkDocuments(
 
   // Keep rehearsal paths under the document write lock, out of sync payloads
   // and revision history. Purging the document also removes its scenarios.
-  const updateScenario = edit((id: string, expected: string, change: FlowScenario | string) => {
+  const updateScenario = edit((id: string, expected: string, change: FlowScenario | string, replace?: FlowScenario) => {
     capture()
     const doc = findDocument(id)
     if (!doc || doc.code !== expected || temporary.value) return false
@@ -315,8 +315,13 @@ export function useWorkDocuments(
       next.scenarios = items.filter(item => item.id !== change)
       if (next.scenarios.length === items.length) return false
       if (!next.scenarios.length) delete next.scenarios
+    } else if (replace) {
+      const index = items.findIndex(item => item.id === replace.id)
+      if (index < 0 || JSON.stringify(items[index]) !== JSON.stringify(replace) || !validScenario(change) ||
+        change.id !== replace.id || change.diagram !== replace.diagram || change.name !== replace.name) return false
+      next.scenarios = items.map((item, i) => i === index ? change : item)
     } else {
-      if (!validScenario(change) || items.some(item => item.diagram === change.diagram && item.name === change.name)) return false
+      if (!validScenario(change) || items.some(item => item.id === change.id || (item.diagram === change.diagram && item.name === change.name))) return false
       next.scenarios = [change, ...items]
     }
     if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true

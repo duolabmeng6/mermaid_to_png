@@ -4,7 +4,7 @@ import { ArrowRight, Check, Play, Trash2 } from '@lucide/vue'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import type { FlowRun } from '../utils/flowRun'
-import { coverage, recordScenario, replayScenario, routeToBranch, type FlowScenario } from '../utils/flowScenario'
+import { coverage, recordScenario, replayScenario, reviseScenario, routeToBranch, scenarioStatus, type FlowScenario } from '../utils/flowScenario'
 import { inspectRoutes } from '../utils/inspectRoutes'
 
 const props = defineProps<{ owner: string; source: string; run: FlowRun; diagram: number; start: string; route: number[]; steps: string[] }>()
@@ -22,16 +22,35 @@ const input = ref<HTMLInputElement>()
 const saving = ref(false)
 const title = ref('')
 const pending = ref(false)
+const opened = ref('')
+const notice = ref('')
 const deleting = ref('')
 const error = ref('')
 const name = (id: string) => props.run.labels.get(id) || id
 const saved = computed(() => (documents.findDocument(props.owner)?.scenarios ?? []).filter(item => item.diagram === props.diagram)
-  .map(item => ({ item, path: replayScenario(props.run, item) })))
+  .map(item => {
+    const path = replayScenario(props.run, item)
+    return { item, path, state: scenarioStatus(props.run, item, path) }
+  }))
+const duplicate = computed(() => saved.value.find(({ item }) => item.name === title.value.trim())?.item)
+function open(item: FlowScenario, route: number[], play = false) {
+  opened.value = item.id
+  emit('show', item.start, route, play ? item.name : undefined)
+}
+function saveCopy() {
+  const base = title.value.trim().slice(0, 50)
+  let n = 1
+  do { title.value = base + ' 副本' + (n === 1 ? '' : ' ' + n); n++ } while (duplicate.value)
+  nextTick(() => input.value?.select())
+}
 const stats = computed(() => coverage(props.run, [props.route, ...saved.value.flatMap(({ path }) => path ? [path] : [])]))
 const unreachable = computed(() => new Set(inspectRoutes(props.run, props.start).unreachable))
 function save() {
   tab.value = 'saved'
-  title.value = ''
+  const loaded = saved.value.find(({ item }) => item.id === opened.value)
+  title.value = loaded?.path && loaded.item.start === props.start && loaded.path.length < props.route.length &&
+    loaded.path.every((edge, i) => props.route[i] === edge) ? loaded.item.name : ''
+  notice.value = ''
   saving.value = true
   deleting.value = ''
   error.value = ''
@@ -47,7 +66,7 @@ function tryBranch(i: number) {
   const path = routeToBranch(props.run, props.start, i)
   if (path) emit('detour', path)
 }
-async function update(remove?: FlowScenario) {
+async function update(action: 'save' | 'replace' | 'restore' | 'delete', item?: FlowScenario) {
   if (pending.value) return
   const doc = documents.findDocument(props.owner)
   if (!doc || extractMermaidBlocks(doc.code)[props.diagram]?.code !== props.source) {
@@ -58,18 +77,34 @@ async function update(remove?: FlowScenario) {
     error.value = '浏览器禁止本地存储，暂时无法保存情景。'
     return
   }
-  if (!remove && saved.value.some(({ item }) => item.name === title.value.trim())) {
-    error.value = '已有同名情景，请换一个名称。'
-    return
+  // Enter must never overwrite another recording. Replacement requires a separate click.
+  const record = () => recordScenario(props.run, props.start, props.route, props.diagram, title.value)
+  let change: FlowScenario | string
+  if (action === 'save') {
+    if (duplicate.value || !title.value.trim() || !props.route.length) return
+    change = record()
+  } else if (!item) return
+  else if (action === 'delete') change = item.id
+  else if (action === 'replace') {
+    if (duplicate.value?.id !== item.id || !props.route.length) return
+    change = reviseScenario(item, record())
+    if (change.start === item.start && JSON.stringify(change.path) === JSON.stringify(item.path)) {
+      error.value = '当前路径和已保存的情景相同。'
+      return
+    }
+  } else {
+    if (!item.previous) return
+    change = reviseScenario(item, item.previous)
   }
   pending.value = true
-  const change = remove?.id ?? recordScenario(props.run, props.start, props.route, props.diagram, title.value)
-  const ok = await documents.updateScenario(doc.id, doc.code, change)
+  notice.value = ''
+  const ok = await documents.updateScenario(doc.id, doc.code, change, item)
   pending.value = false
   if (!ok) {
     error.value = '未能更新情景，请检查本地空间或其他标签页的修改。'
     return
   }
+  notice.value = action === 'restore' ? '已恢复上版，点「查看路径」可打开。' : action === 'replace' ? '情景已更新，可恢复上版。' : ''
   error.value = ''
   saving.value = false
   deleting.value = ''
@@ -79,6 +114,7 @@ watch(tab, () => {
     deleting.value = ''
     saving.value = false
     error.value = ''
+    notice.value = ''
   }
 })
 watch([() => props.steps, tab], () => nextTick(() => {
@@ -93,28 +129,37 @@ watch([() => props.steps, tab], () => nextTick(() => {
     <button type="button" :aria-pressed="tab === 'saved'" @click="tab = 'saved'">情景 {{ saved.length }}</button>
   </nav>
   <section v-if="tab === 'saved'">
-    <form v-if="saving" @submit.prevent="update()" @keydown.stop @keydown.esc.prevent="saving = false">
+    <form v-if="saving" @submit.prevent="update('save')" @keydown.stop @keydown.esc.prevent="saving = false">
       <input ref="input" v-model="title" maxlength="60" aria-label="情景名称" placeholder="例如，驳回后补交通过" @input="error = ''" />
+      <p v-if="duplicate">已有同名情景。更新会保留上一版，也可以另取一个名字。</p>
       <div class="row">
         <button type="button" class="button button--secondary" :disabled="pending" @click="saving = false">取消</button>
-        <button type="submit" class="button button--primary" :disabled="pending || !title.trim() || !route.length">保存当前路径</button>
+        <template v-if="duplicate">
+          <button type="button" class="button button--secondary" :disabled="pending" @click="saveCopy">另存新情景</button>
+          <button type="button" class="button button--primary" :disabled="pending || !route.length" @click="update('replace', duplicate)">更新这条情景</button>
+        </template>
+        <button v-else type="submit" class="button button--primary" :disabled="pending || !title.trim() || !route.length">保存当前路径</button>
       </div>
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="notice" role="status">{{ notice }}</p>
     <p>情景只保存在此浏览器的当前文档中。{{ !saved.length && !saving ? '走过一步后，点上方「保存情景」。' : '' }}</p>
-    <div v-for="{ item, path } in saved" :key="item.id" class="saved">
+    <div v-for="{ item, path, state } in saved" :key="item.id" class="saved">
       <strong>{{ item.name }}</strong>
+      <small v-if="path" class="track" :class="{ ended: state === '已走完' }">
+        {{ path.length + 1 }} 步 · {{ state }}<template v-if="state !== '已走完'"> · 停在「{{ name(run.edges[path[path.length - 1]].to) }}」</template>
+      </small>
       <div v-if="deleting === item.id" class="row">删除此情景？
         <button type="button" :disabled="pending" @click="deleting = ''">取消</button>
-        <button type="button" class="danger" :disabled="pending" @click="update(item)">确认删除</button>
+        <button type="button" class="danger" :disabled="pending" @click="update('delete', item)">确认删除</button>
       </div>
       <div v-else class="row">
         <template v-if="path">
-          <small>{{ path.length + 1 }} 步</small>
-          <button type="button" @click="emit('show', item.start, path, item.name)"><Play :size="13" />回放</button>
-          <button type="button" @click="emit('show', item.start, path)">查看路径</button>
+          <button type="button" @click="open(item, path, true)"><Play :size="13" />回放</button>
+          <button type="button" @click="open(item, path)">查看路径</button>
         </template>
         <small v-else>原路径已变化，无法回放</small>
+        <button v-if="item.previous" type="button" :disabled="pending" :title="'恢复上版 · ' + (item.previous.path.length + 1) + ' 步'" @click="update('restore', item)">恢复上版</button>
         <button type="button" class="danger" :aria-label="'删除情景 ' + item.name" @click="deleting = item.id"><Trash2 :size="14" /></button>
       </div>
     </div>
@@ -145,9 +190,9 @@ watch([() => props.steps, tab], () => nextTick(() => {
 
 <style scoped>
 nav { display: flex; padding: 8px 12px; gap: 4px; border-bottom: var(--line); }
-button { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font: 500 13px/1.5 var(--font-sans);
+button:not(.button) { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font: 500 13px/1.5 var(--font-sans);
   padding: 6px 8px; border-radius: 7px; }
-button:hover { background: var(--surface-hover); }
+button:not(.button):hover { background: var(--surface-hover); }
 .route small.continue { color: #047857; }
 .route:hover { border-color: var(--primary); }
 nav button { flex: 1; white-space: nowrap; }
@@ -164,10 +209,13 @@ small, p { color: var(--text-muted); font-size: 12px; font-weight: 400; }
 p { margin: 5px 0 10px; }
 .saved, .route { display: grid; gap: 5px; width: 100%; padding: 10px; margin-bottom: 8px; border: var(--line); border-radius: 9px;
   text-align: left; color: var(--text-primary); overflow-wrap: anywhere; }
-.row, .row button, .route span { display: flex; align-items: center; gap: 6px; color: #4a4ccc; }
+.row, .row button:not(.button), .route span { display: flex; align-items: center; gap: 6px; color: #4a4ccc; }
 .row small { margin-right: auto; }
-button.danger, [role=alert] { color: #b82942; }
+.row button.danger, [role=alert] { color: #b82942; }
 button.danger { margin-left: auto; }
 input { padding: 9px 10px; width: 100%; border: var(--line-strong); border-radius: 8px; font: inherit; color: var(--text-primary); }
+.track { color: #975310; }
+.track.ended, [role=status] { color: #047857; }
+.row { flex-wrap: wrap; }
 form .row { justify-content: flex-end; margin-top: 8px; }
 </style>
