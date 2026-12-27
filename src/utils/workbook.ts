@@ -1,9 +1,26 @@
 import { unzipSync } from 'fflate'
-import { maxTableLength } from './tableFlow'
+import { columnWarning, maxTableLength, readFlowTable, tableFlow } from './tableFlow'
 
 export interface Workbook {
   names: string[]
   read: (index: number) => string
+}
+
+// Limit automatic inspection to a few visible sheets, so a long workbook
+// can still be opened without parsing every worksheet.
+export function recommendSheet(book: Workbook) {
+  let fallback: { index: number; text: string } | undefined
+  for (let index = 0; index < Math.min(book.names.length, 6); index++) {
+    try {
+      const text = book.read(index)
+      const table = readFlowTable(text)
+      if (columnWarning(table, table.header, table.suggested, book.names[index])) continue
+      tableFlow(table)
+      if (table.named) return { index, text }
+      if (table.rows.length > 1) fallback ??= { index, text }
+    } catch { /* Selecting this sheet manually will show its specific error. */ }
+  }
+  return fallback
 }
 
 function parts(bytes: Uint8Array, paths: string[]) {

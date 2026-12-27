@@ -4,9 +4,15 @@ import type { DiagramExample } from '../types/diagram'
 export interface FlowColumns { from: number; to: number; condition: number }
 interface FlowTable { rows: string[][]; width: number; header: boolean; suggested: FlowColumns; named: boolean }
 export const maxTableLength = 128 * 1024
-const fromNames = /^(?:当前步骤|当前节点|步骤(?:名称)?|本步|节点|起点|来源(?:节点)?|开始步骤|上一步|源节点|from|source|step|start)$/i
-const toNames = /^(?:目标(?:节点|步骤)?|下一步(?:骤)?|下一个?节点|下步|终点|去向|后续步骤|流向|to|target|next(?: step)?|destination)$/i
-const conditionNames = /^(?:条件|判断条件|分支(?:条件)?|结果|审批结果|连线(?:文字|标签)?|路径|标签|condition|branch|label|outcome)$/i
+const fromNames = /^(?:(?:当前|流程|审批)?(?:步骤|节点|环节)(?:名称)?|本步|本环节|起点|来源(?:节点)?|开始步骤|上一步|源节点|from|source|step|start)$/i
+const toNames = /^(?:目标(?:节点|步骤)?|下一步(?:骤)?|下一个?节点|下步|终点|去向|(?:后续|下个|下一个|下一|流向|目标)(?:环节|步骤|节点)|流向|to|target|next(?:step)?|destination)$/i
+const conditionNames = /^(?:条件|判断条件|流转条件|分支(?:条件)?|结果|审批结果|连线(?:文字|标签)?|路径|标签|condition|branch|label|outcome)$/i
+
+const serialName = /^(?:序号|序列号|编号|行号|序数|No\.?|Index|#)$/i
+const explanation = /^(?:(?:填表|使用|操作|填写|导入|模板)?说明|工作表仅作样例|请切换至|instructions?\b|readme\b)/i
+function headerName(cell: string) {
+  return cell.replace(/^[*_]+|[*_]+$/g, '').replace(/\s+/g, '')
+}
 
 // Excel/Sheets enclose cells with embedded line breaks, separators or quotes
 // in double quotes. Scan once and keep trailing empty cells (terminal steps).
@@ -60,16 +66,33 @@ export function readFlowTable(input: string): FlowTable {
   if (rows.length > 501) throw new Error('请将表格拆成不超过 500 行的片段。')
   const width = Math.max(...rows.map(row => row.length))
   if (width < 2 || width > 64) throw new Error('请选择 2 至 64 列。')
-  const headers = rows[0].map(cell => cell.replace(/^[*_]+|[*_]+$/g, ''))
+  const headers = rows[0].map(headerName)
   const start = headers.findIndex(h => fromNames.test(h))
   const end = headers.findIndex(h => toNames.test(h))
   const label = headers.findIndex(h => conditionNames.test(h))
   const named = start >= 0 && end >= 0
-  const header = !!markdown || named || label >= 0 && (start >= 0 || end >= 0)
+  const header = !!markdown || named || headers.some(h => serialName.test(h)) || label >= 0 && (start >= 0 || end >= 0)
   const from = start >= 0 && header ? start : end === 0 && header ? 1 : 0
   const to = end >= 0 && header ? end : from === 1 ? 0 : 1
   const condition = header ? label : width === 3 ? 2 : -1
   return { rows, header, width, named, suggested: { from, to, condition } }
+}
+
+export function columnWarning(table: FlowTable, header = table.header, columns = table.suggested, sheet = '') {
+  if (!table.named && (explanation.test(sheet) || explanation.test(table.rows[0][0]))) {
+    return '这看起来是说明页，请选择含有步骤和去向的工作表。'
+  }
+  const rows = table.rows.slice(Number(header))
+  for (const index of [columns.from, columns.to]) {
+    const name = headerName(table.rows[0][index] ?? '')
+    if (header && (fromNames.test(name) || toNames.test(name))) continue
+    const sequential = rows.length > 1 && rows.every((r, i) =>
+      /^\d+$/.test(r[index] ?? '') && Number(r[index]) === Number(rows[0][index]) + i)
+    if (serialName.test(name) || sequential) {
+      return '第 ' + (index + 1) + ' 列像是序号，请检查步骤和下一步的对应列。'
+    }
+  }
+  return ''
 }
 
 function escapeCell(value: string) {
@@ -120,6 +143,7 @@ export function plainTable(input: string): DiagramExample | undefined {
   if (!/[\t,，;|]/.test(input.split(/\r?\n/, 1)[0])) return
   try {
     const table = readFlowTable(input)
+    if (columnWarning(table)) return
     if (!table.named && !(input.includes('\t') && table.width <= 3 && table.rows.length >= 2
       && table.rows.every(row => row.length >= 2 && row[0]))) return
     return { id: 'plain-table', name: '表格流程图', code: tableFlow(table).code }

@@ -5,11 +5,11 @@ import { readFile } from 'node:fs/promises'
 
 // The browser reads a minimal workbook with real XML and deflate, never a user profile.
 const xlsx = (manifest = '') => Buffer.from(zipSync({
-  'xl/workbook.xml': strToU8(manifest + '<workbook xmlns:r="urn:rel"><sheet name="说明" r:id="a"/><sheet name="报销审批" r:id="b"/><sheet name="保密" state="veryHidden" r:id="c"/></workbook>'),
+  'xl/workbook.xml': strToU8(manifest + '<workbook xmlns:r="urn:rel"><sheet name="填表说明" r:id="a"/><sheet name="报销审批" r:id="b"/><sheet name="保密" state="veryHidden" r:id="c"/></workbook>'),
   'xl/_rels/workbook.xml.rels': strToU8('<Relationships>' + ['a','b','c'].map((id, i) =>
     '<Relationship Id="' + id + '" Type="urn:sheet/worksheet" Target="' + (i ? '/xl/' : '') + 'worksheets/sheet' + i + '.xml"/>').join('') + '</Relationships>'),
   'xl/sharedStrings.xml': strToU8('<sst><si><r><t>主管</t></r><r><t>审批</t></r></si><si><t>提交报销</t></si></sst>'),
-  'xl/worksheets/sheet0.xml': strToU8('<worksheet><row><c r="A1" t="inlineStr"><is><t>说明</t></is></c></row></worksheet>'),
+  'xl/worksheets/sheet0.xml': strToU8('<worksheet><row><c r="A1" t="inlineStr"><is><t>工作表仅作样例，选择报销审批</t></is></c></row></worksheet>'),
   'xl/worksheets/sheet1.xml': strToU8('<worksheet>' + [
     ['编号', '步骤', '下一步', '条件'], [1, '提交报销', '主管审批'], [2, '主管审批', '财务打款', '通过'],
     [3, '主管审批', '补充材料', '驳回'], [4, '补充材料', '主管审批', '重新提交'],
@@ -28,8 +28,17 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   const file = { name: '审批.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
   await chooser.setFiles({ ...file, buffer: process.env.TEST_XLSX ? await readFile(process.env.TEST_XLSX) : xlsx() })
   const dialog = page.getByRole('dialog', { name: '表格转流程图' })
-  await dialog.getByRole('combobox', { name: '选择工作表' }).click()
+  const sheets = dialog.getByRole('combobox', { name: '选择工作表' })
+  await dialog.getByText('推荐工作表').waitFor()
+  assert.match(await sheets.textContent(), /报销审批/)
+  await dialog.getByText(/4 个节点 · 4 条连线/).waitFor()
+  await sheets.click()
   assert.equal(await page.getByRole('option').count(), 2)
+  await page.getByRole('option', { name: /说明/ }).click()
+  await dialog.getByText(/这看起来是说明页/).waitFor()
+  assert.equal(await dialog.locator('.paper > svg').count(), 0)
+  await shot('table-instructions')
+  await sheets.click()
   await page.getByRole('option', { name: '报销审批' }).click()
   await dialog.locator('.paper > svg').waitFor()
   await dialog.getByText(/4 个节点 · 4 条连线/).waitFor()

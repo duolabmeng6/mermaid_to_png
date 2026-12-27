@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { flowchartStructure } from './editFlowchartNode'
 import { createRun, traceRun } from './flowRun'
 import { plainDiagram } from './plainDiagram'
-import { readFlowTable, tableFlow } from './tableFlow'
+import { columnWarning, readFlowTable, tableFlow } from './tableFlow'
 
 it.each(['\t', ',', '，', ';', '|'])('保留表头映射、条件、返回路径、结束行和相同条件去重 %j', sep => {
   const text = '\ufeff当前步骤,条件,下一步\r\n申请,,审批\r\n审批,通过,打款\r\n审批,驳回,补充\r\n补充,重新提交,审批\r\n打款,,\r\n审批,通过,打款'.replaceAll(',', sep)
@@ -47,4 +47,29 @@ it('随机表格的可演练关系与去重后的输入一致', () => {
     expect(edges.map(e => JSON.stringify([labels.get(e.from), labels.get(e.to), e.label]))).toEqual(
       [...new Set(rows.map(row => JSON.stringify(row)))])
   }), { numRuns: 120 })
+})
+
+it('五列办公表跳过序号、办理人，自动映射 2、4、5 列，条件和重提保留', () => {
+  const rows = '1\t申请报销\t小李\t主管审核\t\n2\t主管审核\t王经理\t财务打款\t同意\n3\t主管审核\t王经理\t补充材料\t退回\n4\t补充材料\t小李\t主管审核\t重提'
+  for (const header of ['序号\t环节\t办理人\t后续环节\t审批结果','编号\t当前环节\t姓名\t下一环节\t审批 结果',
+    '序号\t流程节点\t负责人\t流向节点\t分支条件']) {
+    const text = header + '\n' + rows
+    const data = readFlowTable(text)
+    expect(data).toMatchObject({ header: true, named: true, suggested: { from: 1, to: 3, condition: 4 } })
+    const result = tableFlow(data)
+    expect(result).toMatchObject({ nodes: 4, edges: 4 })
+    expect(result.code).not.toMatch(/序号|经理|小李|环节/)
+    expect(flowchartStructure(result.code).edges.map(e => e.label)).toEqual(['','同意','退回','重提'])
+    expect(plainDiagram(text)?.code).toBe(result.code)
+  }
+})
+
+it('不把序号列、说明页当成关系，允许显式映射、数字节点和按列名的英文表格', () => {
+  expect(plainDiagram('1\t申请\n2\t审批\n3\t打款')?.id).not.toBe('plain-table')
+  const data = readFlowTable('序号\t流程\t下个动作\n1\t申请\t审批\n2\t审批\t打款')
+  expect(columnWarning(data, data.header, data.suggested)).toMatch(/序号/)
+  expect(columnWarning(data, true, { from: 1, to: 2, condition: -1 })).toBeFalsy()
+  expect(columnWarning(readFlowTable('使用说明，先查看报销审批工作表'))).toMatch(/说明/)
+  expect(columnWarning(readFlowTable('步骤\t下一步\n1\t2\n2\t3'))).toBeFalsy()
+  expect(readFlowTable('From,Next Step,Outcome\nreview,pay,yes').named).toBe(true)
 })

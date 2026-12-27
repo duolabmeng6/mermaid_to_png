@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { FileUp, Table2, Workflow } from '@lucide/vue'
 import { flowDocumentTitle } from '../utils/workDocuments'
-import { maxTableLength, readFlowTable, tableFlow, type FlowColumns } from '../utils/tableFlow'
+import { columnWarning, maxTableLength, readFlowTable, tableFlow, type FlowColumns } from '../utils/tableFlow'
 import type { Workbook } from '../utils/workbook'
 import DiagramIntake from './DiagramIntake.vue'
 import StudioSelect from './StudioSelect.vue'
@@ -15,6 +15,7 @@ const picker = ref<HTMLInputElement>()
 const loading = ref(false)
 const workbook = shallowRef<Workbook>()
 const sheet = ref(0)
+const recommended = ref(-1)
 const sheets = computed(() => workbook.value?.names.map((label, value) => ({ label, value })) ?? [])
 function chooseSheet(index: number) {
   sheet.value = index
@@ -38,8 +39,21 @@ const choices = computed(() => Array.from({ length: table.value?.width ?? 0 }, (
   return { value: i, label: name ? (i + 1) + ' · ' + name : '第 ' + (i + 1) + ' 列' }
 }))
 const roles = { from: '步骤', to: '下一步', condition: '条件' } as const
+const confirmed = ref(false)
+const warning = computed(() => table.value && columnWarning(table.value, header.value, fields.value, workbook.value?.names[sheet.value]))
+watch([table, fields, header, sheet, workbook], () => { confirmed.value = false })
+const needsCheck = computed(() => !confirmed.value && !!warning.value)
+const sample = computed(() => {
+  const columns = fields.value
+  if (!columns || !table.value) return
+  const rows = table.value.rows.slice(Number(header.value))
+  const row = rows.find(r => r[columns.to] && r[columns.condition]) ?? rows.find(r => r[columns.to])
+  if (!row) return
+  const condition = row[columns.condition]
+  return row[columns.from] + (condition ? ' ─ ' + condition + ' → ' : ' → ') + row[columns.to]
+})
 const result = computed(() => {
-  if (!table.value || fileError.value || loading.value) return {}
+  if (!table.value || fileError.value || loading.value || needsCheck.value) return {}
   try { return { flow: tableFlow(table.value, header.value, fields.value) } }
   catch (e) { return { error: (e as Error).message } }
 })
@@ -58,9 +72,14 @@ async function read(file?: File) {
     workbook.value = undefined
     if (/\.xlsx$/i.test(file.name)) {
       if (file.size > 8 * 1024 * 1024) throw new Error('工作簿超过 8 MiB，请只复制需要的单元格。')
-      const { openWorkbook } = await import('../utils/workbook')
+      const { openWorkbook, recommendSheet } = await import('../utils/workbook')
       workbook.value = openWorkbook(new Uint8Array(await file.arrayBuffer()))
-      chooseSheet(0)
+      const best = workbook.value.names.length > 1 && recommendSheet(workbook.value)
+      recommended.value = best ? best.index : -1
+      if (best) {
+        sheet.value = best.index
+        reset(best.text)
+      } else chooseSheet(0)
       return
     }
     if (file.size > maxTableLength * 4) throw new Error('文件过大，请只复制流程相关的行和列。')
@@ -89,7 +108,7 @@ onMounted(() => read(props.file))
         <button type="button" :disabled="loading || saving" @click="picker?.click()"><FileUp :size="15" />选择文件</button>
       </div>
       <div v-if="workbook" class="line sheet">
-        <span>工作表</span>
+        <span>{{ sheet === recommended ? '推荐工作表' : '工作表' }}</span>
         <StudioSelect label="选择工作表" :model-value="sheet" :options="sheets" :disabled="saving || loading" @update:model-value="chooseSheet" />
         <button type="button" :disabled="saving" @click="workbook = undefined; reset('')">移除文件</button>
       </div>
@@ -109,7 +128,12 @@ onMounted(() => read(props.file))
             @update:model-value="mapping = { ...fields!, [key]: $event }" />
         </div>
       </div>
-      <div v-if="flow" class="count" role="status">
+      <div v-if="needsCheck" class="check" role="status">
+        <span>{{ warning }}</span>
+        <button type="button" :disabled="saving" @click="confirmed = true">仍按当前列预览</button>
+      </div>
+      <div v-else-if="flow" class="count" role="status">
+        <span class="sample" :title="sample">{{ sample }}</span>
         {{ flow.nodes }} 个节点 · {{ flow.edges }} 条连线{{ flow.duplicates ? ' · 已合并 ' + flow.duplicates + ' 行重复关系' : '' }}
       </div>
     </template>
@@ -134,13 +158,16 @@ onMounted(() => read(props.file))
 .sheet .studio-select { flex: 1; min-width: 0; }
 .sheet :deep(.select-trigger) { width: 100%; }
 textarea { color: var(--text-primary); padding: 14px; border: var(--line-strong); border-radius: 10px; resize: none;
-  flex: 1; min-height: 110px; font: 14px/1.9 ui-monospace, monospace; tab-size: 9em; }
+  flex: 1; min-height: 110px; font: 14px/1.9 ui-monospace, monospace; tab-size: 6.5em; }
 textarea::placeholder { color: #79829b; }
 label { cursor: pointer; }
 input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary-strong); }
 .columns { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .columns > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; color: var(--text-secondary); }
 .columns :deep(.select-trigger) { width: 100%; }
+.check { display: flex; align-items: center; gap: 10px; color: #8c4a10; background: #fff7e8; border-radius: 9px; padding: 9px 12px; line-height: 1.6; }
+.check button { flex: none; padding: 6px 9px; border: 1px solid #efd5ab; border-radius: 7px; color: inherit; background: white; }
+.sample { display: block; color: var(--text-primary); font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count { color: #087457; background: #edf9f5; border-radius: 8px; padding: 10px 12px; }
 strong { color: var(--text-primary); }
 </style>
