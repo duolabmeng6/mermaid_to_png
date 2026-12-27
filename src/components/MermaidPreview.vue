@@ -2486,7 +2486,7 @@ onBeforeUnmount(() => {
 
     <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
-    <DeliveryDialog v-if="delivering && canExport && exportImage"
+    <DeliveryDialog v-if="delivering && canExport && exportImage" :diagram="activeDiagramIndex" :links="nodeLinks.size"
       :source="(exportScope === 'full' ? fullCode : activeDiagramCode) ?? activeDiagramCode"
       :svg="exportImage.exportSvg" :title="downloadBase(filename, downloadTitle)" :background="backgroundColor"
       :embed-disabled="embedDisabled" :image-payload="imagePayload" @close="delivering = false" />

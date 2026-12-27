@@ -91,7 +91,7 @@ onMounted(() => dialog.value?.showModal())
       <Link2 :size="20" /><h2 id="document-link-title">{{ previous ? '管理文档关联' : '关联文档' }}</h2>
       <button type="button" aria-label="关闭文档关联" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>
     </header>
-    <p class="summary">从 <strong>{{ anchor?.label || node }}</strong> 打开一张子流程图。关联仅保存在此浏览器，不随 WebDAV 或导出文件同步。</p>
+    <p class="summary">从 <strong>{{ anchor?.label || node }}</strong> 打开一张子流程图。关联保存在本机。换电脑用「导出全部文档」保留关联，单图分享和 WebDAV 不含关联。</p>
     <p v-if="note" class="notice">{{ note }}</p>
     <div class="picker">
       <section>

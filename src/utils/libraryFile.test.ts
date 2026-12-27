@@ -112,3 +112,70 @@ describe('整库文件', () => {
       }))
   })
 })
+
+describe('带子流程和情景的本地文档库', () => {
+  function linked() {
+    const parent = doc('报销', 'flowchart TD\nA --> B')
+    const child = doc('细则', 'flowchart TD\nD --> E')
+    const ref = { index:0, title:'', signature:'', count:1 }
+    const route = { start:'A',path:['["A","B",""]:0'],completed:true }
+    parent.links = [{ id:'ref1', label:'审批', key:'f:A', diagram:ref, target:child.id, page:ref }]
+    parent.scenarios = [{ id:'walk', diagram:0, name:'复核', ...route, previous:route }]
+    child.links = [{ id:'ref2', label:'复核', key:'f:D', diagram:ref, target:parent.id, page:ref }]
+    return { version:1 as const, activeId:parent.id, documents:[parent,child] }
+  }
+
+  it('allows only workflow fields in a deliberate local export, never connection data', () => {
+    const lib = linked()
+    const parent = lib.documents[0]
+    Object.assign(parent.links![0].page, { token:'private' })
+    Object.assign(parent.scenarios![0].previous!, { password:'private' })
+    Object.assign(parent, { sync:{ account:'private' }, pendingUpload:'private' })
+    expect(serializeLibraryFile(lib)).not.toMatch(/scenarios|ref1|private/)
+    const bytes = serializeLibraryFile(lib, false, true)
+    expect(bytes).not.toContain('private')
+    const snapshot = parseLibraryFile(bytes).library
+    expect(snapshot.documents[0].scenarios?.[0].previous?.path).toEqual(['["A","B",""]:0'])
+    expect(snapshot.documents[0].links?.[0].target).toBe(snapshot.documents[1].id)
+    const broken = JSON.parse(bytes)
+    broken.documents[0].scenarios[0].path = [2]
+    expect(() => parseLibraryFile(JSON.stringify(broken))).toThrow()
+  })
+
+  for (const mode of ['merge','replace'] as const) it('remaps both directions, even when an endpoint was already present · ' + mode, () => {
+    const lib = linked()
+    const archive = parseLibraryFile(serializeLibraryFile(lib, false, true)).library
+    const existed = parseLibraryFile(serializeLibraryFile(lib)).library
+    const child = existed.documents[1]
+    child.id = 'existing'
+    const local = { ...existed, documents:[child], activeId:child.id }
+    const merged = importLibrary(local,archive,mode)
+    const parent = merged.documents.find(d => d.title === '报销')!
+    const detail = merged.documents.find(d => d.title === '细则')!
+    expect(detail.id === child.id).toBe(mode === 'merge')
+    expect(parent.links?.[0].target).toBe(detail.id)
+    expect(detail.links?.[0].target).toBe(parent.id)
+    expect(parent.scenarios?.[0].name).toBe('复核')
+    expect(importLibrary(merged,archive,'merge')).toBe(merged)
+    expect(child.links).toBeUndefined()
+  })
+
+  it('only connects documents from the archive, including optional trash, and keeps conflicting local choices', () => {
+    const lib = linked()
+    const [parent,child] = lib.documents
+    const split = { ...lib, documents:[parent], trash:[child] }
+    const partial = parseLibraryFile(serializeLibraryFile(split,false,true)).library
+    expect(partial.documents[0].links).toBeUndefined()
+    const all = parseLibraryFile(serializeLibraryFile(split,true,true)).library
+    const dest = importLibrary(sample(),all,'replace')
+    expect(dest.documents[0].links?.[0].target).toBe(dest.trash?.[1].id)
+    const incoming = parseLibraryFile(serializeLibraryFile(lib,false,true)).library
+    const local = structuredClone(incoming)
+    local.documents[0].links![0].target='old'
+    local.documents[0].scenarios![0].start='other'
+    const old = importLibrary(local,incoming,'merge')
+    expect(old).toBe(local)
+    expect(old.documents[0].links![0].target).toBe('old')
+    expect(old.documents[0].scenarios![0].start).toBe('other')
+  })
+})

@@ -1,3 +1,4 @@
+import { entries, mergeWorkflow, readWorkflow } from './libraryWorkflow'
 import {
   validateLibrary, type DocumentLibrary, type WorkDocument,
 } from './workDocuments'
@@ -10,10 +11,11 @@ export type ImportMode = 'merge' | 'replace'
 export type LibraryFile = { library: DocumentLibrary; exportedAt: string }
 
 // Export only validated document fields. In particular, never copy all of localStorage.
-export function serializeLibraryFile(library: DocumentLibrary, includeTrash = false) {
+export function serializeLibraryFile(library: DocumentLibrary, includeTrash = false, includeWorkflow = false) {
   const snapshot = validateLibrary(library)
   if (!includeTrash) delete snapshot.trash
-  const source = JSON.stringify({ format, exportedAt: new Date().toISOString(), ...snapshot })
+  if (includeWorkflow) readWorkflow(library, snapshot)
+  const source = JSON.stringify({ format, ...(includeWorkflow && { workflows: 1 }), exportedAt: new Date().toISOString(), ...snapshot })
   if (new Blob([source]).size > MAX_LIBRARY_BYTES) throw new Error('文档库超过 64 MiB，请分开导出。')
   return source
 }
@@ -25,44 +27,64 @@ export function parseLibraryFile(source: string): LibraryFile {
       !Number.isFinite(Date.parse(value.exportedAt))) {
     throw new Error('文件格式或版本不匹配，请选择「导出全部文档」生成的 JSON 文件。')
   }
-  try { return { exportedAt: value.exportedAt, library: validateLibrary(value) } }
+  try {
+    const library = validateLibrary(value)
+    if (value.workflows === 1) readWorkflow(value, library)
+    return { exportedAt: value.exportedAt, library }
+  }
   catch { throw new Error('文件中的文档、排版设置或编号无效，未导入任何内容。') }
 }
 
 // Match each existing document at most once so intentional duplicate documents
 // survive a round trip, but importing the same archive twice is idempotent.
-function missing(local: WorkDocument[], incoming: WorkDocument[]) {
-  const count = new Map<string, number>()
+function missing(local: WorkDocument[], incoming: WorkDocument[], ids: Map<string,string>) {
+  const buckets = new Map<string, string[]>()
   const key = (doc: WorkDocument) => JSON.stringify([doc.title, doc.code, doc.settings])
-  for (const doc of local) {
-    const id = key(doc)
-    count.set(id, (count.get(id) ?? 0) + 1)
+  for (let i = local.length - 1; i >= 0; i--) {
+    const k = key(local[i])
+    const group = buckets.get(k) ?? []
+    group.push(local[i].id)
+    buckets.set(k, group)
   }
   return incoming.filter(doc => {
-    const id = key(doc)
-    const remaining = count.get(id)
-    if (!remaining) return true
-    count.set(id, remaining - 1)
-    return false
+    const existing = buckets.get(key(doc))?.pop()
+    if (existing) ids.set(doc.id, existing)
+    return !existing
   })
 }
 
 export function planLibraryImport(local: DocumentLibrary, incoming: DocumentLibrary, mode: ImportMode) {
-  const documents = mode === 'merge' ? missing(local.documents, incoming.documents) : incoming.documents
-  const trash = missing(local.trash ?? [], incoming.trash ?? [])
-  return { documents, trash, skipped: incoming.documents.length - documents.length }
+  const ids = new Map<string, string>()
+  const documents = mode === 'merge' ? missing(local.documents, incoming.documents, ids) : incoming.documents
+  const trash = missing(local.trash ?? [], incoming.trash ?? [], ids)
+  return { documents, trash, skipped: incoming.documents.length - documents.length, ids }
 }
 
 export function importLibrary(local: DocumentLibrary, incoming: DocumentLibrary, mode: ImportMode): DocumentLibrary {
   const plan = planLibraryImport(local, incoming, mode)
-  if (!plan.documents.length && !plan.trash.length) return local
-  // Importing an old version must not reuse the editor's undo stack or an AI conversation.
-  const copy = (document: WorkDocument) => ({ ...document, id: crypto.randomUUID() })
+  // Allocate both ends before copying links. Also map documents skipped as
+  // duplicates, without reusing a foreign ID, undo history or AI conversation.
+  const { ids } = plan
+  const copy = ({ links, scenarios, ...doc }: WorkDocument) => {
+    const id = crypto.randomUUID()
+    ids.set(doc.id, id)
+    return { ...doc, id }
+  }
   const added = plan.documents.map(copy)
+  const trash = [...local.trash ?? [], ...plan.trash.map(copy)]
   const documents = mode === 'merge' ? [...local.documents, ...added] : added
-  const activeId = mode === 'merge' ? local.activeId
-    : added[incoming.documents.findIndex(doc => doc.id === incoming.activeId)].id
-  return { version: 1, activeId, documents, trash: [...(local.trash ?? []), ...plan.trash.map(copy)] }
+  const sources = new Map(entries(incoming).map(doc => [ids.get(doc.id), doc]))
+  let changed = !!(added.length || plan.trash.length)
+  const restore = (doc: WorkDocument) => {
+    const source = sources.get(doc.id)
+    if (!source) return doc
+    const restored = mergeWorkflow(doc, source, ids)
+    if (restored !== doc) changed = true
+    return restored
+  }
+  const activeId = mode === 'merge' ? local.activeId : ids.get(incoming.activeId)!
+  const next = { version: 1 as const, activeId, documents: documents.map(restore), trash: trash.map(restore) }
+  return changed ? next : local
 }
 
 export function libraryFileName() {

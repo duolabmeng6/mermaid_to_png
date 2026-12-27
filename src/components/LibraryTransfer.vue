@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Download, FileJson, Upload, X } from '@lucide/vue'
+import { workflowSummary } from '../utils/libraryWorkflow'
 import { planLibraryImport, type ImportMode, type LibraryFile } from '../utils/libraryFile'
 import type { DocumentLibrary } from '../utils/workDocuments'
 
@@ -10,11 +11,14 @@ const props = defineProps<{
   busy: boolean
   error: string
 }>()
-const emit = defineEmits<{ close: []; download: [withTrash: boolean]; apply: [mode: ImportMode] }>()
+const emit = defineEmits<{ close: []; download: [withTrash: boolean, withWorkflow: boolean]; apply: [mode: ImportMode] }>()
 const dialog = ref<HTMLDialogElement>()
 const mode = ref<ImportMode>('merge')
 const withTrash = ref(false)
+const withWorkflow = ref(true)
 const confirmed = ref(false)
+const workflow = computed(() => workflowSummary(props.incoming?.file.library ?? props.library, !!props.incoming || withTrash.value))
+const hasWorkflow = computed(() => workflow.value.links > 0 || workflow.value.scenarios > 0)
 const plan = computed(() => props.incoming && planLibraryImport(props.library, props.incoming.file.library, mode.value))
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 const disabled = computed(() => props.busy || (mode.value === 'replace' && !confirmed.value))
@@ -35,6 +39,7 @@ onMounted(() => dialog.value?.showModal())
           <small>{{ incoming.file.library.documents.length }} 份文档 · 回收站 {{ incoming.file.library.trash?.length ?? 0 }} 份 · {{ time.format(new Date(incoming.file.exportedAt)) }}</small>
         </div>
       </div>
+      <p v-if="hasWorkflow" class="workflow">含 {{ workflow.links }} 个子流程关联、{{ workflow.scenarios }} 条演练情景。{{ mode === 'merge' ? '重复文档会补入缺少的关联和情景，已有的同一节点关联或同名情景优先保留本地版本。' : '导入后可在主图中继续演练。' }}</p>
       <fieldset :disabled="busy">
         <legend>导入方式</legend>
         <label>
@@ -49,7 +54,7 @@ onMounted(() => dialog.value?.showModal())
       <p v-if="mode === 'merge'">将新增 {{ plan.documents.length }} 份，跳过 {{ plan.skipped }} 份重复文档。</p>
       <div v-else class="warning">
         <p>本地 {{ library.documents.length }} 份文档将被替换，不会移入回收站。
-          <button type="button" class="link" :disabled="busy" @click="emit('download', true)">先导出本地副本</button>
+          <button type="button" class="link" :disabled="busy" @click="emit('download', true, true)">先导出本地副本</button>
         </p>
         <label><input v-model="confirmed" type="checkbox" :disabled="busy" />我确认替换本地文档</label>
       </div>
@@ -58,6 +63,11 @@ onMounted(() => dialog.value?.showModal())
     <template v-else>
       <p>将「本地文档」中的全部 {{ library.documents.length }} 份文档保存为一个 JSON 文件，包含源码、节点备注与链接、出图设置和修改时间。</p>
       <label v-if="library.trash?.length" class="optional"><input v-model="withTrash" type="checkbox" />同时导出回收站中的 {{ library.trash?.length ?? 0 }} 份文档</label>
+      <label v-if="hasWorkflow" class="optional workflow">
+        <input v-model="withWorkflow" type="checkbox" :disabled="busy" />
+        <span>保留子流程关联和演练情景<small>{{ withWorkflow ? '将带走' : '将略过' }} {{ workflow.links }} 个关联、{{ workflow.scenarios }} 条情景（含上一版）。</small></span>
+      </label>
+      <p v-if="workflow.excluded && withWorkflow">有 {{ workflow.excluded }} 个关联的目标不在导出范围，这些关联不会写入文件。</p>
       <p>文件不包含 AI 设置、聊天记录或 WebDAV 连接信息。</p>
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -66,13 +76,14 @@ onMounted(() => dialog.value?.showModal())
       <button v-if="incoming" type="button" :class="mode === 'merge' ? 'primary' : 'danger'" :disabled="disabled" @click="emit('apply', mode)">
         {{ mode === 'merge' ? '合并导入' : '确认替换' }}
       </button>
-      <button v-else type="button" class="primary" :disabled="busy" @click="emit('download', withTrash)">下载 JSON</button>
+      <button v-else type="button" class="primary" :disabled="busy" @click="emit('download', withTrash, withWorkflow && hasWorkflow)">下载 JSON</button>
     </footer>
   </dialog>
 </template>
 
 <style scoped>
 .library-transfer { width: min(468px, 92vw); max-height: 92dvh; overflow-y: auto; padding: 22px; }
+.workflow { background: #f2f5ff; padding: 12px; border-radius: 10px; color: var(--primary-strong); }
 header, .summary, label, footer, button { display: flex; align-items: center; gap: 10px; }
 h3 { font-size: 17px; margin: 0 auto 0 0; }
 header { margin-bottom: 16px; }

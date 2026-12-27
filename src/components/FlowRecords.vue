@@ -143,7 +143,7 @@ watch([() => props.steps, tab], () => nextTick(() => {
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <p>情景只保存在此浏览器的当前文档中。{{ !saved.length && !saving ? '走过一步后，点上方「保存情景」。' : '' }}</p>
+    <p>情景保存在本机，可随「导出全部文档」迁移。{{ !saved.length && !saving ? '走过一步后，点上方「保存情景」。' : '' }}</p>
     <div v-for="{ item, path, state } in saved" :key="item.id" class="saved">
       <strong>{{ item.name }}</strong>
       <small v-if="path" class="track" :class="{ ended: state === '已走完' }">

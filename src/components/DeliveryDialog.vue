@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { inject, computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Presentation, Download, FileOutput, ListChecks, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
+import { workDocumentsKey } from '../composables/useWorkDocuments'
 import SopDelivery from './SopDelivery.vue'
 import { officeDiagram, type OfficeDiagram } from '../utils/officeDiagram'
 import { mountViewer } from '../viewer/player.js'
@@ -9,10 +10,12 @@ import { saveBlob } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 
 const props = defineProps<{
-  source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: (title: string) => string
+  diagram: number; links: number; source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: (title: string) => string
 }>()
 defineEmits<{ close: [] }>()
 const PresentationDelivery = defineAsyncComponent(() => import('./PresentationDelivery.vue'))
+const documents = inject(workDocumentsKey)!
+const scenarios = computed(() => documents.active.value?.scenarios?.filter(s => s.diagram === props.diagram).length ?? 0)
 const format = ref<'html' | 'sop' | 'ppt'>('html')
 const dialog = ref<HTMLDialogElement>()
 const name = ref(props.title)
@@ -84,6 +87,7 @@ onMounted(async () => {
         <p v-if="embedDisabled">需要分享源码时，请切换到完整脑图。</p>
         <p v-else-if="includeSource">可将 HTML 导回工坊继续编辑。源码保留手写注释和代码内的链接，请先检查。</p>
         <p v-else>仅供查看和互动。勾选后可在工坊重新导入这份 HTML 继续编辑。</p>
+        <p v-if="links || scenarios" class="scope">本次不含 {{ links }} 个子流程关联和 {{ scenarios }} 条演练情景。换电脑请用「管理文档 → 导出全部文档」。</p>
         <div class="safe"><ShieldCheck :size="16" />不含工坊资料链接、聊天或密钥</div>
       </aside>
       <div class="preview">
@@ -104,6 +108,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+aside p.scope { background: #f1f4ff; color: #3d4da7; padding: 10px 12px; border-radius: 9px; }
 dialog { padding: 0; width: min(1170px, 95vw); height: min(780px, 94dvh); border: var(--line); border-radius: 18px;
   box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; white-space: normal; }
 dialog[open] { display: flex; flex-direction: column; }
