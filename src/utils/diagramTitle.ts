@@ -16,7 +16,7 @@ function heading(source: string) {
 }
 
 /** Only use the diagram itself. Prompts and the rest of the conversation stay private. */
-export function assistantDocumentTitle(source: string) {
+export function assistantDocumentTitle(source: string, fallback = 'AI 图表') {
   const title = heading(source)
   if (title) return title
   if (isFlowchartSource(source)) {
@@ -25,7 +25,7 @@ export function assistantDocumentTitle(source: string) {
       if (step && step !== id && !/^(?:开始|起点|结束|终点|start|end)$/i.test(step)) return flowDocumentTitle(step)
     }
   }
-  return 'AI 图表'
+  return fallback
 }
 
 export function suggestedDiagramTitle(source: string) {

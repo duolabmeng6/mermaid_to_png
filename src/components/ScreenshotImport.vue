@@ -5,6 +5,7 @@ import { useAiGeneration } from '../composables/useAiGeneration'
 import { chatCompletion } from '../utils/aiConnection'
 import { inspectImage, screenshotMessages, screenshotSource } from '../utils/screenshot'
 import { inspectScreenshotFlow } from '../utils/screenshotFlow'
+import { assistantDocumentTitle } from '../utils/diagramTitle'
 import { pastedImage } from '../utils/imagePaste'
 import DiagramIntake from './DiagramIntake.vue'
 
@@ -29,12 +30,13 @@ function preview(source: string) {
 const loading = ref(false)
 const zoom = ref(false)
 const original = computed(() => image.value?.doc)
-const title = computed(() => original.value?.title || '截图识别')
-let serial = 0
+const title = computed(() => original.value?.title || assistantDocumentTitle(result.value, '截图识别'))
+const serial = ref(0)
 async function choose(file?: File) {
   if (!file) return
-  const id = ++serial
+  const id = ++serial.value
   stop()
+  prompt.value = ''
   loading.value = true
   image.value = undefined
   zoom.value = false
@@ -42,10 +44,10 @@ async function choose(file?: File) {
   preview('')
   try {
     const data = await inspectImage(file)
-    if (serial === id) image.value = data
+    if (serial.value === id) image.value = data
   } catch (e) {
-    if (serial === id) error.value = (e as Error).message
-  } finally { if (serial === id) loading.value = false }
+    if (serial.value === id) error.value = (e as Error).message
+  } finally { if (serial.value === id) loading.value = false }
 }
 function select(event: Event) {
   const field = event.target as HTMLInputElement
@@ -71,7 +73,7 @@ onMounted(() => choose(props.file))
 </script>
 
 <template>
-  <DiagramIntake heading="截图识别" :title="title" :source="original?.code ?? (adjusting ? '' : result)" :settings="original?.settings"
+  <DiagramIntake heading="截图识别" :session="serial" :title="title" :source="original?.code ?? (adjusting ? '' : result)" :settings="original?.settings"
     :instruction="original ? '检测到工坊源码，已在本地还原' : '把截图或白板照片转成可以继续编辑的图'"
     :error="error" :busy="loading || pending" @close="$emit('close')" @created="$emit('created', $event)"
     @paste.stop="choose(pastedImage($event))" @drop="choose($event.dataTransfer?.files[0])">

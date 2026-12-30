@@ -33,6 +33,7 @@ const saving = ref(false)
 const confirming = ref(false)
 const showSource = ref(false)
 const invalid = computed(() => saving.value || props.busy || isRendering.value || !image.value || !!(renderError.value || props.error))
+watch(() => props.session, () => { name.value = props.title; showSource.value = false })
 watch(() => props.title, (next, previous) => { if (name.value === previous) name.value = next })
 watch([() => props.source, config], ([code]) => {
   markInput()
