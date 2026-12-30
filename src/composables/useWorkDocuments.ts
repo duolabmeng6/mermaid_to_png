@@ -57,7 +57,7 @@ export function useWorkDocuments(
   const confirmedInOtherTab = shallowRef<string[]>([])
   const temporaryNotice = '浏览器禁止本地存储，文档只在本页保留。离开前请导出全部文档。'
   let timer: number | undefined
-  let sampleId = ''
+  const sampleId = ref('')
   let ready = false
   let disposed = false
   let storageConflict = ''
@@ -86,8 +86,8 @@ export function useWorkDocuments(
     const current = active.value
     if (!current || matchesEditor(current)) return false
     const { code, settings } = content.value
-    if (sampleId === current.id && !current.titleMode && (!code.trim() || code.includes('mindmap') || plainDiagram(code))) current.titleMode = 'auto'
-    sampleId = ''
+    if (sampleId.value === current.id && !current.titleMode && (!code.trim() || code.includes('mindmap') || plainDiagram(code))) current.titleMode = 'auto'
+    sampleId.value = ''
     saved.value = false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
@@ -164,7 +164,7 @@ export function useWorkDocuments(
         return true
       }
       expectedStored = saveLibrary(localStorage, next, { source: expectedStored, valid: validSnapshot, purgeTrash })
-      sampleId = ''
+      sampleId.value = ''
       validSnapshot = true
       saved.value = true
       status.value = '已保存'
@@ -374,12 +374,11 @@ export function useWorkDocuments(
   }
 
   function isUneditedSample() {
-    return !!sampleId && sampleId === active.value?.id && !expectedStored &&
+    return !!sampleId.value && sampleId.value === active.value?.id && !expectedStored &&
       library.value.documents.length === 1 && matchesEditor(active.value)
   }
-  function importBase() {
-    return isUneditedSample() ? { ...library.value, documents: [] } : library.value
-  }
+  // The welcome canvas is editable but is not part of the library until saved.
+  const listedLibrary = computed(() => isUneditedSample() ? { ...library.value, documents: [] } : library.value)
   function addNew(doc: WorkDocument, pendingUpload?: string) {
     if (pendingUpload && !temporary.value) doc.pendingUpload = pendingUpload
     capture()
@@ -480,7 +479,7 @@ export function useWorkDocuments(
   }
   function importAll(file: LibraryFile, mode: ImportMode) {
     capture()
-    const next = importLibrary(importBase(), file.library, mode)
+    const next = importLibrary(listedLibrary.value, file.library, mode)
     return next === library.value || commit(next)
   }
   async function importDocument(event: Event, all = false) {
@@ -510,7 +509,7 @@ export function useWorkDocuments(
       }
       if (!disposed) return await write(() => {
         capture()
-        const local = importBase().documents
+        const local = listedLibrary.value.documents
         const sourceOnly = isSourceFile(file.name)
         const matching = matchingDocument(local, incoming, sourceOnly)
         if (matching) return { matching, incoming, sourceOnly }
@@ -687,7 +686,7 @@ export function useWorkDocuments(
     if (writing.value || !saved.value) { event.preventDefault(); event.returnValue = '' }
   }
   watch(content, () => {
-    const firstEdit = !!sampleId
+    const firstEdit = !!sampleId.value
     if (!ready || !capture()) return
     if (temporary.value) { status.value = temporaryNotice; return }
     if (storageConflict) { status.value = storageConflict; return }
@@ -736,7 +735,7 @@ export function useWorkDocuments(
       activate(document)
       if (storageConflict) status.value = storageConflict
       else if (deferSample && !temporary.value) {
-        sampleId = document.id
+        sampleId.value = document.id
         saved.value = true
         status.value = '示例 · 修改后自动保存'
       } else void write(() => persist())
@@ -760,7 +759,7 @@ export function useWorkDocuments(
   const remove = edit(removeDocument)
   return { library, active, status, updateSopDraft, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
-    exportAll, importBase, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
+    exportAll, listedLibrary, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addNew(doc)),
     openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),

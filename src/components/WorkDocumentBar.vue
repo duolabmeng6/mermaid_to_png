@@ -50,7 +50,7 @@ const emit = defineEmits<{
   uploadError: [message: string]
 }>()
 const { documents, sync } = props
-const { library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
+const { listedLibrary: library, active, status, temporary, fileInput, importing, writing, selectDocument, newDocument, duplicate, rename,
   exportDocument, exportReview, importDocument, exportAll, importAll, importRemote, removeDocument, clearDocuments,
   restoreDocument, emptyTrash } = documents
 const { connection, canRequest } = sync
@@ -220,6 +220,12 @@ function downloadAll(includeTrash: boolean, includeWorkflow = false, includeDraf
     transferError.value = text
   }
 }
+async function saveSample() {
+  if (!await documents.saveNow()) return
+  await nextTick()
+  if (document.activeElement === document.body)
+    manager.value?.querySelector<HTMLButtonElement>('tr[aria-current] .doc-name button')?.focus()
+}
 function requestExport() {
   transferError.value = ''
   if (trash.value.length || library.value.documents.some(item => item.links?.length || item.scenarios?.length || item.sopDrafts?.length || sharingOptions(item.code))) transfer.value = 'export'
@@ -227,7 +233,7 @@ function requestExport() {
 }
 async function applyImport(mode: ImportMode) {
   if (!transfer.value || transfer.value === 'export' || busy.value) return
-  const count = documents.importBase().documents.length
+  const count = library.value.documents.length
   if (!await importAll(transfer.value.file, mode)) {
     transferError.value = status.value
     return
@@ -501,11 +507,11 @@ async function submitAction() {
             </template>
             <form method="dialog"><button class="icon" aria-label="关闭文档管理"><X :size="18" /></button></form>
           </header>
-          <WebDavPanel v-if="showDav" :library="library" :disabled="busy" :sync="sync"
+          <WebDavPanel v-if="showDav" :library="library" :sample="library.documents.length ? undefined : active" :disabled="busy" :sync="sync"
             :status="status" :import-document="importRemote" @archive="showImport" @settings="emit('settings', 'connect')"
             :can-link="!temporary && normalStatus" @bind="syncAction = 'bind'" @opened="manager?.close()" />
           <template v-else>
-            <div class="filters">
+            <div v-if="items.length || showTrash" class="filters">
               <label class="search">
                 <Search :size="16" aria-hidden="true" />
                 <input v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
@@ -586,6 +592,12 @@ async function submitAction() {
                   </tr>
                 </tbody>
               </table>
+              <div v-else-if="!showTrash && !items.length" class="empty-list">
+                <FileText :size="28" aria-hidden="true" />
+                <strong>还没有本地文档</strong>
+                <span>首页示例修改后会自动保存，也可以直接保留一份。</span>
+                <button type="button" class="primary" :disabled="busy" @click="saveSample">保存示例到本地</button>
+              </div>
               <div v-else class="empty-list">
                 <component :is="query.trim() ? Search : Trash2" :size="28" aria-hidden="true" />
                 <strong>{{ query.trim() ? '没有找到匹配的文档' : showTrash ? '回收站为空' :
@@ -595,11 +607,11 @@ async function submitAction() {
               </div>
             </div>
             <footer>
-              <button v-if="!showTrash" type="button" class="danger clear-all" :disabled="busy" @click="ask('clear')">
+              <button v-if="!showTrash" type="button" class="danger clear-all" :disabled="busy || !items.length" @click="ask('clear')">
                 <Trash2 :size="15" aria-hidden="true" />清空本地文档
               </button>
               <div v-if="!showTrash" class="transfers">
-                <button type="button" :disabled="busy" @click="requestExport"><Download :size="15" />导出全部文档</button>
+                <button type="button" :disabled="busy || !items.length" @click="requestExport"><Download :size="15" />导出全部文档</button>
                 <button type="button" :disabled="busy" @click="chooseFile(true)"><Upload :size="15" />导入全部文档</button>
               </div>
               <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}共 {{ items.length }} 份</span>
@@ -615,7 +627,7 @@ async function submitAction() {
     <DocumentExportDialog v-if="exportReview" :title="exportReview.doc.title" :options="exportReview.options"
       @cancel="exportReview = undefined" @download="documents.confirmExport" />
     <LibraryTransfer v-if="transfer" :incoming="transfer === 'export' ? undefined : transfer"
-      :library="transfer === 'export' ? library : documents.importBase()" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
+      :library="library" :busy="busy" :error="transferError" @close="transfer = undefined; transferError = ''"
       @download="downloadAll" @apply="applyImport" />
 
     <dialog v-if="promptMounted" ref="prompt" class="action-dialog" :class="{ 'is-preview': action === 'preview' }" aria-labelledby="document-action-title" @close="promptClosed">

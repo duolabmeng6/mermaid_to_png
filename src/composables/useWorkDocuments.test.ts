@@ -123,6 +123,17 @@ describe('首次导入的示例生命周期', () => {
   const choose = (source: string) => ({
     target: { files: [new File([source], '我的图表.mmd')], value: '' },
   }) as unknown as Event
+  it('浏览不占用本地文档，手动保存示例后按普通文档保留', async () => {
+    const { controls, data } = await setup(undefined, undefined, undefined, false, true)
+    const sample = controls.active.value!
+    expect(controls.listedLibrary.value.documents).toHaveLength(0)
+    expect(data.has(LIBRARY_KEY)).toBe(false)
+    expect(await controls.saveNow()).toBe(true)
+    expect(controls.listedLibrary.value.documents).toEqual([sample])
+    expect(await controls.importDocument(choose('graph TD\nA --> B'))).toBe(true)
+    const saved = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(saved.documents.map(doc => doc.code)).toEqual([initial.code,'graph TD\nA --> B'])
+  })
   it.each([initial.code, 'flowchart LR\nS[申请] --> F[打款]'])('导入时不把临时样例当成已有文件或占用文件名', async code => {
     const { controls, data } = await setup(undefined, undefined, undefined, false, true)
     const demo = controls.active.value!.id

@@ -30,10 +30,11 @@ const tabs = {
 }
 const dialog = ref<HTMLDialogElement>()
 const tab = ref<Tab>(props.entry === 'local' || props.entry === 'ai' ? props.entry : 'dav')
-const { library, status, temporary, writing, importing } = props.documents
+const { listedLibrary: library, status, temporary, writing, importing } = props.documents
 const { connection, online } = props.sync
 const linked = computed(() => library.value.documents.filter(doc => doc.sync).length)
 const librarySize = computed(() => {
+  if (!library.value.documents.length && !library.value.trash?.length) return '0 B'
   const bytes = new Blob([JSON.stringify(library.value)]).size
   return bytes < 1024 ** 2 ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1024 ** 2).toFixed(1) + ' MiB'
 })
@@ -99,7 +100,7 @@ onMounted(() => {
           <div class="description">
             <strong>本地自动保存</strong>
             <p v-if="status === '已保存'">文档自动保存在此浏览器。断开 WebDAV 后仍可编辑，重连原目录后可继续同步。</p>
-            <p v-else class="warning" role="status">{{ status }}</p>
+            <p v-else :class="{ warning: library.documents.length }" role="status">{{ status }}</p>
           </div>
           <div class="description">
             <strong>离线备份</strong>
@@ -107,7 +108,7 @@ onMounted(() => {
           </div>
         </div>
         <footer>
-          <button type="button" :disabled="busy" @click="close('export')"><Download :size="15" />导出全部文档</button>
+          <button type="button" :disabled="busy || !library.documents.length" @click="close('export')"><Download :size="15" />导出全部文档</button>
           <button type="button" class="primary" :disabled="busy" @click="close('local')"><FolderOpen :size="15" />管理本地文档</button>
         </footer>
       </template>

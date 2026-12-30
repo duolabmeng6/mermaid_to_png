@@ -20,6 +20,7 @@ import { saveBlob } from '../utils/exportDiagram'
 
 const props = defineProps<{
   library: DocumentLibrary
+  sample?: WorkDocument
   status: string
   disabled: boolean
   sync: DavSync
@@ -53,7 +54,7 @@ const localId = ref('')
 const documentOptions = computed(() => props.library.documents.map((doc, i) => ({
   value: doc.id, label: (i + 1) + '. ' + doc.title + (doc.id === props.library.activeId ? '（当前）' : ''), icon: FileText,
 })))
-const localDoc = computed(() => props.library.documents.find(item => item.id === localId.value))
+const localDoc = computed(() => props.sample ?? props.library.documents.find(item => item.id === localId.value))
 const name = ref('')
 const extension = computed(() => isLibrary.value ? LIBRARY_EXTENSION : MARKDOWN_EXTENSION)
 const blocked = computed(() => pending.value || props.disabled)
@@ -118,6 +119,7 @@ function submit() {
   if (!remote || !canRequest.value || action.value === 'view' || (selected.value && byName(selected.value.entry.name))) return
   void run(async signal => {
     const remove = action.value === 'remove'
+    if (!remove && (isLibrary.value ? !props.library.documents.length : !localDoc.value)) return
     const source = remove ? null : isLibrary.value
       ? serializeLibraryFile(props.library, withTrash.value) : serializeWorkDocument(localDoc.value!)
     if (action.value === 'upload') await createDav(remote, remoteName(name.value, isLibrary.value), source!, signal)
@@ -267,7 +269,7 @@ onBeforeUnmount(() => {
                   <button v-else type="button" class="quiet accent" :disabled="blocked || !canRequest" @click="inspect(item, 'view')">查看</button>
                   <FileActions v-if="!byName(item.name)" :name="item.name" :disabled="blocked || !canRequest">
                     <button v-if="!isLibraryName(item.name) && canLink" type="button" @click="inspect(item, 'view')"><Eye :size="14" />查看</button>
-                    <button type="button" @click="inspect(item, 'update')"><CloudUpload :size="14" />更新远端文件</button>
+                    <button type="button" :disabled="!!sample && isLibraryName(item.name)" @click="inspect(item, 'update')"><CloudUpload :size="14" />更新远端文件</button>
                     <hr />
                     <button type="button" class="danger" @click="inspect(item, 'remove')"><Trash2 :size="14" />删除远端文件</button>
                   </FileActions>
@@ -302,7 +304,7 @@ onBeforeUnmount(() => {
           <p v-if="action === 'upload'">只上传这一次。后续编辑不会修改此备份，也不会改变现有同步关联。</p>
           <div v-if="action === 'upload'" class="choice" role="group" aria-label="上传范围">
             <button v-for="all in [false, true]" :key="String(all)" type="button" :aria-pressed="isLibrary === all"
-              :disabled="blocked" @click="isLibrary = all; suggestName()">{{ all ? '全部文档' : '单份文档' }}</button>
+              :disabled="blocked || (all && !!sample)" @click="isLibrary = all; suggestName()">{{ all ? '全部文档' : '单份文档' }}</button>
           </div>
           <template v-if="isLibrary">
             <p>包含全部 {{ library.documents.length }} 份文档及出图设置，不含 AI 或 WebDAV 配置。</p>
@@ -310,6 +312,7 @@ onBeforeUnmount(() => {
               <input v-model="withTrash" type="checkbox" :disabled="blocked" />同时上传回收站中的 {{ library.trash.length }} 份文档
             </label>
           </template>
+          <p v-else-if="sample">当前为首页示例，可单独上传。保存到本地后可备份全部文档。</p>
           <div v-else class="document-source"><span>选择本地文档</span>
             <StudioSelect v-model="localId" label="选择本地文档" :disabled="blocked" :options="documentOptions"
               @update:model-value="suggestName" />

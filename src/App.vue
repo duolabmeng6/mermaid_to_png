@@ -274,7 +274,6 @@ function isFirstVisit() {
   } catch { return false }
 }
 const welcome = ref(isFirstVisit())
-watch(code, () => { welcome.value = false })
 function firstNode(source: string, id: string, title: string) {
   if (!canStart.value) return
   updateSource(source)
@@ -307,11 +306,8 @@ function startBlankDiagram(source: string, nameFrom?: string, canvas?: boolean) 
   if (canvas) editorCollapsed.value = true
   if (name) void documents.rename(documents.library.value.activeId, name)
 }
-const canStart = computed(() => {
-  const doc = documents.active.value
-  return welcome.value && code.value === defaultDiagramCode && doc?.title === '我的图表'
-    && !doc.sync && !doc.pendingUpload && !doc.revisions?.length && !isExporting.value
-})
+const canStart = computed(() => welcome.value && !!documents.active.value &&
+  !documents.listedLibrary.value.documents.length && !isExporting.value)
 watch(documentId, (id, previous) => {
   if (previous !== 'legacy') {
     sourceOnly.value = false
