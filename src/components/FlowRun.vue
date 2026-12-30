@@ -143,7 +143,7 @@ watch(steps, () => nextTick(() => {
     </div>
     <div v-else class="main">
       <div class="left">
-        <FlowCanvas ref="canvas" :image="image" :graph="run" :nodes="nodes" :links="links" :current="current" default-mark="muted" follow
+        <FlowCanvas ref="canvas" :image="image" :graph="run" :nodes="nodes" :links="links" :current="current" default-mark="muted" :branches="options"
           @mismatch="error = '有部分节点或连线无法与源码一一对应，请检查当前图表后再试。'" @node="visitNode" @link="choose" />
         <div class="legend">
           <span><i></i>当前</span><span><i></i>已走过</span><span><i></i>可选择</span>

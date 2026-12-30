@@ -12,7 +12,7 @@ const props = defineProps<{
   links?: ReadonlyMap<number, string>
   current?: string
   defaultMark?: 'muted'
-  follow?: boolean
+  branches?: readonly number[]
   compact?: boolean
 }>()
 const emit = defineEmits<{ mismatch: []; node: [id: string]; link: [index: number] }>()
@@ -34,7 +34,9 @@ const style = computed(() => ({
   transform: 'translate(' + offset.value.x + 'px,' + offset.value.y + 'px) scale(' + zoom.value + ')',
 }))
 
+let automatic = false
 function fit(follow = false) {
+  automatic = follow
   const view = stage.value!
   const { width, height } = props.image.dimensions
   if (!view.clientWidth || !view.clientHeight) return
@@ -44,6 +46,7 @@ function fit(follow = false) {
   offset.value = { x: (view.clientWidth - width * zoom.value) / 2, y: (view.clientHeight - (props.compact ? 0 : 42) - height * zoom.value) / 2 }
 }
 function scale(factor: number, x?: number, y?: number) {
+  automatic = false
   const view = stage.value!
   const old = zoom.value
   zoom.value = Math.min(5, Math.max(Math.min(old, .05), old * factor))
@@ -69,12 +72,31 @@ function focusNode(id?: string, center = false) {
 function focusElement(node: SVGElement, center: boolean, line = false) {
   if (!stage.value) return
   const view = stage.value.getBoundingClientRect()
-  const rect = node.getBoundingClientRect()
+  let rect = node.getBoundingClientRect()
+  let ratio = center ? Math.max(1, zoom.value) / zoom.value : 1
+  const { branches, current, graph } = props
+  // Include outgoing labels and targets when they fit. A distant return edge
+  // must not shrink the entire chart, or undo a manual zoom.
+  if (elements && graph && branches && branches.length > 1 && node.dataset.id === current) {
+    let { left, top, right, bottom } = rect
+    for (const i of branches) {
+      for (const part of [elements.nodes.get(graph.edges[i].to), elements.links.get(i)?.[1]]) {
+        if (!part) continue
+        const r = part.getBoundingClientRect()
+        left = Math.min(left, r.left); top = Math.min(top, r.top)
+        right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom)
+      }
+    }
+    const fit = Math.min((view.width - 48) / (right - left), (view.height - 90) / (bottom - top))
+    if (fit >= 1 || (automatic && fit * zoom.value >= .65)) {
+      rect = new DOMRect(left, top, right - left, bottom - top)
+      ratio = Math.min(1, fit)
+    }
+  }
   if (!center && rect.left >= view.left + 24 && rect.right <= view.right - 24 &&
       rect.top >= view.top + 24 && rect.bottom <= view.bottom - 62) return
-  const target = center ? Math.max(1, zoom.value) / zoom.value : 1
-  const ratio = line ? Math.min(target, Math.max(1, view.width - 48) / (rect.width || 1),
-    Math.max(1, view.height - 48) / (rect.height || 1)) : target
+  if (line) ratio = Math.min(ratio, Math.max(1, view.width - 48) / (rect.width || 1),
+    Math.max(1, view.height - 48) / (rect.height || 1))
   zoom.value *= ratio
   offset.value = {
     x: view.width / 2 - (rect.left - view.left - offset.value.x + rect.width / 2) * ratio,
@@ -114,7 +136,7 @@ function paint() {
   for (const [i, group] of elements.links) for (const el of group) mark(el, links?.get(i))
 }
 function reset() {
-  fit(props.follow)
+  fit(!!props.branches)
   if (props.current) requestAnimationFrame(() => focusNode(props.current))
 }
 function index() {

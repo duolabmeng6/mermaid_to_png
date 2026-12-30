@@ -99,6 +99,51 @@ await studio(async ({ page, button, editor, load, shot }) => {
   assert.equal(await editor.inputValue(), expense)
   assert.equal(await page.locator('.diagram [data-mark]').count(), 0)
 
+  // Forecast both destinations of a fork, even after a return path.
+  await load(`flowchart TD
+  N1["员工填报差旅费用"]
+  N2{"部门主管审批"}
+  N3{"财务核验票据"}
+  N4["补交缺失材料"]
+  N5["出纳付款"]
+  N6["完成报销"]
+  N1 --> N2
+  N2 -->|"通过"| N3
+  N2 -->|"驳回"| N4
+  N4 -->|"重新提交"| N2
+  N3 -->|"合规"| N5
+  N3 -->|"需要补正"| N4
+  N5 --> N6`)
+  await begin()
+  const visibleFork = async () => {
+    await at('部门主管审批')
+    await dialog.evaluate(root => new Promise(resolve => requestAnimationFrame(() => resolve())))
+    const missing = await dialog.locator('.stage').evaluate(stage => {
+      const view = stage.getBoundingClientRect()
+      const bar = stage.parentElement.querySelector('.tools').getBoundingClientRect()
+      return [...stage.querySelectorAll('g.node[data-mark="current"],g.node[data-mark="option"],g.edgeLabel[data-mark="option"]')]
+        .filter(el => {
+          const r = el.getBoundingClientRect()
+          return r.left < view.left || r.right > view.right || r.top < view.top || r.bottom > bar.top
+        }).map(el => el.textContent)
+    })
+    assert.deepEqual(missing, [])
+  }
+  await button('下一步').click()
+  await visibleFork()
+  await shot('approval-choices')
+  await page.keyboard.press('2')
+  await at('补交缺失材料')
+  await button('下一步').click()
+  await visibleFork()
+  await dialog.getByRole('button', {name:'放大图表'}).click()
+  const zoom = dialog.getByRole('button', {name:'恢复原始大小'})
+  const percent = await zoom.textContent()
+  await page.keyboard.press('1')
+  await at('财务核验票据')
+  assert.equal(await zoom.textContent(), percent)
+  await button('退出演练').click()
+
   await load('flowchart TD\nA -->|急件| B\nA -->|普通| B\nC --> B')
   await begin()
   await dialog.locator('g.node[data-id="A"]').click()
