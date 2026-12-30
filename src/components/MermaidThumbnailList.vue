@@ -107,7 +107,7 @@ watch([keys, nearby], ([next, visible], [previous], cleanup) => {
 
 // Only share an exact, fully loaded SVG. A fold change or a scrolled-out
 // thumbnail must use the normal export path. Key images by URL so a delayed
-// worker retry never repaints a different document through a recycled <img>.
+// export never reads a different document through a recycled <img>.
 function imageFor(index: number, svg: string) {
   const item = thumbnails.get(keys.value[index])
   if (item?.svg !== svg) return
@@ -120,7 +120,7 @@ function imageFor(index: number, svg: string) {
 let pending: number
 function prepareZip(scale: PngScale, padding: PngPadding, delay?: number) {
   clearTimeout(pending)
-  if (delay === undefined || props.isExporting || typeof OffscreenCanvas === 'undefined') return
+  if (delay === undefined || props.isExporting || !HTMLCanvasElement.prototype.toBlob) return
   const sources = keys.value, color = props.backgroundColor
   let canvas: HTMLCanvasElement | undefined
   let index = 0, remaining = 8_000_000

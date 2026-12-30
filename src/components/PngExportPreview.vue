@@ -171,7 +171,7 @@ function open() {
   scale.value = next.scale
   padding.value = next.padding
   // Start decoding before mounting the controls. Keep the launcher focusable
-  // so Escape can return to it even while the worker is still encoding.
+  // so Escape can return to it even while encoding the image.
   if (reuse) resetActions()
   else void renderPreview()
   return show(() => !props.disabled)

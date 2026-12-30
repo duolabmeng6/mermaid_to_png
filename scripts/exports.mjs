@@ -207,27 +207,21 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     window.released = new Set()
     const revoke = URL.revokeObjectURL
     URL.revokeObjectURL = url => { window.released.add(url); revoke(url) }
-    const seen = new WeakSet()
-    const post = Worker.prototype.postMessage
-    Worker.prototype.postMessage = function (data, ...args) {
-      if (data?.image instanceof ImageBitmap) {
-        window.batchEncoders?.add(this)
-        if (window.pngFailure === 'late') {
-          data.image.close()
-          setTimeout(() => this.dispatchEvent(new MessageEvent('messageerror')), 50)
-          return
-        }
-        if (!seen.has(this)) {
-          seen.add(this)
-          this.addEventListener('message', e => { if (e.data?.blob instanceof Blob) window.encodes++ })
-        }
-      }
-      return post.call(this, data, ...args)
-    }
     const native = HTMLCanvasElement.prototype.toBlob
-    HTMLCanvasElement.prototype.toBlob = function (...args) {
+    HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
       window.encodes++
-      return native.apply(this, args)
+      if (window.pngFailure !== 'late') return native.call(this, callback, ...args)
+      const job = window.snapshot++
+      // Hold the first result until a later snapshot from this canvas is ready.
+      return native.call(this, blob => {
+        const done = () => { window.finished.push(job); callback(blob) }
+        if (!job && !window.finished.length) window.held = done
+        else {
+          done()
+          window.held?.()
+          window.held = undefined
+        }
+      }, ...args)
     }
   })
   const labels = ['甲', '乙', '甲']
@@ -316,7 +310,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     standalone.push(await download(link))
     await close()
   }
-  if (await page.evaluate(() => typeof OffscreenCanvas !== 'undefined')) {
+  {
     await load(mixed('按下后移开'))
     await page.locator('.thumbnail-svg').nth(4).waitFor()
     await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
@@ -340,7 +334,6 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
   const before = await page.evaluate(() => {
     window.drawnThumbnails = new Set()
-    window.batchEncoders = new Set()
     Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 4 })
     const draw = CanvasRenderingContext2D.prototype.drawImage
     CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
@@ -353,36 +346,35 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   assert.equal(await page.evaluate(() => window.encodes) - before, new Set(syntax).size)
   assert.equal(await page.evaluate(() => window.drawnThumbnails.size), new Set(syntax).size)
   assert.deepEqual(Object.values(cold).map(bytes => Buffer.from(bytes)), standalone)
-  const workers = await page.evaluate(() => window.batchEncoders.size)
-  if (workers) assert.equal(workers, 2)
   console.log('Cold transparent batch matches standalone PNGs and coalesces duplicate diagrams')
-  // Force late errors after the batch has reused the same drawing
-  // surface, then simulate a browser without workers. Every original
-  // diagram must be repainted rather than exporting the latest snapshot.
+  // Complete snapshots out of order, then block or disable workers entirely.
+  // Every entry must still have the original pixels and source order.
   for (const mode of ['late', 'denied', 'unsupported']) {
     await page.evaluate(mode => {
       window.pngFailure = mode
-      if (mode === 'denied') {
+      if (mode === 'late') {
+        window.snapshot = 0
+        window.finished = []
+      } else if (mode === 'denied') {
         window.savedWorker = window.Worker
         window.Worker = class { constructor() { throw new DOMException('Denied', 'SecurityError') } }
       } else if (mode === 'unsupported') window.Worker = undefined
     }, mode)
     await load(mixed(mode))
     const fallback = unzipSync(await download(zip))
+    if (mode === 'late') assert.ok(await page.evaluate(() => window.finished.indexOf(0) > 0))
     assert.deepEqual(Object.values(fallback).map(bytes => Buffer.from(bytes)), standalone)
   }
   await page.evaluate(() => {
     window.Worker = window.savedWorker
     window.pngFailure = ''
-    window.batchEncoders.clear()
     Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 2 })
   })
   await load(mixed('低配设备'))
   const serial = unzipSync(await download(zip))
   assert.deepEqual(Object.values(serial).map(bytes => Buffer.from(bytes)), standalone)
-  if (workers) assert.equal(await page.evaluate(() => window.batchEncoders.size), 1)
   await page.evaluate(() => { delete navigator.hardwareConcurrency })
-  console.log('Late encoder errors and missing workers preserve every PNG in the batch')
+  console.log('Reordered callbacks and missing workers preserve every PNG in the batch')
   const items = fc.array(
     fc.record({ count: fc.integer({ min: 2, max: 6 }), dir: directions, bad: fc.boolean() }),
     { minLength: 3, maxLength: 7 },

@@ -629,8 +629,14 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
     }
   }
   try {
+    let started = performance.now()
     for (const [position, diagram] of batch.entries()) {
       if (queue.length === 4) await writeNext()
+      // Let the progress bar paint during a burst of synchronous canvas snapshots.
+      else if (position && !document.hidden && performance.now() - started > 7) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        started = performance.now()
+      }
       if (limitError) break
       try {
         const { exportSvg, dimensions } = await renderMermaidDiagram(diagram.code, palette, direction, sizing, { priority: 'export' })
