@@ -35,7 +35,7 @@ import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { ExportBackground } from '../types/diagram'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
-import { previewSourceLine, sourceSpan } from '../utils/previewSource'
+import { lineAtOffset, previewSourceLine, sourceSpan } from '../utils/previewSource'
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
@@ -404,48 +404,52 @@ function handleNodeDialogShortcut(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey || (step && !event.shiftKey)) && event.key === 'Enter') { event.preventDefault(); submitNodeDialog() }
 }
 
-function locateNode(id: string) {
+function locateNode(id: string, search = false) {
   if (!isDiagramInteractionCurrent()) return
-  const node = findEditableNodeById(id)
+  const node = editableNodes.value.get(id)
   if (!node) return
   setNodeSelection(id)
-  node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
+  if (search) {
+    if (!isFullscreen.value) props.commands.previewLine(lineAtOffset(props.activeDiagramCode, node.offset), true)
+    // Only a tiny auto-fit view needs magnification. Preserve manual zoom and locks.
+    if (previewZoom.value === 'fit' && (getPaintedDiagramRect()?.scale ?? 1) < 0.75)
+      return updatePreviewZoom(1, node.element)
+  }
+  node.element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
   rememberPreviewPosition()
 }
+
+function searchTarget(index: number) {
+  const match = searchMatches.value[index]
+  if (!match || !isDiagramInteractionCurrent()) return
+  const source = props.activeDiagramCode
+  if ('id' in match) return { source, id: match.id }
+  return foldedBranches.value.size ? revealMindmapNode(source, match.index) : { source, id: 'node_' + match.index }
+}
+
 function zoomFromMenu(value: number | 'fit' | 'lock') {
   if (value === 'lock') return void toggleViewLock()
-  const matches = searchMatches.value
-  const match = matches[searchIndex.value < 0 && matches.length === 1 ? 0 : searchIndex.value]
-  let target: Element | undefined
-  if (value !== 'fit' && match && isDiagramInteractionCurrent()) {
-    if ('id' in match) target = findEditableNodeById(match.id)
-    else {
-      // A visible mindmap node may have a different id after a fold.
-      const found = revealMindmapNode(props.activeDiagramCode, match.index)
-      if (found?.source === props.activeDiagramCode) target = findEditableNodeById(found.id)
-    }
-  }
-  if (value === 'fit') keepEditingScale.value = false
-  updatePreviewZoom(value, target)
+  if (value === 'fit') return fitWholeChart()
+  const hit = searchTarget(searchIndex.value < 0 && searchMatches.value.length === 1 ? 0 : searchIndex.value)
+  updatePreviewZoom(value, hit?.source === props.activeDiagramCode ? findEditableNodeById(hit.id) : undefined)
 }
+
 function toggleOutlineBranch(id: string) {
   if (isDiagramInteractionCurrent()) props.commands.toggleBranch(id)
 }
 
 function locateSearchResult(direction: number) {
-  if (!searchMatches.value.length || !isDiagramInteractionCurrent()) return
-  searchIndex.value = searchIndex.value < 0
-    ? direction > 0 ? 0 : searchMatches.value.length - 1
-    : (searchIndex.value + direction + searchMatches.value.length) % searchMatches.value.length
-  const match = searchMatches.value[searchIndex.value]
-  if ('id' in match) return locateNode(match.id)
-  if (!foldedBranches.value.size) return locateNode('node_' + match.index)
-  const found = revealMindmapNode(props.activeDiagramCode, match.index)
-  if (!found) return
-  if (found.source === props.activeDiagramCode) return locateNode(found.id)
+  const count = searchMatches.value.length
+  if (!count) return
+  const index = searchIndex.value < 0 ? (direction > 0 ? 0 : count - 1)
+    : (searchIndex.value + count + direction) % count
+  const hit = searchTarget(index)
+  if (!hit) return
+  searchIndex.value = index
+  if (hit.source === props.activeDiagramCode) return locateNode(hit.id, true)
   beforeSearch.value ??= props.activeDiagramCode
-  revealId = found.id
-  props.commands.setView(found.source)
+  revealId = hit.id
+  props.commands.setView(hit.source)
 }
 
 const showDarkBackgroundWarning = computed(
@@ -1212,7 +1216,7 @@ function locateShapeSource(id: string) {
   const source = props.activeDiagramCode
   const offset = editableNodes.value.get(id)?.offset
   if (offset === undefined) emit('locateSource')
-  else props.commands.previewLine(source.slice(0, offset).split(/\r?\n/).length, false)
+  else props.commands.previewLine(lineAtOffset(source, offset), false)
 }
 
 const quickAnchor = computed(() => {
@@ -1407,10 +1411,10 @@ function fitWholeChart() {
 }
 function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string | null, relation: 'child' | 'sibling', edit = false, branchLabel?: string) {
   const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
-  const previous = props.canvasOnly && parent && keepEditingScale.value && previewZoom.value === 'fit' && props.preview
-    ? (getPaintedDiagramRect()?.width ?? 0) / props.preview.dimensions.width : 0
+  const previous = props.canvasOnly && parent && keepEditingScale.value && previewZoom.value === 'fit'
+    ? getPaintedDiagramRect()?.scale : undefined
   const id = props.commands.insertNode(shape, label, parent, relation, edit, branchLabel)
-  if (id && previous > 0) previewZoom.value = previous
+  if (id && previous) previewZoom.value = previous
   draftAnchor = id && locked.value && edit && parent && before ? { parent, before } : undefined
   if (id) pendingNode = { id, insertion: { parent, before, edit } }
   return id
@@ -1787,7 +1791,7 @@ watch(
     clearOffset()
     prepareEditableNodes()
     if (nextSvg && previousSvg) restorePreviewPosition()
-    if (revealId) { locateNode(revealId); revealId = undefined }
+    if (revealId) { locateNode(revealId, true); revealId = undefined }
     if (historyNodeAnchor !== undefined) {
       pendingNode = undefined
       for (const anchor of historyNodeAnchor) {

@@ -31,7 +31,7 @@ export function usePreviewViewport(
     if (!stage || !box || !props.preview) return
     cancelPendingZoomAnchor()
     const revision = zoomAnchorRevision
-    if (previewZoom.value === 'fit') previewZoom.value = box.width / props.preview.dimensions.width
+    if (previewZoom.value === 'fit') previewZoom.value = box.scale
     // Leave scroll room on both sides so smaller diagrams can stay anchored too.
     lockPadding.value = locked.value ? '' : viewportPadding(stage)
     clearOffset()
@@ -153,8 +153,7 @@ export function usePreviewViewport(
     return {
       left: box.left + (box.width - width) / 2,
       top: box.top + (box.height - height) / 2,
-      width,
-      height,
+      width, height, scale,
     }
   }
 
@@ -194,10 +193,7 @@ export function usePreviewViewport(
     if (!paintedRect || !stage) return
 
     event.preventDefault()
-    const currentZoom =
-      typeof previewZoom.value === 'number'
-        ? previewZoom.value
-        : paintedRect.width / props.preview.dimensions.width
+    const currentZoom = previewZoom.value === 'fit' ? paintedRect.scale : previewZoom.value
     const nextZoom = getNextPreviewZoom(
       currentZoom,
       event.deltaY,

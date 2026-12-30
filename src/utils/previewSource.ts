@@ -31,9 +31,11 @@ export function sourceSpan(hit: Element | null, ranges?: ReadonlyMap<string, Sou
   return ast ? ranges.get(ast) : undefined
 }
 
+export const lineAtOffset = (source: string, offset: number) => countBreaks(source.slice(0, offset)) + 1
+
 // One-based line inside the currently rendered block. Never guess between identical labels.
 export function previewSourceLine(source: string, event: MouseEvent, nodeOffset?: number, target = event.target) {
-  if (nodeOffset !== undefined) return countBreaks(source.slice(0, nodeOffset)) + 1
+  if (nodeOffset !== undefined) return lineAtOffset(source, nodeOffset)
   if (!(target instanceof Element) || !target.closest('.diagram svg')) return
   if (/^json\s/i.test(source)) return Number(target.closest('[data-json-line]')?.getAttribute('data-json-line')) || undefined
   const edge = edgeAtPointer(event)

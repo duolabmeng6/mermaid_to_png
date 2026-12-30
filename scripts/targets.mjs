@@ -300,6 +300,35 @@ await studio(async ({ page, node, load, shot }) => {
     await visible('N8', '2/3')
     await field.press('Escape')
   }
+  // A tiny auto-fit hit should be readable without having to learn zoom first.
+  const wide = 'flowchart TD\n' + labels.map((text, i) => '  A --> D' + i + '[' + text + ']').join('\n')
+  await load(wide)
+  const size = async () => (await node('D1').boundingBox()).height
+  const tiny = await size()
+  assert.ok(tiny < 20)
+  const selection = () => page.locator('.code-input').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))
+  await field.fill('核对')
+  await field.press('Enter')
+  await visible('D1', '1/3')
+  assert.ok(await size() > 32)
+  assert.equal(await selection(), 'A --> D1[核对供应商]')
+  await field.press('Shift+Enter')
+  await visible('D13', '3/3')
+  assert.equal(await selection(), 'A --> D13[核对收款账户]')
+  assert.ok(await field.evaluate(el => el === document.activeElement))
+  await shot('search-readable')
+  await page.getByRole('button', { name: '重新适应窗口' }).click()
+  await visible('D13', '3/3')
+  assert.ok(Math.abs(await size() - tiny) < 1)
+  for (const preset of ['lock', '0.5']) {
+    await pick(zoom, preset)
+    const manual = await size()
+    await field.press('Enter')
+    await visible('D1', '1/3')
+    assert.ok(Math.abs(await size() - manual) < 1)
+    await pick(zoom, 'fit')
+    await field.press('Shift+Enter')
+  }
   console.log('Dropdown zoom · current search hit remains visible with one or multiple hits, vertical and horizontal OK')
 })
 
