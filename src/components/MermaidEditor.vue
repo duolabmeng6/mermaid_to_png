@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { lazyDialog } from '../composables/useLazyDialog'
+import { ExampleGallery } from './studioDialogs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Code2, History, LayoutGrid, LoaderCircle, Trash2 } from '@lucide/vue'
 import { countBreaks } from '../utils/extractMermaidBlocks'
@@ -8,9 +8,6 @@ import type { EditorHistory, EditorSnapshot } from '../utils/editorSessions'
 import type { GalleryView } from './ExampleGallery.vue'
 import type { DiagramExample } from '../types/diagram'
 
-const loadGallery = () => import('./ExampleGallery.vue')
-const ExampleGallery = lazyDialog(loadGallery)
-const prepareGallery = () => loadGallery().catch(() => {})
 const exampleCount = Number(import.meta.env.STUDIO_GALLERY_COUNT)
 const browsing = ref(false)
 let lastView: GalleryView | undefined
@@ -266,7 +263,7 @@ watch(() => props.modelValue, value => {
     <div id="editor-content" v-show="!collapsed" class="editor-content">
       <div class="example-bar">
         <button type="button" class="example-label" aria-haspopup="dialog" aria-label="快速示例" title="搜索并试用示例，确认替换前不会修改当前文档"
-          @pointerenter.once="prepareGallery" @focus.once="prepareGallery" @click="openGallery()">
+          @pointerenter.once="ExampleGallery.prepare" @focus.once="ExampleGallery.prepare" @click="openGallery()">
           <LayoutGrid :size="15" /><span>快速示例</span><b class="example-count">{{ exampleCount }}</b>
         </button>
         <ExampleGallery v-if="browsing" :resume="lastView" @close="browsing = false" @choose="tryExample" />

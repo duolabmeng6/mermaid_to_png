@@ -5,13 +5,19 @@ import OpeningDialog from '../components/OpeningDialog.vue'
 // load. A late response fills only its own instance and caches the component.
 export function lazyDialog<T extends Component>(load: () => Promise<{ default: T }>) {
   let cached: T | undefined
-  return defineComponent((_, { attrs, slots }) => {
+  const resolve = () => load().then(module => cached = module.default)
+  const view = defineComponent((_, { attrs, slots }) => {
     const tool = shallowRef<T | undefined>(cached)
     const failed = ref(false)
-    if (!cached) load().then(module => { tool.value = cached = module.default }, () => { failed.value = true })
+    if (!cached) resolve().then(component => { tool.value = component }, () => { failed.value = true })
     return () => tool.value ? h(tool.value, attrs, slots)
       : h(OpeningDialog, { failed: failed.value, onClose: (attrs.onClose ?? attrs.onCancel) as () => void })
   }, { inheritAttrs: false }) as unknown as T
+  return Object.assign(view, {
+    prepare() {
+      if (!cached) resolve().catch(() => {})
+    },
+  })
 }
 
 /** Mount controls before showModal so native focus and Escape work on first use. */

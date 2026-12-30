@@ -1,6 +1,7 @@
 import { chineseExamples } from './chineseExamples.ts'
 import { diagramExamples } from './examples.ts'
 
+export const initialPreviews = 16
 const samples = [
   ["常用","er","ER 图","erDiagram\n  员工 ||--o{ 报销单 : 提交\n  报销单 ||--|{ 报销明细 : 包含\n  员工 {\n    int 员工编号 PK\n    string 姓名\n  }\n  报销单 {\n    int 单据编号 PK\n    int 员工编号 FK\n  }\n  报销明细 {\n    int 单据编号 FK\n    string 费用类型\n    decimal 金额\n  }"],
   ["常用","markdown","Markdown 多图","# 订单跟踪\n\n## 订单流程\n提交后检查库存。\n\n```mermaid\nflowchart LR\n  A[提交] --> B[检查库存] --> C[发货]\n```\n\n## 订单状态\n\n```mermaid\nstateDiagram-v2\n  待支付 --> 已支付\n  已支付 --> 已发货\n  待支付 --> 已取消\n```"],

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ExampleGallery } from './studioDialogs'
 import { plainDiagram } from "../utils/plainDiagram"
 import { computed, ref, nextTick } from 'vue'
 import { flowDocumentTitle, MAX_TITLE_LENGTH } from '../utils/workDocuments'
@@ -71,7 +72,7 @@ function create() {
       <div class="choices">
         <button ref="trigger" :disabled="disabled" @click="naming = true; nextTick(() => field?.focus())"><Workflow />画流程图</button>
         <button :disabled="disabled" @click="$emit('start', 'mindmap')"><Network />画思维导图</button>
-        <button @click="$emit('templates')"><LayoutGrid />挑选模板</button>
+        <button @pointerenter.once="ExampleGallery.prepare" @focus.once="ExampleGallery.prepare" @click="$emit('templates')"><LayoutGrid />挑选模板</button>
         <button @click="$emit('assistant')"><Sparkles />AI 帮我画<small v-if="!configured">需配置</small></button>
       </div>
       <textarea v-model="text" rows="2" maxlength="12000" aria-label="文字绘图" placeholder="输入文字，离线绘图。例：提交申请 → 主管审批 → 财务打款" @input="hint = ''" />

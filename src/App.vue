@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SourceDialog } from './components/studioDialogs'
 import { lazyDialog } from './composables/useLazyDialog'
 import { encodeImageDocument } from './utils/editableImage'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
@@ -456,7 +457,6 @@ async function useTextDiagram(copy: boolean) {
   else showToast(copy ? '已另存副本，原文未修改' : '已生成图表，原文已存入版本历史', 'success', !copy)
 }
 
-const SourceDialog = lazyDialog(() => import('./components/SourceDialog.vue'))
 const sourceAction = shallowRef<DiagramExample | 'history' | 'clear'>()
 function openSourceAction(action: NonNullable<typeof sourceAction.value>) {
   if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return

@@ -37,6 +37,17 @@ try {
   assert.equal(await cards.count(), 123)
   assert.equal(await page.locator('.example-count').innerText(), '123')
   assert.equal(await gallery.getByRole('status').innerText(), '123 个示例')
+  // Exercise lazy scrolling before the complete offline asset check.
+  for (const card of [cards.first(), cards.last(), cards.first()]) {
+    await card.scrollIntoViewIfNeeded()
+    const image = card.locator('img')
+    await page.waitForFunction(img => img.complete && img.naturalWidth, await image.elementHandle())
+    await image.evaluate(img => img.decode())
+    assert.ok(await card.evaluate(el => {
+      const row = el.getBoundingClientRect(), area = el.parentElement.getBoundingClientRect()
+      return row.top >= area.top - 1 && row.bottom <= area.bottom + 1 && el.querySelector('img').naturalWidth > 0
+    }))
+  }
   await cards.locator('img').evaluateAll(images => images.forEach(img => { img.loading = 'eager' }))
   await page.waitForFunction(() => {
     const images = document.querySelectorAll('.samples img')

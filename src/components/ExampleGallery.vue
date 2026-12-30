@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { LayoutGrid, Search, X } from '@lucide/vue'
+import { SourceDialog } from './studioDialogs'
 import StudioSelect from './StudioSelect.vue'
 import { chineseExamples } from '../data/chineseExamples'
-import { gallery } from '../data/gallery'
+import { gallery, initialPreviews } from '../data/gallery'
 import type { DiagramExample } from '../types/diagram'
 
 export type GalleryView = { group: string; query: string; kind: string; id: string; scroll: number }
-const { resume } = defineProps<{ creating?: boolean; resume?: GalleryView }>()
+const { creating, resume } = defineProps<{ creating?: boolean; resume?: GalleryView }>()
 const emit = defineEmits<{ close: []; choose: [sample: DiagramExample, view: GalleryView] }>()
 const dialog = ref<HTMLDialogElement>()
 const samples = ref<HTMLElement>()
@@ -58,6 +59,7 @@ const images = import.meta.glob<string>('../assets/examples/*.webp', {
   eager: true, import: 'default', query: '?url',
 })
 onMounted(() => {
+  if (!creating) (window.requestIdleCallback || requestAnimationFrame)(SourceDialog.prepare)
   if (!resume || !samples.value) return
   samples.value.scrollTop = resume.scroll
   const card = samples.value.querySelector<HTMLButtonElement>('[aria-current="true"]')
@@ -88,9 +90,9 @@ function choose(item: DiagramExample) {
       <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="selectGroup(name)">{{ name }}<span>{{ items.length }}</span></button>
     </nav>
     <div :key="group + kind + query" class="samples" ref="samples">
-      <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name"
+      <button v-for="(item, index) in filtered" :key="item.id" type="button" :aria-label="item.name"
         :aria-current="item.id === resume?.id ? 'true' : undefined" :title="byId.get(item.id)?.title" @click="choose(item)">
-        <img :loading="item.id.startsWith('cn-') ? 'lazy' : 'eager'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
+        <img :loading="index < initialPreviews ? 'eager' : 'lazy'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
         <strong>{{ item.name }}<small>{{ byId.get(item.id)?.kind || item.group }}</small></strong>
       </button>
       <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="selectGroup('全部'); query = ''">查看全部</button></p>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { modifiedAt } from '../utils/documentTime'
+import { ExampleGallery } from './studioDialogs'
 import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
@@ -118,7 +119,6 @@ watch(thumbnails, enabled => {
   try { localStorage.setItem(thumbnailKey, String(enabled)) }
   catch { /* The toggle still works for this session. */ }
 })
-const ExampleGallery = lazyDialog(() => import('./ExampleGallery.vue'))
 const choosing = ref(false)
 const picked = shallowRef<import('../types/diagram').DiagramExample>()
 const templateId = ref('blank')
@@ -670,7 +670,7 @@ async function submitAction() {
                 :aria-pressed="picked === item" @click="chooseTemplate(item)">{{ item.id }}</button>
             </div>
             <div class="office intake" role="group" aria-label="从其他内容开始">
-              <button type="button" class="pick-template" @click="choosing = true">{{ picked ? '更换模板' : '浏览全部模板' }}</button>
+              <button type="button" class="pick-template" @pointerenter.once="ExampleGallery.prepare" @focus.once="ExampleGallery.prepare" @click="choosing = true">{{ picked ? '更换模板' : '浏览全部模板' }}</button>
               <button type="button" class="pick-template" @click="openIntake('table')"><Table2 :size="15" />表格转流程图</button>
               <button type="button" class="pick-template" @click="openIntake('screenshot')"><ImagePlus :size="15" />截图识别</button>
             </div>

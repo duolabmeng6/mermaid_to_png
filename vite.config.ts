@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { gallery } from './src/data/gallery.ts'
+import { gallery, initialPreviews } from './src/data/gallery.ts'
+
+const quickImages = gallery.slice(0, initialPreviews).map(item => '/' + item.id + '.webp')
 
 // The editor, its exports and thumbnails all consume SVG. Let Mermaid 13
 // infer SVG-only formats from its existing registry, keeping every diagram.
@@ -60,7 +62,7 @@ export default defineConfig(({ mode }) => ({
         },
       },
     },
-    // Keep the original quick picks in one chunk and defer the large case collection.
-    assetsInlineLimit: file => file.includes('/assets/examples/') ? !file.includes('/cn-') : undefined,
+    // Only the first screen and a few rows ahead travel with the gallery.
+    assetsInlineLimit: file => file.includes('/assets/examples/') ? quickImages.some(path => file.endsWith(path)) : undefined,
   },
 }))

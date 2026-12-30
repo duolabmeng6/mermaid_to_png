@@ -63,6 +63,19 @@ try {
   }
   const a = await start()
   if (offline) {
+    await a.click('快速示例')
+    const cards = a.page.locator('dialog[open] .samples img')
+    await cards.first().waitFor()
+    assert.equal(await cards.count(), 123)
+    const embedded = await cards.evaluateAll(async images => {
+      for (const image of images) image.loading = 'eager'
+      await Promise.all(images.map(image => image.decode()))
+      return images.every(image => image.src.startsWith('data:image/') && image.naturalWidth > 0)
+    })
+    assert.ok(embedded)
+    await a.shot('offline-gallery')
+    await a.click('关闭示例库')
+    console.log('Offline gallery · 123 embedded thumbnails decoded without network')
     await a.click('图片排版 设置')
     const layouts = a.page.getByRole('group', { name: '排版方案' })
     const before = await a.page.locator('.diagram svg').getAttribute('id')
