@@ -330,6 +330,23 @@ describe('WebDAV 与本地写入的交错', () => {
       Array.from({ length: 8 }, (_, i) => '版本' + (10 - i)))
   })
 
+  it('表格与 SOP 草稿一次保存，默认不进入单份导出、迁移包或云端', async () => {
+    const { controls, data } = await setup()
+    const code = 'flowchart TD\n N1["报销"] --> N2["完成"]'
+    const sop = [{ nodeId: 'N1', label: '报销', owner: '周女士', description: '时限：本周五' }]
+    const writes = vi.spyOn(localStorage, 'setItem')
+    expect(await controls.createFromDiagram(code, '区域报销', { sop })).toBe(true)
+    expect(writes.mock.calls.filter(([key]) => key === LIBRARY_KEY)).toHaveLength(1)
+    const saved = parseLibrary(data.get(LIBRARY_KEY)!)
+    const file = saved.documents.find(doc => doc.id === saved.activeId)!
+    expect(file).toMatchObject({ code, sopDrafts: [{ diagram: diagramRef(extractMermaidBlocks(code), 0), rows: sop }] })
+    const { serializeLibraryFile } = await import('../utils/libraryFile')
+    const { splitDocument } = await import('../utils/davMarkdown')
+    const single = serializeWorkDocument(file)
+    for (const output of [serializeLibraryFile(saved), single, JSON.stringify(splitDocument(single))])
+      expect(output).not.toMatch(/周女士|本周五/)
+  })
+
   it('SOP 草稿只在本机保存，拒绝过期写入，不随上传、复制或迁移导出', async () => {
     const { controls, data, id, sent } = await linked()
     const diagram = diagramRef(extractMermaidBlocks(initial.code), 0)

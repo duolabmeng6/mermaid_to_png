@@ -6,11 +6,12 @@ import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { aiToolsKey } from '../composables/useAiGeneration'
 import { MAX_TITLE_LENGTH, type DocumentSettings } from '../utils/workDocuments'
 import { isSmallEdit } from '../utils/editorInteraction'
+import type { SopDraft } from '../utils/sopDraft'
 import FlowCanvas from './FlowCanvas.vue'
 
 const props = defineProps<{
   heading: string; title: string; source: string; settings?: DocumentSettings
-  instruction: string; error?: string; busy?: boolean
+  instruction: string; error?: string; busy?: boolean; sop?: SopDraft['rows']
 }>()
 const emit = defineEmits<{ close: []; created: [message: string] }>()
 const docs = inject(workDocumentsKey)!
@@ -46,16 +47,18 @@ watch([() => props.source, () => props.settings], async ([code], [previous], cle
   }
 }, { immediate: true })
 async function save(copy: boolean) {
-  if (invalid.value || (!copy && stale.value)) return
+  if (invalid.value || (!copy && (stale.value || props.sop))) return
   if (!copy && original && !confirming.value) { confirming.value = true; return }
   saving.value = true
   try {
     if (copy) {
-      if (!await docs.createFromDiagram(props.source, name.value.trim() || props.title, undefined, props.settings ?? settings)) {
+      const options = { settings: props.settings ?? settings, sop: props.sop }
+      if (!await docs.createFromDiagram(props.source, name.value.trim() || props.title, options)) {
         saveError.value = docs.status.value
         return
       }
-      emit('created', '已创建「' + docs.active.value?.title + '」，保存在本地')
+      emit('created', options.sop ? '已在本地新建文档。在「分享与交付 → SOP 文档」中恢复草稿。'
+        : '已创建「' + docs.active.value?.title + '」，保存在本地')
     } else if (!await apply(props.source, version, false)) {
       saveError.value = '无法安全写入当前图，可另存为本地文档。'
       return
@@ -74,7 +77,7 @@ async function save(copy: boolean) {
       <button type="button" aria-label="关闭" class="close" :disabled="saving" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <div class="panes">
-      <section class="input"><slot :saving="saving" /></section>
+      <section class="input"><slot :saving="saving" :confirming="confirming" /></section>
       <section class="result">
         <div class="bar"><strong>可编辑图表</strong>
           <button v-if="source" type="button" class="toggle" @click="showSource = !showSource">
@@ -98,7 +101,7 @@ async function save(copy: boolean) {
     <footer v-else>
       <template v-if="source">
         <label>新文档名称<input v-model="name" :placeholder="title" :maxlength="MAX_TITLE_LENGTH" :disabled="saving"></label>
-        <button type="button" class="button button--secondary" :disabled="invalid || stale" @click="save(false)">
+        <button type="button" class="button button--secondary" :disabled="invalid || stale || !!sop" :title="sop ? '本机 SOP 草稿仅随新建文档保存' : undefined" @click="save(false)">
           {{ stale ? '原稿已变化' : original ? '替换当前图…' : '插入当前文档' }}
         </button>
         <button type="button" class="button button--primary" :disabled="invalid" @click="save(true)"><FilePlus2 :size="16" />新建本地文档</button>

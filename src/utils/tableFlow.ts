@@ -11,7 +11,7 @@ const conditionNames = /^(?:条件|判断条件|流转条件|分支(?:条件)?|�
 
 const serialName = /^(?:序号|序列号|编号|行号|序数|No\.?|Index|#)$/i
 const explanation = /^(?:(?:填表|使用|操作|填写|导入|模板)?说明|工作表仅作样例|请切换至|instructions?\b|readme\b)/i
-function headerName(cell: string) {
+export function headerName(cell: string) {
   return cell.replace(/^[*_]+|[*_]+$/g, '').replace(/\s+/g, '')
 }
 
@@ -136,7 +136,7 @@ export function tableFlow(table: FlowTable, header = table.header, columns = tab
     '  ' + id + (branches > 1 ? '{"' : '["') + escapeCell(text) + (branches > 1 ? '"}' : '"]'))
   const code = ['flowchart TD', ...definitions, ...edges].join('\n')
   if (code.length > 50_000) throw new Error('图表过大，请缩短步骤文字或分批导入。')
-  return { code, nodes: nodes.size, edges: edges.length, duplicates, first: nodes.keys().next().value! }
+  return { code, steps: nodes, nodes: nodes.size, edges: edges.length, duplicates, first: nodes.keys().next().value! }
 }
 
 // Don't reinterpret arbitrary prose, a code block, or a tab-indented outline.

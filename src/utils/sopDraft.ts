@@ -10,13 +10,17 @@ export interface SopDraft {
   rows: Pick<SopStep, 'nodeId' | 'label' | 'owner' | 'description'>[]
 }
 
+export function fitsSopRow(row: SopDraft['rows'][number]) {
+  return typeof row.owner === 'string' && row.owner.length <= 80 &&
+    typeof row.description === 'string' && row.description.length <= 2000
+}
+
 export function validSopDraft(draft: SopDraft) {
   return !!draft && typeof draft.id === 'string' && !!draft.id && validRef(draft.diagram) &&
     (draft.title === undefined || (typeof draft.title === 'string' && draft.title.length <= 120)) &&
     typeof draft.purpose === 'string' && draft.purpose.length <= 1500 &&
     Array.isArray(draft.rows) && draft.rows.every(row => row && typeof row.nodeId === 'string' &&
-      typeof row.label === 'string' && typeof row.owner === 'string' && row.owner.length <= 80 &&
-      typeof row.description === 'string' && row.description.length <= 2000)
+      typeof row.label === 'string' && fitsSopRow(row))
 }
 
 export function draftForDiagram(drafts: SopDraft[] | undefined, blocks: MermaidBlock[], index: number) {

@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { FileUp, Table2, Workflow } from '@lucide/vue'
 import { flowDocumentTitle } from '../utils/workDocuments'
 import { columnWarning, maxTableLength, readFlowTable, tableFlow, type FlowColumns } from '../utils/tableFlow'
+import { tableSop } from '../utils/tableSop'
 import type { Workbook } from '../utils/workbook'
 import DiagramIntake from './DiagramIntake.vue'
 import StudioSelect from './StudioSelect.vue'
@@ -39,9 +40,10 @@ const choices = computed(() => Array.from({ length: table.value?.width ?? 0 }, (
   return { value: i, label: name ? (i + 1) + ' · ' + name : '第 ' + (i + 1) + ' 列' }
 }))
 const roles = { from: '步骤', to: '下一步', condition: '条件' } as const
+const includeSop = ref(false)
 const confirmed = ref(false)
 const warning = computed(() => table.value && columnWarning(table.value, header.value, fields.value, workbook.value?.names[sheet.value]))
-watch([table, fields, header, sheet, workbook], () => { confirmed.value = false })
+watch([table, fields, header, sheet, workbook], () => { confirmed.value = includeSop.value = false })
 const needsCheck = computed(() => !confirmed.value && !!warning.value)
 const sample = computed(() => {
   const columns = fields.value
@@ -58,6 +60,7 @@ const result = computed(() => {
   catch (e) { return { error: (e as Error).message } }
 })
 const flow = computed(() => result.value.flow)
+const notes = computed(() => flow.value && header.value ? tableSop(table.value!.rows, fields.value!, flow.value.steps) : undefined)
 const title = computed(() => flow.value ? flowDocumentTitle(flow.value.first) : '表格流程图')
 function reset(text: string) {
   raw.value = text
@@ -97,11 +100,11 @@ onMounted(() => read(props.file))
 </script>
 
 <template>
-  <DiagramIntake heading="表格转流程图" :source="flow?.code ?? ''" :title="title" :busy="loading"
+  <DiagramIntake heading="表格转流程图" :source="flow?.code ?? ''" :title="title" :busy="loading" :sop="includeSop ? notes?.rows : undefined"
     :error="fileError || parsed.error || result.error" instruction="在本地转换 · 同名步骤自动合并，多条去向生成判断节点"
     @close="$emit('close')" @created="$emit('created', $event)">
     <template #icon><Table2 :size="21" /></template>
-    <template #default="{ saving }">
+    <template #default="{ saving, confirming }">
       <div class="line">
         <strong>粘贴表格或选择 Excel 文件</strong>
         <input ref="picker" hidden type="file" accept=".xlsx,.csv,.tsv,.md,.txt" @change="read(picker?.files?.[0])" />
@@ -136,6 +139,10 @@ onMounted(() => read(props.file))
         <span class="sample" :title="sample">{{ sample }}</span>
         {{ flow.nodes }} 个节点 · {{ flow.edges }} 条连线{{ flow.duplicates ? ' · 已合并 ' + flow.duplicates + ' 行重复关系' : '' }}
       </div>
+      <div v-if="notes?.error" class="check" role="status">{{ notes.error }}仍可单独生成图表。</div>
+      <label v-else-if="notes?.rows">
+        <input v-model="includeSop" type="checkbox" :disabled="saving || confirming">新建时将{{ notes.fields }}带入本机 SOP 草稿
+      </label>
     </template>
     <template #empty>
       <Workflow :size="31" color="#6965df" />

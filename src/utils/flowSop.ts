@@ -19,7 +19,7 @@ export interface Sop {
   warnings: string[]
 }
 
-function namedRole(label: string) {
+export function namedRole(label: string) {
   return label.match(/^(?:【([^】]{1,16})】|([^:：\n]{1,12})[:：]|(部门主管|主管|财务经理|财务|经办人|申请人|员工|人事|部门经理)(?=提交|复核|核对|填写|审核|审批|打款|签字|付款))/)?.slice(1).find(Boolean) ?? ''
 }
 

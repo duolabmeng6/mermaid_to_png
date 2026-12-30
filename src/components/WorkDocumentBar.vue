@@ -419,7 +419,7 @@ async function submitAction() {
   const count = library.value.documents.length
   function applyAction() {
     switch (action.value) {
-      case 'create': return source ? documents.createFromDiagram(source, title.value, account)
+      case 'create': return source ? documents.createFromDiagram(source, title.value, { account })
         : newDocument(title.value, templateId.value, account, !customTitle.value)
       case 'clear': return clearDocuments()
       case 'empty': return emptyTrash()

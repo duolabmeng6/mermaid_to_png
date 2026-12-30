@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { strFromU8, unzipSync } from 'fflate'
 import { studio } from './studio.mjs'
 
 await studio(async ({ page, button, editor, ready, shot }) => {
@@ -78,4 +80,41 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   await button('撤销上一步操作').click()
   assert.equal(await editor.inputValue(), sample)
   console.log('Table → rehearsal · CSV, paste, quoted cells, validation, custom mapping, approval retry and undo OK')
+
+  await button('新建文档').click()
+  await page.locator('.action-dialog').getByRole('button', { name: '表格转流程图' }).click()
+  const expense = "序号\t环节名称\t责任人\t审批结果\t后续环节\t时限\n1\t员工填报差旅费用\t员工\t\t部门主管审批\t1 日\n2\t部门主管审批\t直属上级\t通过\t财务核验票据\t1 日\n3\t部门主管审批\t直属上级\t驳回\t补交缺失材料\t1 日\n4\t补交缺失材料\t员工\t重新提交\t部门主管审批\t3 日\n5\t财务核验票据\t财务\t合规\t出纳付款\t1 日\n6\t财务核验票据\t财务\t需要补正\t补交缺失材料\t1 日\n7\t出纳付款\t出纳\t\t完成报销\t当天\n8\t完成报销\t员工\t\t\t"
+  await input.fill(expense)
+  await preview.waitFor()
+  const localSop = dialog.getByRole('checkbox', { name: /本机 SOP 草稿/ })
+  assert.ok(!await localSop.isChecked())
+  await localSop.check()
+  assert.ok(await button('替换当前图…').isDisabled())
+  await input.fill(expense.replace('直属上级', '财务总监'))
+  await dialog.getByText(/第 4 行与同名步骤/).waitFor()
+  assert.equal(await localSop.count(), 0)
+  assert.ok(await button('新建本地文档').isEnabled())
+  await input.fill(expense)
+  assert.ok(!await localSop.isChecked())
+  await localSop.check()
+  await dialog.getByLabel('新文档名称').fill('差旅报销')
+  await shot('table-local-sop')
+  await button('新建本地文档').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.reload()
+  await ready()
+  assert.doesNotMatch(await editor.inputValue(), /直属上级|1 日|3 日/)
+  await button('分享与交付').click()
+  await button('SOP 文档').click()
+  await button('恢复草稿').click()
+  assert.equal(await page.getByLabel('第 2 步负责人').inputValue(), '直属上级')
+  assert.equal(await page.getByLabel('第 4 步操作说明').inputValue(), '时限：3 日')
+  await shot('table-sop-restored')
+  for (const format of ['Markdown', 'Word']) {
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), button('下载 ' + format).click()])
+    const data = await readFile(await file.path())
+    const body = format === 'Markdown' ? data.toString() : strFromU8(unzipSync(data)['word/document.xml'])
+    for (const detail of ['直属上级', '时限：3 日', '重新提交', '出纳付款']) assert.ok(body.includes(detail))
+  }
+  console.log('Table → local SOP · consent, conflicts, reload, Markdown and Word OK')
 })

@@ -1,5 +1,5 @@
 import type { InjectionKey } from 'vue'
-import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
+import { diagramRef, followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { plainDiagram } from '../utils/plainDiagram'
 import { assistantDocumentTitle, mindmapTitle } from '../utils/diagramTitle'
@@ -419,9 +419,16 @@ export function useWorkDocuments(
     if (replacement !== undefined) activate(next)
     return true
   }
-  function createFromDiagram(code: string, name = assistantDocumentTitle(code), account?: string, settings = content.value.settings) {
+  function createFromDiagram(code: string, name = assistantDocumentTitle(code), options: {
+    account?: string; settings?: DocumentContent['settings']; sop?: SopDraft['rows']
+  } = {}) {
     if (!code.trim()) return false
-    return addNew(createWorkDocument({ code, settings }, availableTitle(library.value.documents, name)), account)
+    const settings = options.settings ?? content.value.settings
+    const doc = createWorkDocument({ code, settings }, availableTitle(library.value.documents, name))
+    if (options.sop?.length) doc.sopDrafts = [{
+      id: crypto.randomUUID(), diagram: diagramRef(extractMermaidBlocks(code), 0), purpose: '', rows: options.sop,
+    }]
+    return addNew(doc, options.account)
   }
   function duplicate(id = library.value.activeId) {
     capture()
