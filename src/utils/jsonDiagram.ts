@@ -1,4 +1,4 @@
-interface Row { key: string; value: string; line: number; child?: Card }
+interface Row { key: string; value: string; line: number; range?: string; child?: Card }
 interface Card { size: number; rows: Row[]; height: number; span: number; width: number; column: number; title?: string; line: number }
 
 const step = 34
@@ -12,7 +12,8 @@ const width = (s: string) => Array.from(short(s)).reduce((n, c) => n + (c.charCo
 
 // Validate with the browser parser. Walk tokens in source order to retain duplicate
 // keys, exact numeric literals and the original line of every property.
-function parseCards(body: string, firstLine: number) {
+function parseCards(body: string, prefix: number) {
+  const firstLine = 2
   try { JSON.parse(body) } catch (error) {
     const where = String(error).match(/line (\d+)/)
     throw new Error('JSON 格式错误' + (where ? '，第 ' + (firstLine + Number(where[1]) - 1) + ' 行' : '') + '，请检查双引号、逗号和括号。')
@@ -40,7 +41,10 @@ function parseCards(body: string, firstLine: number) {
       if (child) children += child.span + gap
       column = Math.max(column, width(key) + 26)
       values = Math.max(values, width(value) + 26)
-      rows.push({ key, value, line: rowLine, child })
+      // Source offsets disambiguate repeated keys, escaped strings and identical
+      // values on the same line. Never round-trip a number through JS Number.
+      const range = child || raw === 'null' ? undefined : (prefix + offset) + ':' + raw.length
+      rows.push({ key, value, line: rowLine, child, range })
     }
     const size = rows.length
     if (!size) rows.push({ key: '', value: array ? '[]' : '{}', line: start })
@@ -56,15 +60,16 @@ function parseCards(body: string, firstLine: number) {
 export function jsonDiagram(source: string, id: string, dark: boolean, palette?: readonly string[]) {
   const header = /^json[ \t]*\r?\n/i.exec(source)
   if (!header) return
-  const root = parseCards(source.slice(header[0].length), 2)
+  const root = parseCards(source.slice(header[0].length), header[0].length)
   const ink = dark ? '#eff3ff' : '#202944', paper = palette?.[0] ?? (dark ? '#20283a' : '#fff')
   const rule = dark ? '#414b65' : '#e4e9f4'
   const parts: string[] = []
   let right = 0
-  function text(x: number, y: number, value: string, color: string) {
+  function text(x: number, y: number, value: string, color: string, range?: string) {
     const shown = short(value)
     const tooltip = shown === value ? '' : '<title>' + escape(value.replace(/[\x00-\x1f]/g, ' ')) + '</title>'
-    return '<text x="' + x + '" y="' + (y + 22) + '" fill="' + color + '">' + tooltip + escape(shown) + '</text>'
+    const field = range ? ' data-json-value="' + range + '"' : ''
+    return '<text' + field + ' x="' + x + '" y="' + (y + 22) + '" fill="' + color + '">' + tooltip + escape(shown) + '</text>'
   }
   function draw(card: Card, x: number, top: number, depth: number) {
     const y = top + (card.span - card.height) / 2
@@ -83,7 +88,7 @@ export function jsonDiagram(source: string, id: string, dark: boolean, palette?:
       if (rowY > y) parts.push(`<path d="M${x + 1} ${rowY}h${card.width - 2}" stroke="${rule}"/>`)
       const color = child ? (dark ? '#bac8e0' : '#62708a') : value === 'true' ? (dark ? '#50e7b8' : '#00765c') : ink
       parts.push(`<g data-json-line="${row.line}"><rect x="${x}" y="${rowY}" width="${card.width}" height="${step}" fill="transparent"/>`,
-        text(x + 12, rowY, row.key, dark ? '#b6baff' : '#514acf'), text(x + card.column, rowY, value, color), '</g>')
+        text(x + 12, rowY, row.key, dark ? '#b6baff' : '#514acf'), text(x + card.column, rowY, value, color, row.range), '</g>')
       if (child) {
         const end = x + card.width, mid = rowY + step / 2, dest = childTop + child.span / 2
         parts.push(`<path data-json-line="${row.line}" d="M${end} ${mid}C${end + 46} ${mid} ${end + 34} ${dest} ${end + 80} ${dest}" stroke="${ink}" fill="none"/>`,

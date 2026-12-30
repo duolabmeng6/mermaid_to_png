@@ -123,6 +123,7 @@ interface DiagramContextMenu {
 
 interface InlineNodeEditorState {
   text?: TextEdit
+  error?: string
   nodeId: string
   label: string
   left: number
@@ -1035,14 +1036,18 @@ function handleInlineNodeEditorKeydown(event: KeyboardEvent) {
 function saveInlineNodeLabel(restoreFocus = true) {
   const editor = inlineEditingNode.value
   if (!editor) return true
-  const label = editor.label.trim()
-  if (!label && restoreFocus) return false
+  const type = editor.text?.jsonType
+  const label = type === 'string' ? editor.label : editor.label.trim()
+  if (!label && restoreFocus && !type) return false
   if (editor.text) {
     const { original, apply } = editor.text
-    if (label && label !== editor.text.label &&
-        (!isDiagramInteractionCurrent() || !props.editPreviewText(original, /[\r\n]/.test(label) ? null : apply(label)))) {
-      inlineNodeEditorInput.value?.focus()
-      return false
+    if ((type || label) && label !== editor.text.label) {
+      const next = !type && /[\r\n]/.test(label) ? null : apply(label)
+      if (type && next == null) editor.error = type === 'boolean' ? '请填是、否、true 或 false' : '请输入数字，如 480 或 480.50'
+      if (editor.error || !isDiagramInteractionCurrent() || !props.editPreviewText(original, next)) {
+        inlineNodeEditorInput.value?.focus()
+        return false
+      }
     }
     closeInlineNodeEditor(false)
     if (restoreFocus) previewStage.value?.focus({ preventScroll: true })
@@ -2260,6 +2265,9 @@ onBeforeUnmount(() => {
       </div>
       <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
       <div v-if="inlineEditingNode" ref="keyHint" id="inline-keys" class="node-keys inline-keys">
+        <span v-if="inlineEditingNode.error" role="alert">{{ inlineEditingNode.error }}</span>
+        <span v-else-if="inlineEditingNode.text?.jsonType === 'boolean'">输入是、否、true 或 false</span>
+        <span v-else-if="inlineEditingNode.text?.jsonType === 'number'">输入数字</span>
         <span><kbd>Enter</kbd> 确认</span>
         <span v-if="!inlineEditingNode.text"><kbd>Shift + Enter</kbd> 换行</span>
         <span><kbd>Esc</kbd> 取消</span>
@@ -2322,7 +2330,7 @@ onBeforeUnmount(() => {
         class="inline-node-editor"
         :style="inlineNodeEditorStyle"
         :aria-label="inlineEditingNode.text ? '编辑图表文字' : '节点文字（内联编辑）'"
-        aria-describedby="inline-keys"
+        aria-describedby="inline-keys" :aria-invalid="!!inlineEditingNode.error" @input="inlineEditingNode.error = ''"
         maxlength="5000"
         rows="1"
         @keydown="handleInlineNodeEditorKeydown"
@@ -2946,6 +2954,9 @@ onBeforeUnmount(() => {
 }
 .diagram :deep(g[id*="-entity-"] text) { cursor: text; }
 .inline-node-editor:focus { border-color: #4f46e5; }
+.inline-node-editor[aria-invalid=true] { border-color: #be3148; }
+.inline-keys [role=alert] { color: #be3148; }
+.diagram :deep(text[data-json-value]) { cursor: text; }
 .diagram :deep(path.edge-hit-area) {
   fill: none; stroke: transparent; stroke-width: 20px; stroke-linecap: round;
   vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: context-menu; outline: none;
