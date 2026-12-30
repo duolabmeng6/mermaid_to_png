@@ -16,6 +16,7 @@ import { aiToolsKey } from './composables/useAiGeneration'
 import { useDavSync } from './composables/useDavSync'
 import { useDavConfig } from './composables/useDavConfig'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
+import DocumentTrail from './components/DocumentTrail.vue'
 import type { SettingsEntry, SettingsDestination } from './components/SystemSettings.vue'
 import { AI_SETTINGS_KEY, needsApiKey, readAiSettings, type AiSettings } from './utils/aiSettings'
 import AiAssistant from './components/AiAssistant.vue'
@@ -108,7 +109,6 @@ const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: number } | null>(null)
 const BatchNotice = defineAsyncComponent(() => import('./components/BatchNotice.vue'))
-const DocumentTrail = defineAsyncComponent(() => import('./components/DocumentTrail.vue'))
 const MermaidThumbnailList = defineAsyncComponent(() => import('./components/MermaidThumbnailList.vue'))
 const thumbnails = ref<InstanceType<typeof MermaidThumbnailList>>()
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)

@@ -52,9 +52,17 @@ await studio(async ({ page, button, load, node, editor, ready, shot }) => {
   await change(linked)
   await node('B').click()
   assert.match(await button('打开子流程').getAttribute('title'),/主管审批明细 · 复审/)
+  // A user must have a way back as soon as the child appears, even if the network drops.
+  const trail = /\/DocumentTrail(?:-[\w-]+\.js|\.vue)(?:\?.*)?$/
+  await page.route(trail, route => route.abort())
   await node('B').locator('[data-document-link]').click()
   await node('Q').waitFor()
   assert.equal(await editor.inputValue(),linked.documents[1].code)
+  assert.ok(await button('返回上级').isEnabled({ timeout: 1200 }))
+  await button('返回上级').click()
+  await node('B').waitFor()
+  assert.equal(await editor.inputValue(), front)
+  await page.unroute(trail)
   linked.activeId = parent.id
   linked.trash = linked.documents.splice(1,1)
   await change(linked)
