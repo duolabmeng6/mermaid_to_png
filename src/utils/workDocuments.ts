@@ -98,16 +98,19 @@ export function availableTitle(documents: WorkDocument[], name: string, suffix =
 
 let byName: Intl.Collator
 export type DocumentSort = 'title' | 'updatedAt'
-export function searchDocuments(documents: WorkDocument[], query: string, sort: DocumentSort, descending: boolean) {
+export function searchDocuments(documents: WorkDocument[], query: string, sort?: DocumentSort, descending = true) {
   const key = query.trim().toLowerCase()
-  const matches = documents.filter(item =>
-    !key || item.title.toLowerCase().includes(key) || item.code.toLowerCase().includes(key))
-  return matches.sort((a, b) => {
-    const order = sort === 'title'
-      ? (byName ??= new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })).compare(a.title, b.title)
-      : Date.parse(a.updatedAt) - Date.parse(b.updatedAt)
-    return descending ? -order : order
-  })
+  const matches = key ? documents.filter(item =>
+    item.title.toLowerCase().includes(key) || item.code.toLowerCase().includes(key)) : documents
+  if (!sort) return matches
+
+  // Read each sort key once, including the timezone in imported timestamps.
+  const dir = descending ? -1 : 1
+  if (sort === 'updatedAt') return matches.map(doc => ({ doc, time: Date.parse(doc.updatedAt) }))
+    .sort((a, b) => dir * (a.time - b.time)).map(item => item.doc)
+  const { compare } = byName ??= new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+  return matches.map(doc => ({ doc, title: doc.title }))
+    .sort((a, b) => dir * compare(a.title, b.title)).map(item => item.doc)
 }
 
 export function createWorkDocument(content: DocumentContent, title = '未命名文档'): WorkDocument {

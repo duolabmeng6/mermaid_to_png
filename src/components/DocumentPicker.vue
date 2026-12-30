@@ -29,8 +29,8 @@ const query = ref('')
 const cursor = ref(0)
 const loading = ref('')
 const key = computed(() => query.value.trim().toLowerCase())
-const recent = computed(() => open.value ? searchDocuments(props.documents, '', 'updatedAt', true) : [])
-const locals = computed(() => !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
+const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt'))
+const locals = computed(() => !open.value ? [] : !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
 const remote = computed(() => {
   if (!open.value) return []
   return !key.value ? entries.value : entries.value.filter(item => props.sync.titles.matches(item, key.value))

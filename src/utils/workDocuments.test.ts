@@ -11,6 +11,7 @@ import {
   parseBackup,
   parseLibrary,
   saveLibrary,
+  searchDocuments,
   serializeWorkDocument,
   type DocumentContent,
   type DocumentLibrary,
@@ -28,6 +29,27 @@ const content: DocumentContent = {
     pngPadding: 48,
   },
 }
+
+it('sorts once before filtering, including tied timestamps in different time zones', () => {
+  const entries = [
+    ['审批 10', '2026-12-15T01:00:00Z'],
+    ['审批 2', '2026-12-15T09:00:00+08:00'],
+    ['审批 3', '2026-12-14T20:01:00-05:00'],
+    ['审批 12', '2026-12-15T00:59:00Z'],
+  ]
+  let reads = 0
+  const docs = entries.map(([title, date]) => ({
+    ...createWorkDocument({ ...content, code: 'flowchart TD\n CLAIM --> ' + title }, title),
+    get updatedAt() { reads++; return date },
+  }))
+  const recent = searchDocuments(docs, '', 'updatedAt')
+  expect(searchDocuments(recent, '  claim  ').map(d => d.title)).toEqual(['审批 3', '审批 10', '审批 2', '审批 12'])
+  expect(searchDocuments(recent, '1').map(d => d.title)).toEqual(['审批 10', '审批 12'])
+  expect(reads).toBe(docs.length)
+  expect(searchDocuments(docs, '', 'title', false).map(d => d.title)).toEqual(['审批 2', '审批 3', '审批 10', '审批 12'])
+  expect(docs.map(d => d.title)).toEqual(entries.map(([name]) => name))
+})
+
 function fixture() {
   const document = createWorkDocument(content, '方案 A')
   const library: DocumentLibrary = { version: 1, activeId: document.id, documents: [document] }

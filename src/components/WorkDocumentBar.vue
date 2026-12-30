@@ -101,8 +101,9 @@ const descending = ref(true)
 const headers = { title: '文档名称', updatedAt: '最近修改' }
 const trash = computed(() => library.value.trash ?? [])
 const items = computed(() => showTrash.value ? trash.value : library.value.documents)
+const ordered = computed(() => searchDocuments(items.value, '', sort.value, descending.value))
 const results = computed(() => {
-  const list = searchDocuments(items.value, query.value, sort.value, descending.value)
+  const list = searchDocuments(ordered.value, query.value)
   return filter.value === 'all' ? list : list.filter(doc => !!doc.sync === (filter.value === 'linked'))
 })
 const { list, rows, start, padding, reset, visible } = useListWindow(() => results.value, 70)
