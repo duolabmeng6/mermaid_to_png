@@ -6,12 +6,14 @@ import { chineseExamples } from '../data/chineseExamples'
 import { gallery } from '../data/gallery'
 import type { DiagramExample } from '../types/diagram'
 
-defineProps<{ creating?: boolean }>()
-const emit = defineEmits<{ close: []; choose: [sample: DiagramExample] }>()
+export type GalleryView = { group: string; query: string; kind: string; id: string; scroll: number }
+const { resume } = defineProps<{ creating?: boolean; resume?: GalleryView }>()
+const emit = defineEmits<{ close: []; choose: [sample: DiagramExample, view: GalleryView] }>()
 const dialog = ref<HTMLDialogElement>()
-const group = ref('全部')
-const query = ref('')
-const kind = ref('')
+const samples = ref<HTMLElement>()
+const group = ref(resume?.group ?? '全部')
+const query = ref(resume?.query ?? '')
+const kind = ref(resume?.kind ?? '')
 const kinds = [...new Set(chineseExamples.map(item => item.kind))]
 const kindsMenu = [
   { value: '', label: '全部 ' + kinds.length + ' 种图表' },
@@ -55,14 +57,22 @@ const filtered = computed(() => {
 const images = import.meta.glob<string>('../assets/examples/*.webp', {
   eager: true, import: 'default', query: '?url',
 })
-onMounted(() => dialog.value?.showModal())
+onMounted(() => {
+  dialog.value?.showModal()
+  if (!resume || !samples.value) return
+  samples.value.scrollTop = resume.scroll
+  const card = samples.value.querySelector<HTMLButtonElement>('[aria-current="true"]')
+  card?.focus({ preventScroll: true })
+  card?.scrollIntoView({ block: 'nearest' })
+})
 
 function choose(item: DiagramExample) {
   try {
     localStorage.setItem(recentKey, JSON.stringify([item.id, ...readRecent().filter(id => id !== item.id)].slice(0, 8)))
   } catch { /* Optional local preference. */ }
   dialog.value?.close()
-  emit('choose', item)
+  emit('choose', item, { group: group.value, query: query.value, kind: kind.value,
+    id: item.id, scroll: samples.value?.scrollTop ?? 0 })
 }
 </script>
 
@@ -78,8 +88,9 @@ function choose(item: DiagramExample) {
     <nav aria-label="示例分类">
       <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="selectGroup(name)">{{ name }}<span>{{ items.length }}</span></button>
     </nav>
-    <div :key="group + kind + query" class="samples">
-      <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name" :title="byId.get(item.id)?.title" @click="choose(item)">
+    <div :key="group + kind + query" class="samples" ref="samples">
+      <button v-for="item in filtered" :key="item.id" type="button" :aria-label="item.name"
+        :aria-current="item.id === resume?.id ? 'true' : undefined" :title="byId.get(item.id)?.title" @click="choose(item)">
         <img :loading="item.id.startsWith('cn-') ? 'lazy' : 'eager'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
         <strong>{{ item.name }}<small>{{ byId.get(item.id)?.kind || item.group }}</small></strong>
       </button>
@@ -105,6 +116,7 @@ nav span { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
 nav { padding: 0 24px 14px; gap: 4px; flex-wrap: wrap; }
 .samples { height: min(520px, 60dvh); padding: 18px 22px; background: var(--surface-soft); display: grid; grid-template-columns: repeat(auto-fill,minmax(210px,1fr)); align-content: start; gap: 14px; overflow: auto; }
 .samples > button { display: block; min-width: 0; background: white; border-radius: 12px; padding: 0; border: var(--line); }
+.samples > button[aria-current] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); color: var(--primary-strong); }
 .samples > button:hover { border-color: var(--primary); box-shadow: 0 4px 16px #4444ab16; }
 img { display: block; width: 100%; height: 144px; object-fit: contain; padding: 14px; }
 strong { padding: 11px 12px; text-align: left; min-height: 56px; justify-content: space-between; border-top: var(--line); }

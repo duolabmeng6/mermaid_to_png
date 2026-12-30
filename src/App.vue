@@ -1070,7 +1070,7 @@ onBeforeUnmount(() => {
       :disabled="isExporting" @close="closeSettings" @saved="saveAssistant" />
 
     <SourceDialog v-if="sourceAction" :action="sourceAction" :canvas="editorCollapsed" :documents="documents" :source="code"
-      :count="diagrams.length" @close="sourceAction = undefined" @done="showToast($event, 'success')" />
+      :count="diagrams.length" @gallery="mermaidEditor?.openGallery(true)" @close="sourceAction = undefined" @done="showToast($event, 'success')" />
     <RecoveryDialog v-if="viewingRecovery && recoveryCode" :source="recoveryCode" :settings="documentContent.settings"
       @close="viewingRecovery = false" @restore="restoreDiagram" />
     <div v-if="sync.link.value?.holdEmpty" class="draft-guard" role="status">

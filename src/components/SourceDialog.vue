@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { plainDiagram } from '../utils/plainDiagram'
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { History, ShieldCheck, X } from '@lucide/vue'
+import { ArrowLeft, History, ShieldCheck, X } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
 import { syncPreview } from '../utils/syncPreview'
@@ -18,7 +18,7 @@ const props = defineProps<{
   count: number
   canvas?: boolean
 }>()
-const emit = defineEmits<{ close: []; done: [message: string] }>()
+const emit = defineEmits<{ close: []; gallery: []; done: [message: string] }>()
 const dialog = ref<HTMLDialogElement>()
 const cancel = ref<HTMLButtonElement>()
 const doc = props.documents.active.value!
@@ -45,7 +45,7 @@ const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
 const title = computed(() => mode === 'clear' ? '清空文档内容' : confirming.value ?
-  (example ? '替换整份文档' : '恢复此版本') : example ? converted ? '转换预览 · ' + example.name : '试用' + example.name + '示例' : '版本历史')
+  (example ? '替换整份文档' : '恢复此版本') : example ? converted ? '转换预览 · ' + example.name : '试用示例 · ' + example.name : '版本历史')
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false })
 onMounted(() => dialog.value?.showModal())
 async function finish(kind: 'copy' | 'pin' | 'replace') {
@@ -135,6 +135,8 @@ function back() {
     </main>
     <p v-if="warning" class="warning" role="alert">{{ warning }}</p>
     <footer>
+      <button v-if="example && !converted && !confirming" class="browse" type="button" :disabled="busy"
+        @click="dialog?.close(); emit('gallery')"><ArrowLeft :size="15" />{{ draft === example.code ? '返回示例库' : '放弃试改并返回示例库' }}</button>
       <button ref="cancel" type="button" :disabled="busy" @click="back">{{ example && !confirming ? '回到原稿' : confirming ? '取消' : '关闭' }}</button>
       <template v-if="!confirming">
         <button v-if="mode === 'history'" :disabled="busy || original === history[0]?.code" @click="finish('pin')">保存当前版本</button>
@@ -163,6 +165,7 @@ p + p { margin-top: 14px; }
 .warning { padding: 0 22px 16px; }
 footer { flex-wrap: wrap; border-top: var(--line); justify-content: flex-end; }
 button { border: var(--line-strong); font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; color: var(--text-secondary); border-radius: 8px; background: white; cursor: pointer; }
+.browse { margin-right: auto; color: var(--primary-strong); }
 button:first-child, .close { border-color: transparent; }
 .close { padding: 6px; }
 button:hover:enabled { background: var(--surface-hover); }
