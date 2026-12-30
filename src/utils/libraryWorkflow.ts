@@ -1,21 +1,29 @@
-import { validLink, type DiagramRef, type DocumentLink } from './documentLinks'
+import { validSopDraft } from './sopDraft'
+import { extractMermaidBlocks } from './extractMermaidBlocks'
+import { validLink, resolveDiagram, type DiagramRef } from './documentLinks'
 import { validScenario, type FlowScenario } from './flowScenario'
 import type { DocumentLibrary, WorkDocument } from './workDocuments'
 
 export const entries = (library: DocumentLibrary) => [...library.documents, ...library.trash ?? []]
 
+export function workflowDescription(links: number, scenarios: number, short = false, join = '、') {
+  return [links && links + (short ? ' 个关联' : ' 个子流程关联'),
+    scenarios && scenarios + (short ? ' 条情景' : ' 条演练情景')].filter(Boolean).join(join)
+}
+
 export function workflowSummary(library: DocumentLibrary, withTrash: boolean) {
   const docs = withTrash ? entries(library) : library.documents
   const included = new Set(docs.map(doc => doc.id))
-  let links = 0, scenarios = 0, excluded = 0
+  let links = 0, scenarios = 0, drafts = 0, excluded = 0
   for (const doc of docs) {
+    drafts += doc.sopDrafts?.length ?? 0
     scenarios += doc.scenarios?.length ?? 0
     for (const link of doc.links ?? []) {
       if (included.has(link.target)) links++
       else excluded++
     }
   }
-  return { links, scenarios, excluded }
+  return { links, scenarios, drafts, excluded }
 }
 
 // Rebuild every nested value, including the previous route. Neither the local
@@ -23,12 +31,20 @@ export function workflowSummary(library: DocumentLibrary, withTrash: boolean) {
 const page = ({ index, count, title, signature }: DiagramRef) => ({ index, count, title, signature })
 const recording = ({ start, path, completed }: Pick<FlowScenario, 'start'|'path'|'completed'>) => ({ start, path, completed })
 
-export function readWorkflow(source: DocumentLibrary, snapshot: DocumentLibrary) {
+export function readWorkflow(source: DocumentLibrary, snapshot: DocumentLibrary, workflows: boolean, drafts: boolean) {
   const original = new Map(entries(source).map(d => [d.id, d]))
   const selected = entries(snapshot)
   const targets = new Set(selected.map(d => d.id))
   for (const doc of selected) {
-    const { links, scenarios } = original.get(doc.id)!
+    const { links, scenarios, sopDrafts } = original.get(doc.id)!
+    if (drafts && sopDrafts !== undefined) {
+      if (!Array.isArray(sopDrafts) || !sopDrafts.every(validSopDraft)) throw new Error('SOP 草稿无效')
+      if (sopDrafts.length) doc.sopDrafts = sopDrafts.map(({ id, diagram, title, purpose, rows }) => ({
+        id, diagram: page(diagram), title, purpose,
+        rows: rows.map(({ nodeId, label, owner, description }) => ({ nodeId, label, owner, description })),
+      }))
+    }
+    if (!workflows) continue
     if (links !== undefined) {
       if (!Array.isArray(links) || !links.every(validLink)) throw new Error('子流程关联无效')
       const safe = links.filter(l => targets.has(l.target)).map(({ id, diagram, key, label, target, page: to }) =>
@@ -46,30 +62,31 @@ export function readWorkflow(source: DocumentLibrary, snapshot: DocumentLibrary)
   return snapshot
 }
 
-// Keep local choices on the same anchor or named scenario. Merging a second
-// time must not add copies or alter an already configured document.
+// Imported ids never become local ids. The first local value wins on a shared anchor.
+function additions<T extends { id: string }>(local: T[] = [], incoming: T[] = [], key: (item: T) => string | number) {
+  const used = new Set(local.map(key))
+  const added = incoming.flatMap(item => {
+    const k = key(item)
+    if (used.has(k)) return []
+    used.add(k)
+    return { ...item, id: crypto.randomUUID() }
+  })
+  return added.length ? local.concat(added) : undefined
+}
+
 export function mergeWorkflow(doc: WorkDocument, from: WorkDocument, ids: Map<string,string>) {
-  if (!from.links?.length && !from.scenarios?.length) return doc
-  const anchor = (l: DocumentLink) => JSON.stringify([l.diagram.index, l.key])
-  const title = (s: FlowScenario) => JSON.stringify([s.diagram, s.name])
-  const anchors = new Set(doc.links?.map(anchor))
-  const names = new Set(doc.scenarios?.map(title))
-  const links: DocumentLink[] = []
-  const scenarios: FlowScenario[] = []
-  for (const link of from.links ?? []) {
-    const target = ids.get(link.target)
-    if (!target || anchors.has(anchor(link))) continue
-    anchors.add(anchor(link))
-    links.push({ ...link, id: crypto.randomUUID(), target })
-  }
-  for (const item of from.scenarios ?? []) {
-    if (names.has(title(item))) continue
-    names.add(title(item))
-    scenarios.push({ ...item, id: crypto.randomUUID() })
-  }
-  if (!links.length && !scenarios.length) return doc
-  return { ...doc,
-    ...(links.length && { links: [...doc.links ?? [], ...links] }),
-    ...(scenarios.length && { scenarios: [...doc.scenarios ?? [], ...scenarios] }),
-  }
+  if (!from.links?.length && !from.scenarios?.length && !from.sopDrafts?.length) return doc
+  const linked = from.links?.flatMap(item => {
+    const target = ids.get(item.target)
+    return target ? { ...item, target } : []
+  })
+  const links = additions(doc.links, linked, l => JSON.stringify([l.diagram.index, l.key]))
+  const scenarios = additions(doc.scenarios, from.scenarios, s => JSON.stringify([s.diagram, s.name]))
+  const blocks = from.sopDrafts?.length ? extractMermaidBlocks(doc.code) : []
+  const sopDrafts = from.sopDrafts?.length && additions(doc.sopDrafts, from.sopDrafts, d => {
+    const index = resolveDiagram(blocks, d.diagram)
+    return index < 0 ? JSON.stringify(page(d.diagram)) : index
+  })
+  if (!links && !scenarios && !sopDrafts) return doc
+  return { ...doc, ...(links && { links }), ...(scenarios && { scenarios }), ...(sopDrafts && { sopDrafts }) }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { inject, computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Presentation, Download, FileOutput, ListChecks, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
+import { workflowDescription } from '../utils/libraryWorkflow'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import SopDelivery from './SopDelivery.vue'
 import { officeDiagram, type OfficeDiagram } from '../utils/officeDiagram'
@@ -102,7 +103,7 @@ onMounted(async () => {
         <p v-if="embedDisabled">需要分享源码时，请切换到完整脑图。</p>
         <p v-else-if="includeSource">可将 HTML 导回工坊继续编辑。源码保留手写注释和代码内的链接，请先检查。</p>
         <p v-else>仅供查看和互动。勾选后可在工坊重新导入这份 HTML 继续编辑。</p>
-        <p v-if="links || scenarios" class="scope">本次不含 {{ links }} 个子流程关联和 {{ scenarios }} 条演练情景。换电脑请用「管理文档 → 导出全部文档」。</p>
+        <p v-if="links || scenarios" class="scope">本次不含 {{ workflowDescription(links, scenarios, false, '和 ') }}。换电脑请用「管理文档 → 导出全部文档」。</p>
         <div class="safe"><ShieldCheck :size="16" />不含工坊资料链接、聊天或密钥</div>
       </aside>
       <div class="preview">

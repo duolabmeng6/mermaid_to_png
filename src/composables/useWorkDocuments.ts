@@ -473,9 +473,9 @@ export function useWorkDocuments(
     }
     saveBlob(new Blob([serializeWorkDocument(document)], { type: 'application/json' }), name + DOCUMENT_EXTENSION)
   }
-  function exportAll(includeTrash = false, includeWorkflow = false) {
+  function exportAll(includeTrash = false, includeWorkflow = false, includeDrafts = false) {
     capture()
-    const source = serializeLibraryFile(library.value, includeTrash, includeWorkflow)
+    const source = serializeLibraryFile(library.value, includeTrash, includeWorkflow, includeDrafts)
     saveBlob(new Blob([source], { type: 'application/json' }), libraryFileName() + LIBRARY_EXTENSION)
   }
   function importAll(file: LibraryFile, mode: ImportMode) {

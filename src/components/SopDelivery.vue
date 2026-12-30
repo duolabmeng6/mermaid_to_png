@@ -81,7 +81,7 @@ async function word() {
         <label>适用范围与目的<textarea v-model="doc.purpose" :disabled="locked" rows="3" maxlength="1500" placeholder="例如，员工出差报销审批"></textarea></label>
         <label v-if="hasNotes" class="choice"><input v-model="notes" :disabled="working" type="checkbox" />附上节点备注</label>
         <label class="choice"><input v-model="diagram" :disabled="working" type="checkbox" />在 Word 末页附上流程图</label>
-        <p>请核对预填角色。草稿仅存本机，不随文档同步。资料链接不会导出。</p>
+        <p>请核对预填角色。草稿保存在本机，不自动同步。换电脑可在「导出全部文档」勾选 SOP 草稿。资料链接不会导出。</p>
       </aside>
       <div class="preview">
         <article v-if="!fallback">

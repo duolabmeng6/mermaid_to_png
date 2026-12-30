@@ -115,3 +115,41 @@ await studio(async ({ page, button, editor, load, shot, ready }) => {
   assert.equal(await button('SOP 文档').isEnabled(),false)
   console.log('SOP · editable owners, Markdown, Word with diagram, branch destinations, protection and closed loops OK')
 })
+
+await studio(async ({ page, button, load, shot }) => {
+  await load(graph)
+  await button('分享与交付').click()
+  await button('SOP 文档').click()
+  await page.getByLabel('第 1 步负责人').fill('差旅申请人')
+  await page.getByLabel('第 1 步操作说明').fill('核对机票原件')
+  await page.keyboard.press('Escape')
+  await button('管理文档').click()
+  const backup = async (include) => {
+    await button('导出全部文档').click()
+    const option = page.getByRole('checkbox', { name: /同时导出 1 份 SOP 草稿/ })
+    assert.equal(await option.isChecked(), false)
+    if (include) await option.check()
+    if (include) await shot('sop-backup')
+    const [download] = await Promise.all([page.waitForEvent('download'), button('下载 JSON').click()])
+    return { name: download.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await download.path()) }
+  }
+  assert.doesNotMatch((await backup(false)).buffer.toString(), /机票原件|差旅申请人|sopDrafts/)
+  const file = await backup(true)
+  const other = await page.context().browser().newPage({ viewport:{width:1280, height:720} })
+  other.setDefaultTimeout(10000)
+  try {
+    const click = name => other.getByRole('button', { name, exact:true }).click()
+    await other.goto(page.url())
+    const [pick] = await Promise.all([other.waitForEvent('filechooser'), click('导入文件')])
+    await pick.setFiles(file)
+    await other.getByText(/含 1 份 SOP 草稿/).waitFor()
+    await click('合并导入')
+    await other.locator('.diagram .is-node-editable[data-id="S"]').waitFor()
+    await click('分享与交付')
+    await click('SOP 文档')
+    await click('恢复草稿')
+    assert.equal(await other.getByLabel('第 1 步负责人').inputValue(), '差旅申请人')
+    assert.equal(await other.getByLabel('第 1 步操作说明').inputValue(), '核对机票原件')
+    console.log('Local backup · SOP opt-in only, restored owner and instructions on another machine')
+  } finally { await other.close() }
+})

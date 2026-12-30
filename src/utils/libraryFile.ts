@@ -11,11 +11,11 @@ export type ImportMode = 'merge' | 'replace'
 export type LibraryFile = { library: DocumentLibrary; exportedAt: string }
 
 // Export only validated document fields. In particular, never copy all of localStorage.
-export function serializeLibraryFile(library: DocumentLibrary, includeTrash = false, includeWorkflow = false) {
+export function serializeLibraryFile(library: DocumentLibrary, includeTrash = false, includeWorkflow = false, includeDrafts = false) {
   const snapshot = validateLibrary(library)
   if (!includeTrash) delete snapshot.trash
-  if (includeWorkflow) readWorkflow(library, snapshot)
-  const source = JSON.stringify({ format, ...(includeWorkflow && { workflows: 1 }), exportedAt: new Date().toISOString(), ...snapshot })
+  if (includeWorkflow || includeDrafts) readWorkflow(library, snapshot, includeWorkflow, includeDrafts)
+  const source = JSON.stringify({ format, ...(includeWorkflow && { workflows: 1 }), ...(includeDrafts && { sopDrafts: 1 }), exportedAt: new Date().toISOString(), ...snapshot })
   if (new Blob([source]).size > MAX_LIBRARY_BYTES) throw new Error('文档库超过 64 MiB，请分开导出。')
   return source
 }
@@ -29,7 +29,7 @@ export function parseLibraryFile(source: string): LibraryFile {
   }
   try {
     const library = validateLibrary(value)
-    if (value.workflows === 1) readWorkflow(value, library)
+    if (value.workflows === 1 || value.sopDrafts === 1) readWorkflow(value, library, value.workflows === 1, value.sopDrafts === 1)
     return { exportedAt: value.exportedAt, library }
   }
   catch { throw new Error('文件中的文档、排版设置或编号无效，未导入任何内容。') }
@@ -65,7 +65,7 @@ export function importLibrary(local: DocumentLibrary, incoming: DocumentLibrary,
   // Allocate both ends before copying links. Also map documents skipped as
   // duplicates, without reusing a foreign ID, undo history or AI conversation.
   const { ids } = plan
-  const copy = ({ links, scenarios, ...doc }: WorkDocument) => {
+  const copy = ({ links, scenarios, sopDrafts, ...doc }: WorkDocument) => {
     const id = crypto.randomUUID()
     ids.set(doc.id, id)
     return { ...doc, id }

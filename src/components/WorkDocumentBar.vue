@@ -209,9 +209,9 @@ function showImport(file: LibraryFile, name: string) {
   transferError.value = ''
   transfer.value = { file, name }
 }
-function downloadAll(includeTrash: boolean, includeWorkflow = false) {
+function downloadAll(includeTrash: boolean, includeWorkflow = false, includeDrafts = false) {
   try {
-    exportAll(includeTrash, includeWorkflow)
+    exportAll(includeTrash, includeWorkflow, includeDrafts)
     if (transfer.value === 'export') transfer.value = undefined
     transferNotice.value = '已生成文档库文件'
   } catch {
@@ -222,7 +222,7 @@ function downloadAll(includeTrash: boolean, includeWorkflow = false) {
 }
 function requestExport() {
   transferError.value = ''
-  if (trash.value.length || library.value.documents.some(item => item.links?.length || item.scenarios?.length || sharingOptions(item.code))) transfer.value = 'export'
+  if (trash.value.length || library.value.documents.some(item => item.links?.length || item.scenarios?.length || item.sopDrafts?.length || sharingOptions(item.code))) transfer.value = 'export'
   else downloadAll(false)
 }
 async function applyImport(mode: ImportMode) {

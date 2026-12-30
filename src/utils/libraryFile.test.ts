@@ -125,6 +125,32 @@ describe('带子流程和情景的本地文档库', () => {
     return { version:1 as const, activeId:parent.id, documents:[parent,child] }
   }
 
+  it('仅在单独确认后携带 SOP，清理额外字段，合并同一页时尊重本机草稿', () => {
+    const lib = linked()
+    const doc = lib.documents[0]
+    const diagram = { ...doc.links![0].diagram, token: 'secret' }
+    const row = { nodeId:'A', label:'A', owner:'出纳', description:'核对凭证', url:'secret' }
+    const draft = { id:'draft', diagram, title:'差旅报销', purpose:'付款', rows:[row], password:'secret' }
+    doc.sopDrafts = [draft]
+    expect(serializeLibraryFile(lib,true,true)).not.toMatch(/sopDrafts|核对凭证|secret/)
+    const bytes = serializeLibraryFile(lib,false,false,true)
+    expect(bytes).not.toMatch(/secret|scenarios|ref1/)
+    const source = parseLibraryFile(bytes).library
+    const base = parseLibraryFile(serializeLibraryFile(lib)).library
+    const merged = importLibrary(base, source, 'merge')
+    const saved = merged.documents[0].sopDrafts![0]
+    expect(saved.id).not.toBe('draft')
+    expect(saved).toMatchObject({ title:'差旅报销', rows:[{ owner:'出纳', description:'核对凭证' }] })
+    saved.purpose = '以本机为准'
+    expect(importLibrary(merged, source, 'merge')).toBe(merged)
+    expect(importLibrary(merged, source, 'replace').documents[0].sopDrafts![0].purpose).toBe('付款')
+    const malformed = JSON.parse(bytes)
+    malformed.documents[0].sopDrafts[0].rows[0].owner = 4
+    expect(() => parseLibraryFile(JSON.stringify(malformed))).toThrow()
+    delete malformed.sopDrafts
+    expect(parseLibraryFile(JSON.stringify(malformed)).library.documents[0].sopDrafts).toBeUndefined()
+  })
+
   it('allows only workflow fields in a deliberate local export, never connection data', () => {
     const lib = linked()
     const parent = lib.documents[0]
