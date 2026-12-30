@@ -2127,7 +2127,8 @@ onBeforeUnmount(() => {
         <span class="drag-demo" aria-hidden="true">● ⇢</span>
         {{ nodeDrag?.targetNode ? '松开移到目标前方，需在同级内排序' : '拖动节点到同级节点前方 · 再点「退出排序模式」结束' }}
       </div>
-      <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup" />
+      <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup"
+        @keydown="previewStage && scrollByKey(previewStage, $event)" />
       <div v-if="inlineEditingNode" ref="keyHint" id="inline-keys" class="node-keys inline-keys">
         <span v-if="inlineEditingNode.error" role="alert">{{ inlineEditingNode.error }}</span>
         <span v-else-if="inlineEditingNode.text?.jsonType === 'boolean'">输入是、否、true 或 false</span>

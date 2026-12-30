@@ -131,6 +131,30 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await load(graph)
   await pick(zoom, '1')
   await frame()
+  await button('小地图').click()
+  const overview = button('点击小地图定位')
+  await page.keyboard.press('Tab')
+  assert.ok(await overview.evaluate(el => el === document.activeElement))
+  await overview.locator('img').evaluate(img => img.decode())
+  const map = await overview.boundingBox()
+  assert.ok(map.width >= 44 && map.height >= 44, 'the map needs a visible, clickable surface')
+  const point = { x: Math.round(map.width * .62), y: Math.round(map.height * .57) }
+  await overview.click({ position: point })
+  await frame()
+  const viewportCenter = () => stage.evaluate(el => {
+    const box = el.querySelector('.diagram').getBoundingClientRect(), view = el.getBoundingClientRect()
+    return [(view.left + el.clientLeft + el.clientWidth / 2 - box.left) / box.width,
+      (view.top + el.clientTop + el.clientHeight / 2 - box.top) / box.height]
+  })
+  const center = await viewportCenter()
+  assert.ok(Math.abs(center[0] - .62) < .02 && Math.abs(center[1] - .57) < .02, center.join(','))
+  await shot('desktop-map')
+  await overview.press('Enter')
+  await frame()
+  assert.ok((await viewportCenter()).every(p => Math.abs(p - .5) < .01))
+  await overview.press('ArrowRight')
+  assert.ok((await viewportCenter())[0] > .51)
+  await button('小地图').click()
   // Moving a selected node across the viewport must not remeasure all of its peers.
   await node('S7').evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }))
   await node('S7').click()

@@ -3,7 +3,7 @@ import { watch, type Ref, type WatchSource } from 'vue'
 
 export function trackStage(stage: HTMLElement, measure: () => void, ...overlays: (Element | null)[]) {
   const observer = new ResizeObserver(measure)
-  for (const el of [stage, ...overlays]) if (el) observer.observe(el)
+  for (const el of [stage, stage.parentElement?.querySelector('.map'), ...overlays]) if (el) observer.observe(el)
   stage.addEventListener('scroll', measure, { passive: true })
   return () => { observer.disconnect(); stage.removeEventListener('scroll', measure) }
 }
