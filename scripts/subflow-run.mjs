@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { saveSample } from './save-sample.mjs'
+import { readFile } from 'node:fs/promises'
 import { downloadFrom, studio } from './studio.mjs'
 
 await studio(async ({ page, node, editor, button, load, shot }) => {
@@ -89,13 +91,29 @@ await studio(async ({ page, node, editor, button, load, shot }) => {
     receiver.setDefaultTimeout(8000)
     await receiver.goto(page.url())
     await receiver.locator('.diagram svg').first().waitFor()
+    await saveSample(receiver)
     await act(receiver, '管理文档')
+    // Import the same charts first without scenarios or links. A later merge
+    // should enrich those documents and leave the currently open draft alone.
+    const basic = JSON.parse(await readFile(await download.path(), 'utf8'))
+    delete basic.workflows
+    for (const doc of basic.documents) { delete doc.links; delete doc.scenarios }
+    const [plain] = await Promise.all([receiver.waitForEvent('filechooser'), act(receiver, '导入全部文档')])
+    await plain.setFiles({ name: '流程图.mermaid-library.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(basic)) })
+    await act(receiver, '合并导入')
+    await receiver.locator('.library-transfer[open]').waitFor({state:'detached'})
     const [picker] = await Promise.all([receiver.waitForEvent('filechooser'), act(receiver, '导入全部文档')])
     await picker.setFiles(await download.path())
     await receiver.getByText(/含 2 个子流程关联、2 条演练情景/).waitFor()
     await act(receiver, '合并导入')
     await act(receiver.locator('tbody tr').filter({hasText:'提交报销'}), '打开')
     await receiver.locator('.diagram [data-document-link]').first().waitFor()
+    const input = receiver.locator('.code-input')
+    assert.equal(await input.inputValue(), parent)
+    await receiver.keyboard.press('Control+s')
+    await receiver.reload()
+    await receiver.locator('.diagram [data-document-link]').first().waitFor()
+    assert.equal(await input.inputValue(), parent)
     await act(receiver, '流程演练')
     const parentRun = receiver.getByRole('dialog',{name:'流程演练',exact:true})
     await act(parentRun, '情景 1')

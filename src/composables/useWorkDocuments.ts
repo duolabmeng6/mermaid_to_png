@@ -13,8 +13,8 @@ import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink, type UploadReceipt } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
-  withRevision, LibraryConflict, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
-  type DocumentContent, type DocumentLibrary, type WorkDocument } from '../utils/workDocuments'
+  withRevision, LibraryConflict, readSettings, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
+  type DocumentContent, type DocumentLibrary, type EditorDocument, type WorkDocument } from '../utils/workDocuments'
 import { documentTemplates } from '../data/examples'
 import { saveBlob } from '../utils/exportDiagram'
 import { DOCUMENT_EXTENSION, LIBRARY_EXTENSION, MAX_LIBRARY_BYTES, importLibrary, libraryFileName,
@@ -42,7 +42,7 @@ function trashed(doc: WorkDocument) {
 }
 
 export function useWorkDocuments(
-  content: Readonly<Ref<DocumentContent>>, disabled: Readonly<Ref<boolean>>, load: (doc: WorkDocument, external: boolean) => void,
+  content: Readonly<Ref<DocumentContent>>, disabled: Readonly<Ref<boolean>>, load: (doc: EditorDocument, external: boolean) => void,
   deferSample = false,
 ) {
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
@@ -106,10 +106,12 @@ export function useWorkDocuments(
     return true
   }
 
-  function activate(document: WorkDocument, external = false) {
-    library.value.activeId = document.id
-    try { sessionStorage.setItem(TAB_DOCUMENT, document.id) } catch { /* Optional per-tab preference. */ }
-    load(structuredClone(toRaw(document)), external)
+  function activate({ id, code, settings }: EditorDocument, external = false) {
+    // Merged workflow metadata can contain reactive objects. The editor only
+    // needs its own copy of the settings, never a clone of the entire record.
+    library.value.activeId = id
+    try { sessionStorage.setItem(TAB_DOCUMENT, id) } catch { /* Optional per-tab preference. */ }
+    load({ id, code, settings: readSettings(settings) }, external)
   }
 
   // Read, verify, back up and publish under one origin-wide lock. Build each
@@ -484,8 +486,9 @@ export function useWorkDocuments(
   }
   function importAll(file: LibraryFile, mode: ImportMode) {
     capture()
-    const next = importLibrary(listedLibrary.value, file.library, mode)
-    return next === library.value || commit(next)
+    const local = toRaw(listedLibrary.value)
+    const next = importLibrary(local, toRaw(file.library), mode)
+    return next === local || commit(next)
   }
   async function importDocument(event: Event, all = false) {
     const input = event.target as HTMLInputElement

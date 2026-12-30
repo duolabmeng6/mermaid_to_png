@@ -1095,6 +1095,29 @@ it('导入无效或超限文件不会改变保存状态，文件选择器允许�
   }
 })
 
+it('合并重复文档中的演练记录后切换并保存，编辑器和库始终指向同一份源码', async () => {
+  const { controls, content, data, loaded } = await setup()
+  const first = loaded.value
+  const form = createWorkDocument({ ...initial, code: 'flowchart TD\nA[报销] --> B[核对]' }, '报销')
+  const file = { exportedAt: form.updatedAt, library: { version: 1 as const, activeId: form.id, documents: [form] } }
+  expect(await controls.importAll(file, 'merge')).toBe(true)
+  form.scenarios = [{ id: 's', diagram: 0, name: '核对后拨款', start: 'A', path: ['A-B'] }]
+  expect(await controls.importAll(file, 'merge')).toBe(true)
+  const id = controls.library.value.documents[1].id
+  expect(await controls.selectDocument(id)).toBe(true)
+  expect(loaded.value).toBe(id)
+  expect(content.value.code).toBe(form.code)
+  content.value.settings.nodeSizing.fontSize = 18
+  expect(controls.active.value!.settings.nodeSizing.fontSize).not.toBe(18)
+  expect(await controls.saveNow()).toBe(true)
+  expect(await controls.selectDocument(first)).toBe(true)
+  expect(await controls.selectDocument(id)).toBe(true)
+  const saved = parseLibrary(data.get(LIBRARY_KEY)!)
+  expect(saved.documents.map(doc => doc.code)).toEqual([initial.code, form.code])
+  expect(saved.documents[1].scenarios?.[0].name).toBe('核对后拨款')
+  expect(content.value.settings.nodeSizing.fontSize).toBe(18)
+})
+
 it('文档库导入只提交一次，替换当前编辑器时若空间不足则完整保留原库', async () => {
   const { controls: c, data, content, loaded } = await setup()
   content.value.code = '手动编辑'

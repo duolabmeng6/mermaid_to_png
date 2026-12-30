@@ -27,7 +27,7 @@ import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { diagramCommands, type DraftNode } from './composables/diagramCommands'
 import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
-import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type WorkDocument } from './utils/workDocuments'
+import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type EditorDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
 import { suggestedDiagramTitle } from './utils/diagramTitle'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
@@ -414,7 +414,7 @@ function onPaste(event: ClipboardEvent) {
 provide(aiToolsKey, { screenshot: openScreenshot, target: assistantTarget, settings: aiSettings, apply: applySuggestion, configure: () => { settingsEntry.value = 'ai' } })
 const sessions = editorSessions()
 watch(() => documents.library.value.documents.map(doc => doc.id), sessions.prune)
-function loadDocument(document: WorkDocument, external: boolean) {
+function loadDocument(document: EditorDocument, external: boolean) {
   const switching = document.id !== documentId.value
   const session = switching ? sessions.take(document.id, document.code) : undefined
   const previous = diagrams.value
@@ -432,7 +432,7 @@ function loadDocument(document: WorkDocument, external: boolean) {
   documentId.value = document.id
   code.value = document.code
   if (!document.code.trim()) editorCollapsed.value = false
-  Object.assign(appearance, document.settings, { nodeSizing: { ...document.settings.nodeSizing } })
+  Object.assign(appearance, document.settings)
   const index = switching ? session?.index ?? 0 : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
   activeDiagramIndex.value = index
   if (session) {

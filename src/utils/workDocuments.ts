@@ -21,7 +21,8 @@ export interface DocumentSettings {
 export interface DocumentContent { code: string; settings: DocumentSettings }
 export const REVISION_LIMIT = 8
 export interface SourceRevision { at: string; reason: string; code: string }
-export interface WorkDocument extends DocumentContent {
+export interface EditorDocument extends DocumentContent { id: string }
+export interface WorkDocument extends EditorDocument {
   /** Only new, unnamed local documents follow a mindmap's centre label. */
   titleMode?: 'auto' | 'manual'
   /** Local-only fingerprint for a requested first upload. No address or credentials. */
@@ -31,7 +32,7 @@ export interface WorkDocument extends DocumentContent {
   links?: DocumentLink[]
   /** The server accepted creation. Verify this exact file before linking it. */
   uploadReceipt?: UploadReceipt
-  id: string; title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
+  title: string; updatedAt: string; sync?: DavLink; restoreHint?: DavLink; revisions?: SourceRevision[]; recovery?: DiagramRecovery[]
 }
 
 // Local source history never enters the document, library export, AI prompt or DAV payload.
