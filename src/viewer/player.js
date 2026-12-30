@@ -1,4 +1,5 @@
-// This self-contained module also runs in the downloaded file without imports.
+// Used directly for the preview and serialized for the standalone HTML file.
+// Keep it independent of imports and any module-level variables.
 export function mountViewer(document) {
   const $ = id => document.getElementById(id)
   const chart = JSON.parse($('diagram').textContent)

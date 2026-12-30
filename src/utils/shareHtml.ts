@@ -1,4 +1,4 @@
-import player from '../viewer/player.js?raw'
+import { mountViewer } from '../viewer/player.js'
 import viewer from '../viewer/diagram.html?raw'
 import type { OfficeDiagram } from './officeDiagram'
 import { toBase64 } from './base64'
@@ -19,7 +19,7 @@ export function shareHtml(diagram: OfficeDiagram, title: string, notes: boolean,
   // The parent runs the trusted module for the sandboxed preview. Only
   // stand-alone files contain a script, authorized by their own random nonce.
   const script = preview ? '' : '<script nonce="' + nonce + '">\n"use strict";\n' +
-    player.replace('export function mountViewer', 'function mountViewer') + '\nmountViewer(document)\n</script>'
+    '(' + mountViewer.toString() + ')(document)\n</script>'
   return viewer.replaceAll('VIEWER_NONCE', nonce).replace('<!--PLAYER-->', () => script)
     .replace('<!--EDITABLE-->', payload ? '<meta name="mermaid-studio-document" content="' + payload + '">' : '')
     .replace('/*DIAGRAM*/', () => data)
