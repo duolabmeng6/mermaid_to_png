@@ -394,8 +394,9 @@ watch(() => props.modelValue, value => {
   font-size: 13.5px; line-height: var(--line-height); tab-size: 2;
 }
 .line-gutter {
-  width: max(var(--gutter-width, 52px), calc(var(--digits) * 1ch + 22px)); overflow: clip; white-space: pre;
-  text-align: right; padding-right: 14px; color: var(--text-faint); border-right: var(--line);
+  /* Keep the textarea width stable on paste to avoid reflowing every line twice. */
+  width: max(var(--gutter-width, 52px), calc(max(5, var(--digits)) * 1ch + 14px)); overflow: clip; white-space: pre;
+  text-align: right; padding-right: 9px; color: var(--text-faint); border-right: var(--line);
   background: var(--surface-soft); user-select: none;
 }
 .code-input {
@@ -436,7 +437,7 @@ watch(() => props.modelValue, value => {
   .editor-header { padding-inline: 8px; }
   .render-status { padding-inline: 6px; gap: 4px; font-size: 11px; }
   .editor-footer { padding-inline: 10px; gap: 6px; }
-  .line-gutter { --gutter-width: 40px; padding-right: 9px; }
+  .line-gutter { --gutter-width: 40px; }
   .code-input { padding-inline: 12px; }
   .example-label svg, .editor-actions svg { display: none; }
 }

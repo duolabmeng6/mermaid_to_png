@@ -107,10 +107,13 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
   const prefix = '# 压力测试\n~~~mermaid\nflowchart TD\n X --> Y\n~~~\n'
   const large = prefix + Array.from({ length: 49995 }, (_, i) => 'L' + (i + 6) + ' 示例').join('\n')
   await editor.fill('')
+  const gutterWidth = () => page.locator('.line-gutter').evaluate(el => el.getBoundingClientRect().width)
+  const initialWidth = await gutterWidth()
   await page.keyboard.insertText(large)
   await node('Y').waitFor()
   await verifyText(large)
   assert.equal((await gutter(50000)).at(-1), 50000, 'Caret did not follow the inserted text')
+  assert.equal(await gutterWidth(), initialWidth, 'Resizing the gutter forces a second layout of the entire document')
   await shot('editor-bottom')
   for (const [width, height] of [
     [1280, 720],
@@ -126,6 +129,7 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
   await page.keyboard.press('Control+z')
   await verifyText('')
   await gutter(1)
+  assert.equal(await gutterWidth(), initialWidth)
   await page.keyboard.press('Control+y')
   await verifyText(large)
   await gutter(50000)
