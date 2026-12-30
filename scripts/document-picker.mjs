@@ -1,6 +1,6 @@
 import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
-import { launch } from './launch.mjs'
+import { launch, openStudio } from './launch.mjs'
 
 const browser = await launch()
 const key = 'mermaid-image-studio:documents:v1'
@@ -9,7 +9,6 @@ const errors = []
 
 async function checkPicker(fallback) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
-  page.setDefaultTimeout(6000)
   page.on('pageerror', error => errors.push(error.message))
   if (fallback) await page.addInitScript(() => { delete HTMLElement.prototype.popover })
   const button = name => page.getByRole('button', { name, exact: true })
@@ -36,7 +35,7 @@ async function checkPicker(fallback) {
     if (process.env.SHOTS && !fallback) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
   }
 
-  await page.goto(url)
+  await openStudio(page, url)
   await saveSample(page)
   await loaded()
   // Seed a large library in this disposable browser profile. The two similarly

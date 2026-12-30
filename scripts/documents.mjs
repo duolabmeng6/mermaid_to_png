@@ -1,11 +1,10 @@
 import { saveSample } from './save-sample.mjs'
 import { pick } from './picker.mjs'
-import { launch } from './launch.mjs'
+import { launch, openStudio } from './launch.mjs'
 import * as fc from 'fast-check'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-const url = process.env.STUDIO_URL || 'http://localhost:5173'
 const browser = await launch()
 const errors = []
 const viewport = { width: 1280, height: 720 }
@@ -13,9 +12,8 @@ const docsKey = 'mermaid-image-studio:documents:v1'
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const library = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), docsKey)
 const initial = async (page) => {
-  page.setDefaultTimeout(6000)
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto(url)
+  await openStudio(page)
   await saveSample(page)
   await page.locator('.code-input').waitFor()
   await page.waitForFunction(() => document.querySelector('.document-title input')?.value)

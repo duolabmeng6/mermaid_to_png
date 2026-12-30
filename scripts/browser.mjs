@@ -1,5 +1,5 @@
 import { pick, choices } from './picker.mjs'
-import { launch } from './launch.mjs'
+import { launch, openStudio } from './launch.mjs'
 import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -8,7 +8,6 @@ import { unzipSync } from 'fflate'
 const browser = await launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
-  page.setDefaultTimeout(6000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   const button = (name) => page.getByRole('button', { name, exact: true })
@@ -29,7 +28,7 @@ try {
     await page.locator('.render-status.is-valid').waitFor()
     await button('导出 SVG').click({ trial: true })
   }
-  await page.goto(process.env.STUDIO_URL || 'http://localhost:5173')
+  await openStudio(page)
   await nodes.first().waitFor()
   await inspect('home')
   // The duplicate-import prompt is only shown for documents the user kept.

@@ -1,4 +1,4 @@
-import { launch } from './launch.mjs'
+import { launch, openStudio } from './launch.mjs'
 import assert from 'node:assert/strict'
 
 /** One disposable PC profile per scenario. Never open the user's normal Chrome profile. */
@@ -6,10 +6,9 @@ export async function studio(test) {
   const browser = await launch()
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
-    page.setDefaultTimeout(6000)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto(process.env.STUDIO_URL || 'http://localhost:5173')
+    await openStudio(page)
     const editor = page.locator('.code-input')
     const nodes = page.locator('.diagram .is-node-editable')
     const node = (id) => nodes.and(page.locator('[data-id="' + id + '"]'))
