@@ -23,8 +23,7 @@ import AiAssistant from './components/AiAssistant.vue'
 import type { AssistantTarget, ApplyDiagram } from './utils/aiDiagram'
 import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
-import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
-import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearance'
+import { diagramCommands, type DraftNode } from './composables/diagramCommands'
 import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
 import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type WorkDocument } from './utils/workDocuments'
@@ -46,37 +45,8 @@ import {
   resolveBackgroundColor,
 } from './utils/exportDiagram'
 import { closeFence, editedDiagramIndex, scanMermaid, retainedDiagramIndex, type MermaidBlock } from './utils/extractMermaidBlocks'
-import {
-  deleteFlowchartEdge,
-  updateFlowchartEdgeLabel,
-  labelNewBranch,
-  type FlowchartEdge,
-  deleteFlowchartNodes,
-  insertFlowchartEdge,
-  getFlowchartNodeLabel,
-  insertFlowchartStep,
-  locateFlowchartEdge,
-  insertFlowchartNode,
-  insertFlowchartSiblingNode,
-  reorderFlowchartNode,
-  replaceMermaidBlockCode,
-  updateFlowchartNodeLabel,
-  type FlowchartNodeShape,
-} from './utils/editFlowchartNode'
-import {
-  deleteMindmapNodes,
-  insertMindmapNode,
-  insertMindmapSibling,
-  isMindmapSource,
-  moveMindmapNode as moveMindmapNodeSource,
-  reorderMindmapNode,
-  shiftMindmapNode,
-  toggleMindmapBranch,
-  expandAllMindmapBranches,
-  updateMindmapNodeAnnotation,
-  updateMindmapNodeLabel,
-  type MindmapNodeShape,
-} from './utils/editMindmapNode'
+import { locateFlowchartEdge, replaceMermaidBlockCode, type FlowchartEdge } from './utils/editFlowchartNode'
+import { isMindmapSource, expandAllMindmapBranches } from './utils/editMindmapNode'
 
 const CODE_STORAGE_KEY = 'mermaid-image-studio:code'
 const SETTINGS_STORAGE_KEY = 'mermaid-image-studio:settings'
@@ -136,7 +106,7 @@ const previewTarget = computed(() => JSON.stringify([documentId.value, loadedRev
 // Local folding never enters documentContent, history, AI input or WebDAV.
 const localView = ref<string>()
 const exportScope = ref<'full' | 'visible'>('full')
-const draftNode = shallowRef<{ id: string; parent: string | null; source: string }>()
+const draftNode = shallowRef<DraftNode>()
 const viewCode = computed(() => draftNode.value?.source ?? localView.value ?? activeDiagramCode.value)
 const viewBlock = computed(() => activeDiagram.value && { ...activeDiagram.value, code: viewCode.value })
 const fullCode = computed(() => viewCode.value.includes('mermaid-image-studio:fold:')
@@ -721,45 +691,11 @@ function commitDiagram(diagram: MermaidBlock, source: string | null, error: stri
   return true
 }
 
-// Mutations operate on the displayed block. Keep the stale-source check,
-// folded view, undo record and success notice together for every command.
-function diagramAction<Args extends unknown[]>(
-  edit: (code: string, ...args: Args) => string | null | undefined,
-  feedback: {
-    success?: string | ((code: string, ...args: Args) => string)
-    invalid?: string
-    stale?: string
-  },
-) {
-  const { success, invalid = '', stale = invalid } = feedback
-  return (...args: Args) => {
-    const diagram = viewBlock.value
-    if (!diagram) return
-    const next = edit(diagram.code, ...args)
-    if (next === undefined || !commitDiagram(diagram, next, next === null ? invalid : stale)) return
-    if (success) showToast(typeof success === 'string' ? success : success(diagram.code, ...args), 'success', true)
-  }
-}
-
-const applyAnnotation = diagramAction(
-  (code, id: string, note: NodeAnnotation) =>
-    (isMindmapSource(code) ? updateMindmapNodeAnnotation : updateFlowchartNodeAnnotation)(code, id, note),
-  { success: '备注已保存，可撤销。', invalid: '无法定位节点，请重新打开备注。' },
-)
-function annotateNode(nodeId: string, annotation: NodeAnnotation) {
-  try { applyAnnotation(nodeId, annotation) }
-  catch (error) { showToast(error instanceof Error ? error.message : '备注保存失败。', 'error') }
-}
-
-function styleNodes(nodeIds: string[], appearance: NodeStyleChange) {
-  const diagram = viewBlock.value
-  if (!diagram) return
-  const updated = updateNodeAppearance(diagram.code, nodeIds, appearance)
-  if (updated === diagram.code || !commitDiagram(diagram, updated, '无法修改这些节点，请重新选择后再试。')) return
-  const message = appearance === 'resetColors' ? '已恢复原色' : appearance ? '节点外观已更新' : '已移除节点自定义外观'
-  showToast(message + '，可撤销。', 'success', true)
-  return updated ?? undefined
-}
+const commands = diagramCommands({
+  view: viewBlock, draft: draftNode, version: editVersion, commit: commitDiagram, toast: showToast,
+  validate: next => renderMermaidDiagram(next, theme.value, layout.value, nodeSizing.value),
+  previewLine, locateEdge, cancelInsert, shareView, setView,
+})
 
 function cancelInsert() {
   if (!draftNode.value) return
@@ -774,96 +710,6 @@ watch(errorMessage, error => {
   }
 })
 
-function editPreviewText(original: string, next: string | null) {
-  const diagram = viewBlock.value
-  if (!diagram || diagram.code !== original || draftNode.value) return false
-  return commitDiagram(diagram, next, '无法应用此文字，请检查字段格式或特殊字符。')
-}
-
-async function applyFlowEdit(original: string, next: string | null, message?: string) {
-  const diagram = viewBlock.value
-  const version = editVersion.value
-  if (!diagram || diagram.code !== original || draftNode.value || next === original || next === null) return false
-  try {
-    await renderMermaidDiagram(next, theme.value, layout.value, nodeSizing.value)
-  } catch {
-    showToast('修改后的图表无法渲染，已保留原稿。', 'error')
-    return false
-  }
-  if (version !== editVersion.value || draftNode.value) return false
-  if (!commitDiagram(diagram, next, '图表已变化，请重新选择。')) return false
-  if (message) showToast(message, 'success', true)
-  return true
-}
-
-function editNodeLabel(nodeId: string, nextLabel: string) {
-  const diagram = viewBlock.value
-  if (!diagram) return false
-  const draft = draftNode.value
-  if (draft && draft.id !== nodeId) return false
-  const update = isMindmapSource(diagram.code) ? updateMindmapNodeLabel : updateFlowchartNodeLabel
-  const next = update(diagram.code, nodeId, nextLabel)
-  if (!commitDiagram(diagram, next, '无法定位这个节点，请重新双击或在左侧源码中编辑。')) return false
-  showToast(draft ? '已插入节点，可撤销。' : '节点文字已更新，可撤销。', 'success', true)
-  return true
-}
-
-function insertNode(
-  shape: FlowchartNodeShape,
-  label: string,
-  afterNodeId: string | null,
-  relation: 'child' | 'sibling',
-  tentative = false,
-  branchLabel?: string,
-) {
-  const diagram = viewBlock.value
-  if (!diagram || draftNode.value) return null
-  const mindmap = isMindmapSource(diagram.code)
-  const sibling = relation === 'sibling'
-  const mindmapShape: MindmapNodeShape = shape === 'diamond' ? 'hexagon' : shape
-  const inserted = mindmap
-    ? sibling
-      ? insertMindmapSibling(diagram.code, afterNodeId, label, mindmapShape)
-      : insertMindmapNode(diagram.code, mindmapShape, label, afterNodeId)
-    : sibling && afterNodeId
-      ? insertFlowchartSiblingNode(diagram.code, shape, label, afterNodeId)
-      : insertFlowchartNode(diagram.code, shape, label, afterNodeId)
-  if (!inserted) {
-    showToast('暂时无法在这里插入节点，请重新选择或在左侧源码中编辑。', 'error')
-    return null
-  }
-  const id = 'nodeId' in inserted ? inserted.nodeId : `node_${inserted.nodeIndex}`
-  if (branchLabel && afterNodeId && !mindmap) {
-    const named = labelNewBranch(inserted.source, { fromNodeId: afterNodeId, toNodeId: id }, branchLabel)
-    if (!named) return null
-    inserted.source = named
-  }
-  if (tentative) {
-    // Only the canvas sees the placeholder. One confirmed edit reaches
-    // source, undo, auto-save and sync, regardless of the time spent typing.
-    draftNode.value = { id, parent: afterNodeId, source: inserted.source }
-    return id
-  }
-  if (!commitDiagram(diagram, inserted.source, '源码已经变化，请重新选择节点。')) return null
-  const kind = sibling ? '同级节点' : afterNodeId ? '子节点' : '独立节点'
-  showToast(`已插入${kind}，可撤销。`, 'success', true)
-  return id
-}
-
-function deleteNodes(nodeIds: string[]) {
-  const diagram = viewBlock.value
-  if (!diagram || !nodeIds.length) return
-  const mindmap = isMindmapSource(diagram.code)
-  const remove = mindmap ? deleteMindmapNodes : deleteFlowchartNodes
-  const next = remove(diagram.code, nodeIds)
-  const error = mindmap && nodeIds.includes('node_0')
-    ? '脑图根节点不能删除，请取消选择根节点后重试。'
-    : '暂时无法安全删除，请重新选择节点或在左侧源码中编辑。'
-  if (!commitDiagram(diagram, next, error)) return
-  const related = mindmap ? '子树' : '连线'
-  showToast(`已删除选中的节点及相关${related}，可用一次撤销恢复。`, 'success', true)
-}
-
 function previewLine(line: number, keepFocus: boolean) {
   const block = activeDiagram.value
   if (!block || block.code !== viewCode.value || editorCollapsed.value) return
@@ -875,57 +721,9 @@ function locateEdge(edge: FlowchartEdge) {
   if (block) void locateSource(block.startLine - 1 + locateFlowchartEdge(block.code, edge))
 }
 
-function insertStep(edge: FlowchartEdge, label: string) {
-  const diagram = viewBlock.value
-  if (!diagram) return null
-  const step = insertFlowchartStep(diagram.code, edge, label)
-  if (!step || !commitDiagram(diagram, step.source, '')) {
-    showToast('无法安全拆分这条连线，请在源码中编辑。', 'error')
-    locateEdge(edge)
-    return null
-  }
-  showToast('已插入步骤，原连线条件保留在前半段。可撤销。', 'success', true)
-  return step.nodeId
-}
-
-const editEdgeLabel = diagramAction(updateFlowchartEdgeLabel, {
-  success: '连接线文字已更新，可撤销。', invalid: '无法安全修改这条连线，请重新打开编辑。',
-})
-const deleteEdge = diagramAction(deleteFlowchartEdge, {
-  success: '连线已删除，可在左侧撤销。', invalid: '暂时无法安全删除这条连线，请在左侧源码中编辑。',
-  stale: '源码已经变化，请重新打开连线菜单后再试。',
-})
-const moveNode = diagramAction(
-  (code, id: string, parent: string) => isMindmapSource(code) ? moveMindmapNodeSource(code, id, parent) : undefined,
-  {
-    success: '节点及其子树已移动，可在左侧撤销。', invalid: '暂时无法移动这个节点，请重新选择目标父节点。',
-    stale: '源码已经变化，请重新打开节点菜单后再试。',
-  },
-)
-const shiftNode = diagramAction(shiftMindmapNode, { stale: '源码已经变化，请重新选择节点后再试。' })
-const reorderNode = diagramAction(
-  (code, id: string, target: string) => (isMindmapSource(code) ? reorderMindmapNode : reorderFlowchartNode)(code, id, target),
-  {
-    success: '节点顺序已调整，可用撤回恢复。', invalid: '暂时无法安全调整这个节点，请通过左侧源码排序。',
-    stale: '源码已经变化，请重新拖拽排序。',
-  },
-)
-const connectNodes = diagramAction(insertFlowchartEdge, {
-  success(code, from, to) {
-    const name = (id: string) => getFlowchartNodeLabel(code, id) || id
-    return `已连接「${name(from)}」→「${name(to)}」`
-  },
-  invalid: '无法建立连线，请检查节点是否有效，不能自连接或重复连线。允许已有路径和回路。',
-  stale: '源码已经变化，请重新拖拽连线。',
-})
-
 function setView(source: string | null) {
   if (source === null) { showToast('内容过大或异常，请逐个展开分支。', 'error'); return }
   localView.value = source === activeDiagramCode.value ? undefined : source
-}
-
-function toggleBranch(nodeId: string) {
-  setView(toggleMindmapBranch(viewCode.value, nodeId))
 }
 
 function shareView() {
@@ -1163,28 +961,8 @@ onBeforeUnmount(() => {
           @export-svg="exportAsSvg"
           @export-zip="exportAllAsZip"
           @prepare-zip="prepareZip"
-          :edit-preview-text="editPreviewText"
-          :edit-node-label="editNodeLabel"
-          :apply-flow-edit="applyFlowEdit"
-          :style-nodes="styleNodes"
+          :commands="commands" :draft-node="draftNode"
           @open-link="openLink" @linked="showToast($event, 'success')"
-          @annotate-node="annotateNode"
-          :insert-node="insertNode"
-          :draft-node="draftNode"
-          @cancel-insert="cancelInsert"
-          :insert-step="insertStep"
-          @preview-line="previewLine"
-          @locate-edge="locateEdge"
-          @delete-nodes="deleteNodes"
-          @delete-edge="deleteEdge"
-          @edit-edge-label="editEdgeLabel"
-          @connect-nodes="connectNodes"
-          @reorder-node="reorderNode"
-          @shift-node="shiftNode"
-          @toggle-branch="toggleBranch"
-          @set-view="setView"
-          @share-view="shareView"
-          @move-node="moveNode"
         >
           <template #batch>
             <BatchScopeDialog v-if="batchReview" :items="batchReview.items" :fence-line="openFence?.line"

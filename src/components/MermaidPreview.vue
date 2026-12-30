@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DiagramCommands, DraftNode } from '../composables/diagramCommands'
 import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
@@ -160,13 +161,8 @@ const props = defineProps<{
   downloadTitle: string
   deliveryTitle: string
   activeDiagramIndex: number
-  styleNodes: (nodeIds: string[], change: NodeStyleChange) => string | undefined
-  editPreviewText: (original: string, next: string | null) => boolean
-  applyFlowEdit: (original: string, next: string | null, message?: string) => Promise<boolean>
-  editNodeLabel: (nodeId: string, label: string) => boolean
-  insertStep: (edge: FlowchartEdge, label: string) => string | null
-  insertNode: (shape: FlowchartNodeShape, label: string, anchor: string | null, relation: 'child' | 'sibling', tentative: boolean, branchLabel?: string) => string | null
-  draftNode?: { id: string; parent: string | null }
+  commands: DiagramCommands
+  draftNode?: DraftNode
   errorMessage: string
   issueHint?: string
   isRendering: boolean
@@ -194,20 +190,6 @@ const emit = defineEmits<{
   exportSvg: [name: string, editable?: boolean]
   exportZip: []
   prepareZip: [delay?: number]
-  annotateNode: [nodeId: string, annotation: NodeAnnotation]
-  deleteNodes: [nodeIds: string[]]
-  cancelInsert: []
-  previewLine: [line: number, keepFocus: boolean]
-  locateEdge: [edge: FlowchartEdge]
-  editEdgeLabel: [edge: FlowchartEdge, label: string]
-  deleteEdge: [fromNodeId: string, toNodeId: string, occurrence: number]
-  connectNodes: [fromNodeId: string, toNodeId: string, asReturn?: boolean]
-  reorderNode: [nodeId: string, targetNodeId: string]
-  shiftNode: [nodeId: string, direction: -1 | 1]
-  toggleBranch: [nodeId: string]
-  setView: [source: string | null]
-  shareView: []
-  moveNode: [nodeId: string, newParentNodeId: string]
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
@@ -397,7 +379,7 @@ watch([nodeSearch, () => props.fullCode], () => { searchIndex.value = -1; reveal
 watch([() => props.fullCode, () => props.activeDiagramIndex], () => { beforeSearch.value = undefined })
 function restoreFolds() {
   if (beforeSearch.value && !props.isRendering) {
-    emit('setView', beforeSearch.value)
+    props.commands.setView(beforeSearch.value)
     beforeSearch.value = undefined
     nodeSearch.value = ''
   }
@@ -419,7 +401,7 @@ function prepareHistoryNavigation() {
 }
 function cancelPendingFocus() {
   // Moving away before the first paint must also discard the provisional graph.
-  if (pendingNode?.insertion?.edit) emit('cancelInsert')
+  if (pendingNode?.insertion?.edit) props.commands.cancelInsert()
   historyNodeAnchor = undefined
   pendingNode = undefined
 }
@@ -461,7 +443,7 @@ function zoomFromMenu(value: number | 'fit' | 'lock') {
   updatePreviewZoom(value, target)
 }
 function toggleOutlineBranch(id: string) {
-  if (isDiagramInteractionCurrent()) emit('toggleBranch', id)
+  if (isDiagramInteractionCurrent()) props.commands.toggleBranch(id)
 }
 
 function locateSearchResult(direction: number) {
@@ -477,7 +459,7 @@ function locateSearchResult(direction: number) {
   if (found.source === props.activeDiagramCode) return locateNode(found.id)
   beforeSearch.value ??= props.activeDiagramCode
   revealId = found.id
-  emit('setView', found.source)
+  props.commands.setView(found.source)
 }
 
 const showDarkBackgroundWarning = computed(
@@ -594,7 +576,7 @@ function endLink(to?: string, asReturn = false) {
   linking.value = undefined
   if (!from || !isDiagramInteractionCurrent()) return
   findEditableNodeById(from)?.focus({ preventScroll: true })
-  if (to && to !== from && findEditableNodeById(to)) emit('connectNodes', from, to, asReturn)
+  if (to && to !== from && findEditableNodeById(to)) props.commands.connectNodes(from, to, asReturn)
   startFullscreenHeaderTimer()
 }
 watch([svgMarkup, dragMode, contextMenu, () => props.activeDiagramCode, () => props.activeDiagramIndex], () => { linking.value = undefined })
@@ -795,7 +777,7 @@ function handlePreviewClick(event: MouseEvent) {
     const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
     const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : undefined
     const line = previewSourceLine(props.activeDiagramCode, event, offset, hit)
-    if (line) emit('previewLine', line, !!node)
+    if (line) props.commands.previewLine(line, !!node)
   }
   if (!node) {
     if (!event.shiftKey && !event.ctrlKey && !event.metaKey) clearNodeSelection()
@@ -939,7 +921,7 @@ function handlePreviewPointerUp(event: PointerEvent) {
   }
   event.preventDefault()
   if (mode === 'edge') {
-    if (targetNodeId) emit('connectNodes', sourceNodeId, targetNodeId)
+    if (targetNodeId) props.commands.connectNodes(sourceNodeId, targetNodeId)
     return
   }
   suppressNextDragClick = true
@@ -954,7 +936,7 @@ function handlePreviewPointerUp(event: PointerEvent) {
         clearNodeSelection()
       }
     } else setPendingNodeFocus(sourceNodeId)
-    emit('reorderNode', sourceNodeId, targetNodeId)
+    props.commands.reorderNode(sourceNodeId, targetNodeId)
   }
 }
 
@@ -995,7 +977,7 @@ function cancelNewNode(restoreFocus: boolean) {
   closeInlineNodeEditor(false)
   cancelPendingFocus()
   if (restoreFocus && draft.parent) anchorInsertion(draft.parent, draft.parent)
-  emit('cancelInsert')
+  props.commands.cancelInsert()
 }
 
 // A draft may temporarily pan to expose the input. On confirm or cancel,
@@ -1041,7 +1023,7 @@ function saveInlineNodeLabel(restoreFocus = true) {
     if ((type || label) && label !== editor.text.label) {
       const next = !type && /[\r\n]/.test(label) ? null : apply(label)
       if (type && next == null) editor.error = type === 'boolean' ? '请填是、否、true 或 false' : '请输入数字，如 480 或 480.50'
-      if (editor.error || !isDiagramInteractionCurrent() || !props.editPreviewText(original, next)) {
+      if (editor.error || !isDiagramInteractionCurrent() || !props.commands.editPreviewText(original, next)) {
         inlineNodeEditorInput.value?.focus()
         return false
       }
@@ -1056,7 +1038,7 @@ function saveInlineNodeLabel(restoreFocus = true) {
     return true
   }
   if (label && (renamed || props.draftNode) &&
-      (!isDiagramInteractionCurrent() || !props.editNodeLabel(editor.nodeId, label))) {
+      (!isDiagramInteractionCurrent() || !props.commands.editNodeLabel(editor.nodeId, label))) {
     inlineNodeEditorInput.value?.focus()
     return false
   }
@@ -1077,7 +1059,7 @@ function toggleContextBranch() {
   setPendingNodeFocus(id)
   closeContextMenu()
   clearNodeSelection()
-  emit('toggleBranch', id)
+  props.commands.toggleBranch(id)
 }
 
 function contextSibling(direction: -1 | 1) {
@@ -1090,7 +1072,7 @@ function shiftContextNode(direction: -1 | 1) {
   setPendingNodeFocus(`node_${direction === -1 ? neighbor.index : contextIndex.value + neighbor.subtreeSize}`)
   closeContextMenu()
   clearNodeSelection()
-  emit('shiftNode', nodeId, direction)
+  props.commands.shiftNode(nodeId, direction)
 }
 
 function openNodeAnnotation() {
@@ -1122,7 +1104,7 @@ function openNodeAppearance() {
 
 function styleSelectedNodes(change: NodeStyleChange) {
   if (!isDiagramInteractionCurrent() || !isFlowchart.value || props.draftNode || !selectedIds.value.length) return
-  styledSource = props.styleNodes(selectedIds.value, change)
+  styledSource = props.commands.styleNodes(selectedIds.value, change)
 }
 
 function openNodeInspector() {
@@ -1207,13 +1189,13 @@ function submitNodeDialog() {
   if (edit.mode === 'move') return confirmMoveNode(edit)
   if (edit.mode === 'delete') {
     closeNodeEditor()
-    return emit('deleteNodes', edit.nodeIds)
+    return props.commands.deleteNodes(edit.nodeIds)
   }
   if (edit.mode !== 'insert' || !edit.label.trim()) return
   // Keep intentional internal line breaks, dropping accidental empty edge lines.
   const label = edit.label.trim()
   if (edit.edge) {
-    const id = props.insertStep(edit.edge, label)
+    const id = props.commands.insertStep(edit.edge, label)
     if (id) setPendingNodeFocus(id)
   } else if (!insertAndFocus(edit.shape, label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
   closeNodeEditor()
@@ -1244,7 +1226,7 @@ async function changeShape(id: string, shape: FlowchartNodeShape) {
   if (!isDiagramInteractionCurrent()) return
   const source = props.activeDiagramCode
   const next = updateFlowchartNodeShape(source, id, shape)
-  if (await props.applyFlowEdit(source, next)) setPendingNodeFocus(id)
+  if (await props.commands.applyFlowEdit(source, next)) setPendingNodeFocus(id)
 }
 
 const branchFrom = ref<string>()
@@ -1258,7 +1240,7 @@ async function addBranch(condition: string, name: string, target: string | null)
   const connected = target ? insertFlowchartEdge(source, from, target) : created?.source
   if (!connected || !to) return false
   const next = labelNewBranch(connected, { fromNodeId: from, toNodeId: to }, condition)
-  if (!await props.applyFlowEdit(source, next, '已添加分支，可撤销。')) return false
+  if (!await props.commands.applyFlowEdit(source, next, '已添加分支，可撤销。')) return false
   pendingNode = created ? { id: to, insertion: { parent: from, before } } : { id: from }
   return true
 }
@@ -1269,7 +1251,7 @@ async function makeDecisionPair() {
   const source = props.activeDiagramCode
   const pair = insertDecisionPair(source, id)
   const before = findEditableNodeById(id)?.getBoundingClientRect()
-  if (!pair || !await props.applyFlowEdit(source, pair.source, '已生成两个分支，双击结果节点可改名。')) return
+  if (!pair || !await props.commands.applyFlowEdit(source, pair.source, '已生成两个分支，双击结果节点可改名。')) return
   pendingNode = { id, insertion: { parent: id, before, children: pair.children } }
 }
 const selectedShape = computed(() => isFlowchart.value && selectedIds.value.length === 1
@@ -1288,7 +1270,7 @@ function locateShapeSource(id: string) {
   const source = props.activeDiagramCode
   const offset = editableNodes.value.get(id)?.offset
   if (offset === undefined) emit('locateSource')
-  else emit('previewLine', source.slice(0, offset).split(/\r?\n/).length, false)
+  else props.commands.previewLine(source.slice(0, offset).split(/\r?\n/).length, false)
 }
 
 const quickAnchor = computed(() => {
@@ -1442,7 +1424,7 @@ async function saveEdgePaint(reset = false) {
   const changed = !reset && originalOperator.value && originalOperator.value.arrow !== nextOperator.value
   let next = changed ? updateEdgeOperator(source, edge, nextOperator.value) : source
   if (next && (!changed || paintChanged.value)) next = updateEdgePaint(next, edge, reset ? null : paint.value)
-  if (next === source || await props.applyFlowEdit(source, next)) paintDialog.value?.close()
+  if (next === source || await props.commands.applyFlowEdit(source, next)) paintDialog.value?.close()
 }
 
 watch(() => props.activeDiagramCode, () => {
@@ -1457,7 +1439,7 @@ const canSplitEdge = computed(() => {
 function locateContextEdge() {
   const edge = contextMenu.value?.edge
   closeContextMenu()
-  if (edge) emit('locateEdge', edge)
+  if (edge) props.commands.locateEdge(edge)
 }
 
 function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child', direct?: FlowchartEdge) {
@@ -1488,7 +1470,7 @@ function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string
   const before = parent ? findEditableNodeById(parent)?.getBoundingClientRect() : undefined
   const previous = props.canvasOnly && parent && keepEditingScale.value && previewZoom.value === 'fit' && props.preview
     ? (getPaintedDiagramRect()?.width ?? 0) / props.preview.dimensions.width : 0
-  const id = props.insertNode(shape, label, parent, relation, edit, branchLabel)
+  const id = props.commands.insertNode(shape, label, parent, relation, edit, branchLabel)
   if (id && previous > 0) previewZoom.value = previous
   draftAnchor = id && locked.value && edit && parent && before ? { parent, before } : undefined
   if (id) pendingNode = { id, insertion: { parent, before, edit } }
@@ -1518,7 +1500,7 @@ function confirmMoveNode(moving: MindmapMoveState) {
     clearNodeSelection()
   }
   closeNodeEditor()
-  emit('moveNode', nodeId, targetNodeId)
+  props.commands.moveNode(nodeId, targetNodeId)
 }
 
 function requestDeletion() {
@@ -1543,7 +1525,7 @@ function deleteContextEdge() {
   const edge = contextMenu.value?.edge
   if (!edge) return
   closeContextMenu()
-  emit('deleteEdge', edge.fromNodeId, edge.toNodeId, edge.occurrence ?? 0)
+  props.commands.deleteEdge(edge.fromNodeId, edge.toNodeId, edge.occurrence ?? 0)
 }
 
 function handleContextMenuKeydown(event: KeyboardEvent) {
@@ -1879,7 +1861,7 @@ function handlePreviewKeydown(event: KeyboardEvent) {
     event.stopPropagation()
     closeContextMenu()
     // A successful source change clears selection. On rejection let the user deselect just the root.
-    return emit('deleteNodes', selectedIds.value)
+    return props.commands.deleteNodes(selectedIds.value)
   }
   if (key === 'F10' && altKey && !ctrlKey && !metaKey && !shiftKey && quickAnchor.value && !contextMenu.value) {
     event.preventDefault()
@@ -2197,9 +2179,9 @@ onBeforeUnmount(() => {
       <span v-if="foldedBranches.size || localView || beforeSearch" class="fold-notice">
         <span>{{ localView ? '本机视图' : '共享视图' }}</span>
         <button v-if="beforeSearch" type="button" class="reset-view-button" :disabled="isRendering" @click="restoreFolds">恢复折叠</button>
-        <button v-if="foldedBranches.size" type="button" class="reset-view-button" :disabled="isRendering" @click="emit('setView', fullCode)">展开全部</button>
+        <button v-if="foldedBranches.size" type="button" class="reset-view-button" :disabled="isRendering" @click="commands.setView(fullCode)">展开全部</button>
         <button v-if="localView" type="button" class="reset-view-button share-folds" :disabled="!previewReady"
-          title="将当前折叠状态写入文档，关联 WebDAV 的文档会随源码同步" @click="beforeSearch = undefined; emit('shareView')">保存为共享视图</button>
+          title="将当前折叠状态写入文档，关联 WebDAV 的文档会随源码同步" @click="beforeSearch = undefined; commands.shareView()">保存为共享视图</button>
         <template v-if="foldedBranches.size">
           {{ diagramCount > 1 ? '导出范围' : 'PNG / SVG' }}
           <StudioSelect v-if="fullCode" v-model="exportScope" :options="exportOptions" label="脑图导出范围" compact />
@@ -2491,7 +2473,7 @@ onBeforeUnmount(() => {
       :source="(exportScope === 'full' ? fullCode : activeDiagramCode) ?? activeDiagramCode"
       :svg="exportImage.exportSvg" :title="filename === downloadTitle ? deliveryTitle : downloadBase(filename, downloadTitle)" :background="backgroundColor"
       :embed-disabled="embedDisabled" :image-payload="imagePayload" @close="delivering = false" />
-    <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="applyFlowEdit" @close="selectionTask = undefined" />
+    <AiSelection v-if="selectionTask" :ids="selectionTask" :apply="commands.applyFlowEdit" @close="selectionTask = undefined" />
     <DocumentLinkDialog v-if="editingLink" :node="editingLink" :diagram="activeDiagramIndex" :view="activeDiagramCode"
       :previous="nodeLinks.get(editingLink)" @saved="linked" @created="editingLink = ''; emit('openLink',$event,true)" @close="editingLink = ''" />
     <FlowRun v-if="running && preview" :diagram="activeDiagramIndex" :image="preview" :source="activeDiagramCode" :title="diagramTitle" @close="running = false" />
@@ -2561,9 +2543,9 @@ onBeforeUnmount(() => {
         </div>
       </form>
     </dialog>
-    <EdgeLabelDialog ref="edgeLabelDialog" :source="activeDiagramCode" @apply="(edge, label) => emit('editEdgeLabel', edge, label)" />
+    <EdgeLabelDialog ref="edgeLabelDialog" :source="activeDiagramCode" @apply="commands.editEdgeLabel" />
     <NodeAnnotationDialog v-if="note" :target="note" :source="activeDiagramCode"
-      @apply="(id, value) => emit('annotateNode', id, value)" @close="note = undefined; schedulePendingNodeFocusRestore()" />
+      @apply="commands.annotateNode" @close="note = undefined; schedulePendingNodeFocusRestore()" />
     <NodeAppearanceDialog v-if="appearance" :target="appearance" :source="activeDiagramCode"
       @apply="styleSelectedNodes" @close="appearance = undefined; schedulePendingNodeFocusRestore()" />
 
