@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 import { pick } from './picker.mjs'
 
 await studio(async ({page,editor,node,load,ready,button}) => {
@@ -44,7 +44,7 @@ await studio(async ({page,editor,node,load,ready,button}) => {
   for (const png of [false,true]) {
     await button(png ? '导出 PNG' : '修改导出文件名').click()
     await page.locator('dialog[open]').getByLabel('包含可编辑源码').check()
-    const [file] = await Promise.all([page.waitForEvent('download'),button(png ? '下载可编辑 PNG' : '下载 SVG').click()])
+    const file = await downloadFrom(button(png ? '下载可编辑 PNG' : '下载 SVG'))
     if (png) await page.keyboard.press('Escape')
     const dest = await page.context().browser().newPage({viewport:{width:1440,height:900}})
     await dest.goto(new URL('mermaid-studio.html', page.url()).href)

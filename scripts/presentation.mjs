@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { strFromU8, unzipSync } from 'fflate'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 const graph = 'flowchart TD\n S[提交报销] --> A[主管审批] --> B{是否通过？}\n B -->|通过| C[财务打款]\n B -->|驳回| D[补充材料] --> E[重新提交]\n E -.-> A\n style D fill:#FFF0E2,stroke:#C66013,color:#812A18\n style C fill:#D9F7E9,stroke:#08795F'
 const note = Buffer.from(JSON.stringify({nodeId:'A',note:'保密附件',url:'https://private.invalid'})).toString('base64')
@@ -15,7 +15,7 @@ await studio(async ({ page, button, editor, load, shot }) => {
   }
   const close = () => button('关闭分享与交付').click()
   const exportPpt = async (name, image = false) => {
-    const [download] = await Promise.all([page.waitForEvent('download', {timeout:15000}),button('下载 PowerPoint').click()])
+    const download = await downloadFrom(button('下载 PowerPoint'))
     assert.match(download.suggestedFilename(),/\.pptx$/)
     const bytes = await readFile(await download.path())
     const files = unzipSync(bytes)

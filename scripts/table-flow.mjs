@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { strFromU8, unzipSync } from 'fflate'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 await studio(async ({ page, button, editor, ready, shot }) => {
   const dialog = page.getByRole('dialog', { name: '表格转流程图' })
@@ -111,7 +111,7 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   assert.equal(await page.getByLabel('第 4 步操作说明').inputValue(), '时限：3 日')
   await shot('table-sop-restored')
   for (const format of ['Markdown', 'Word']) {
-    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), button('下载 ' + format).click()])
+    const file = await downloadFrom(button('下载 ' + format))
     const data = await readFile(await file.path())
     if (process.env.SHOTS) await writeFile(process.env.SHOTS + '/table.' + (format === 'Word' ? 'docx' : 'md'), data)
     const body = format === 'Markdown' ? data.toString() : strFromU8(unzipSync(data)['word/document.xml'])

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { strFromU8, unzipSync } from 'fflate'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 const graph = 'flowchart TD\n S[提交报销] --> A[主管审批] --> B{是否通过？}\n B -->|通过| C[财务打款]\n B -->|驳回| D[补充材料] --> E[重新提交]\n E -.-> A'
 const note = Buffer.from(JSON.stringify({ nodeId: 'A', note: '核对报销凭证', url:'https://no.invalid/private' })).toString('base64')
@@ -11,7 +11,7 @@ await studio(async ({ page, button, editor, load, shot, ready }) => {
   const open = async () => { await button('分享与交付').click(); await button('SOP 文档').click() }
   const field = label => page.getByLabel(label, { exact:true })
   const download = async label => {
-    const [file] = await Promise.all([page.waitForEvent('download', { timeout:15000 }), button(label).click()])
+    const file = await downloadFrom(button(label))
     assert.ok(file.suggestedFilename().includes('SOP'))
     return readFile(await file.path())
   }
@@ -130,7 +130,7 @@ await studio(async ({ page, button, load, shot }) => {
     assert.equal(await option.isChecked(), false)
     if (include) await option.check()
     if (include) await shot('sop-backup')
-    const [download] = await Promise.all([page.waitForEvent('download'), button('下载 JSON').click()])
+    const download = await downloadFrom(button('下载 JSON'))
     return { name: download.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await download.path()) }
   }
   assert.doesNotMatch((await backup(false)).buffer.toString(), /机票原件|差旅申请人|sopDrafts/)

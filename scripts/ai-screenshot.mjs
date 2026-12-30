@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 const source = 'flowchart TD\nA[申请] --> B{审批}\nB -->|通过| C[付款]\nB -->|驳回| D[补材料]\nD -->|重新提交| A'
 const mistaken = 'flowchart TD\nA[申请] --> B{审批}\nB --> C(["通过"]) --> D[付款]\nB --> E(["驳回"]) --> F[补材料]\nF --> G(["重新提交"]) --> A'
@@ -33,7 +33,7 @@ await studio(async ({ page, button, editor, load, shot, ready }) => {
   const png = await page.locator('.diagram svg').first().screenshot()
   await button('导出 PNG').click()
   await page.locator('dialog[open]').getByLabel('包含可编辑源码').check()
-  const [download] = await Promise.all([page.waitForEvent('download'), button('下载可编辑 PNG').click()])
+  const download = await downloadFrom(button('下载可编辑 PNG'))
   const embedded = await readFile(await download.path())
   await page.keyboard.press('Escape')
   assert.equal(await paste(png, '文字优先'), false)

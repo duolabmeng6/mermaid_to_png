@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 await studio(async ({ page, node, editor, button, load, shot }) => {
   const parent = 'flowchart TD\nA[提交报销] --> B[主管审批] --> C{审批结果}\nC -->|通过| D[打款]\nC -->|驳回| E[补交材料] --> B'
@@ -83,7 +83,7 @@ await studio(async ({ page, node, editor, button, load, shot }) => {
   assert.ok(await transfer.getByRole('checkbox', { name: /保留子流程关联/ }).isChecked())
   await transfer.getByText(/将带走 2 个关联、2 条情景/).waitFor()
   await shot('export-workflow')
-  const [download] = await Promise.all([page.waitForEvent('download'), act(transfer, '下载 JSON')])
+  const download = await downloadFrom(transfer.getByRole('button', { name: '下载 JSON', exact: true }))
   const receiver = await page.context().browser().newPage({ viewport: { width: 1280, height: 720 } })
   try {
     receiver.setDefaultTimeout(8000)

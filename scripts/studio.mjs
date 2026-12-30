@@ -1,6 +1,19 @@
 import { launch, openStudio } from './launch.mjs'
 import assert from 'node:assert/strict'
 
+// Locate the control under the ordinary UI timeout. Edge can finish accepting
+// a download later, especially when scanning the first file on a fresh runner.
+export async function downloadFrom(control) {
+  await control.waitFor()
+  const [file] = await Promise.all([
+    control.page().waitForEvent('download', { timeout: 15_000 }),
+    control.click(),
+  ])
+  const failure = await file.failure()
+  assert.ok(!failure, file.suggestedFilename() + ' failed to download: ' + failure)
+  return file
+}
+
 /** One disposable PC profile per scenario. Never open the user's normal Chrome profile. */
 export async function studio(test) {
   const browser = await launch()

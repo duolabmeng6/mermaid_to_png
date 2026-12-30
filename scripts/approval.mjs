@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 async function unobstructed(page, selector) {
   await page.locator(selector).waitFor()
@@ -137,7 +137,7 @@ await studio(async ({ page, button, inline, shot }) => {
   await png.locator('img').waitFor()
   await png.getByLabel('包含可编辑源码').check()
   await shot('png-export')
-  const [download] = await Promise.all([page.waitForEvent('download'), button('下载可编辑 PNG').click()])
+  const download = await downloadFrom(button('下载可编辑 PNG'))
   const image = await readFile(await download.path())
   assert.equal(image.toString('hex', 0, 8), '89504e470d0a1a0a')
   assert.ok(image.includes('mermaid-image-studio-document'))

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import {studio} from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 await studio(async ({ page, button, ready, shot }) => {
   await ready()
@@ -76,7 +76,7 @@ await studio(async ({ page, load, button }) => {
   for (const png of [true, false]) {
     await button(png ? '导出 PNG' : '分享与交付').click()
     await page.locator('dialog[open]').getByLabel('包含可编辑源码').check()
-    const [file] = await Promise.all([page.waitForEvent('download'), button(png ? '下载可编辑 PNG' : '下载交互 HTML').click()])
+    const file = await downloadFrom(button(png ? '下载可编辑 PNG' : '下载交互 HTML'))
     const fresh = await page.context().browser().newPage({ viewport: { width:1280, height:720 } })
     try {
       fresh.setDefaultTimeout(14000)

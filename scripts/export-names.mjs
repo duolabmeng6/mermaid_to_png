@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 const block = (title, source) => '# ' + title + '\n~~~mermaid\nflowchart TD\n' + source + '\n~~~\n'
 
@@ -14,7 +14,7 @@ await studio(async ({ page, editor, button, ready, shot }) => {
     await page.locator('.document-bar[aria-busy=true]').waitFor({ state: 'hidden' })
   }
   const download = async (element, expected) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), element.click()])
+    const file = await downloadFrom(element)
     assert.equal(file.suggestedFilename(), expected)
     return readFile(await file.path())
   }
@@ -93,7 +93,7 @@ await studio(async ({ page, button, node, inline, shot }) => {
     await button('导出 SVG').click({ trial: true })
   }
   const download = async (target, name) => {
-    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), target.click()])
+    const file = await downloadFrom(target)
     assert.equal(file.suggestedFilename(), name)
     const bytes = await readFile(await file.path())
     if (process.env.SHOTS) await writeFile(process.env.SHOTS + '/' + name, bytes)
