@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, shallowRef, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, LoaderCircle, Sparkles } from '@lucide/vue'
+import { whenIdle } from '../utils/editorInteraction'
 import type { AiSettings } from '../utils/aiConnection'
 import type { ApplyDiagram, AssistantTarget } from '../utils/aiDiagram'
 
 const AiChat = shallowRef<typeof import('./AiChat.vue')['default']>()
 const failed = ref(false)
 let loading = false
-let idle: number | undefined
 async function prepareChat() {
   if (AiChat.value || loading) return
   loading = true
@@ -51,13 +51,12 @@ function show() {
   else toggle()
 }
 defineExpose({ focusChat, show })
+onBeforeUnmount(whenIdle(prepareChat))
 onMounted(() => {
-  idle = window.requestIdleCallback?.(prepareChat)
   document.addEventListener('fullscreenchange', syncScreen)
   fullWindow.addEventListener('change', syncScreen)
 })
 onBeforeUnmount(() => {
-  if (idle !== undefined) window.cancelIdleCallback(idle)
   document.removeEventListener('fullscreenchange', syncScreen)
   fullWindow.removeEventListener('change', syncScreen)
 })

@@ -78,3 +78,19 @@ export function preserveLineEndings(original: string, text: string) {
   }
   return rows.join('')
 }
+
+/** Optional tools should never compete for bandwidth on a constrained connection. */
+export function canPrepare() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+  return !document.hidden && !connection?.saveData && !connection?.effectiveType?.endsWith('2g')
+}
+
+export function whenIdle(prepare: () => void, delay = 0) {
+  let id: number | undefined
+  const run = () => { id = window.requestIdleCallback?.(() => { if (canPrepare()) prepare() }) }
+  const timer = delay ? window.setTimeout(run, delay) : run()
+  return () => {
+    if (timer) clearTimeout(timer)
+    if (id !== undefined) window.cancelIdleCallback(id)
+  }
+}

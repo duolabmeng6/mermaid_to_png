@@ -3,6 +3,7 @@ import type { DiagramCommands, DraftNode } from '../composables/diagramCommands'
 import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
+import { DeliveryDialog, FlowRun } from './studioDialogs'
 import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
@@ -72,7 +73,7 @@ import CanvasMap from './CanvasMap.vue'
 import EdgeLabelDialog from './EdgeLabelDialog.vue'
 import DiagramMenuItem from './DiagramMenuItem.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
-import { isComposingKey, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
+import { isComposingKey, whenIdle, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
 import { sharedNodeAppearance } from '../utils/nodeColors'
 import { calculateCanvasSize } from '../utils/exportDiagram'
@@ -194,7 +195,6 @@ const NodeColorBar = defineAsyncComponent(() => import('./NodeColorBar.vue'))
 const NodeAppearanceDialog = lazyDialog(() => import('./NodeAppearanceDialog.vue'))
 const NodeAnnotationDialog = lazyDialog(() => import('./NodeAnnotationDialog.vue'))
 const DocumentLinkDialog = lazyDialog(() => import('./DocumentLinkDialog.vue'))
-const DeliveryDialog = lazyDialog(() => import('./DeliveryDialog.vue'))
 const delivering = ref(false)
 const AiSelection = lazyDialog(() => import('./AiSelection.vue'))
 const selectionTask = shallowRef<string[]>()
@@ -206,7 +206,6 @@ function editSelection() {
 }
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => { selectionTask.value = undefined })
 
-const FlowRun = lazyDialog(() => import('./FlowRun.vue'))
 const running = ref(false)
 watch(() => props.preview, () => { running.value = false })
 function startRun() {
@@ -1959,6 +1958,11 @@ function handleWindowBlur() {
   if (!props.draftNode) saveInlineNodeLabel(false)
 }
 
+onBeforeUnmount(whenIdle(() => {
+  if (!props.activeDiagramCode) return
+  if (isFlowchart.value) FlowRun.prepare()
+  DeliveryDialog.prepare()
+}, 350))
 const listeners = new AbortController()
 onMounted(() => {
   const { signal } = listeners
@@ -2049,7 +2053,8 @@ onBeforeUnmount(() => {
           {{ isFullscreen ? '退出全屏' : '全屏预览' }}
         </button>
         <button v-if="isFlowchart" type="button" class="button rehearse" :disabled="!previewReady || !!draftNode"
-          title="逐步演练流程，选择分支并查看走过的路径" aria-haspopup="dialog" @click="startRun">
+          title="逐步演练流程，选择分支并查看走过的路径" aria-haspopup="dialog"
+          @pointerenter.once="FlowRun.prepare" @focus.once="FlowRun.prepare" @click="startRun">
           <CirclePlay :size="16" aria-hidden="true" />流程演练
         </button>
         <button v-if="isFlowchart" type="button" class="button finish" :disabled="!canExport || !!draftNode"
@@ -2115,7 +2120,8 @@ onBeforeUnmount(() => {
         title="调整文字大小、节点间距和排版方式"><SlidersHorizontal :size="14" />图片排版 {{ appearancePanelOpen ? '收起' : '设置' }}</button>
 
       <button type="button" class="reset-view-button delivery" aria-haspopup="dialog" :disabled="!canExport"
-        aria-label="分享与交付" title="分享交互 HTML、导出 SOP 操作文档或 PowerPoint" @click="delivering = true">
+        aria-label="分享与交付" title="分享交互 HTML、导出 SOP 操作文档或 PowerPoint"
+        @pointerenter.once="DeliveryDialog.prepare" @focus.once="DeliveryDialog.prepare" @click="delivering = true">
         <FileOutput :size="15" />分享与交付
       </button>
       <div :class="isFlowchart ? 'view-controls' : 'other-controls'">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SourceDialog } from './components/studioDialogs'
+import { SourceDialog, TableImport } from './components/studioDialogs'
 import { lazyDialog } from './composables/useLazyDialog'
 import { encodeImageDocument } from './utils/editableImage'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
@@ -399,7 +399,6 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
-const TableImport = lazyDialog(() => import('./components/TableImport.vue'))
 const tableInput = shallowRef<{ file?: File; text?: string }>()
 const ScreenshotImport = lazyDialog(() => import('./components/ScreenshotImport.vue'))
 const screenshot = shallowRef<{ file?: File }>()

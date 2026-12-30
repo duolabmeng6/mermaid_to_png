@@ -1,4 +1,5 @@
 import { defineComponent, h, nextTick, ref, shallowRef, type Component } from 'vue'
+import { canPrepare } from '../utils/editorInteraction'
 import OpeningDialog from '../components/OpeningDialog.vue'
 
 // Acquire the modal immediately so Esc can dismiss a tool even on a slow first
@@ -15,7 +16,7 @@ export function lazyDialog<T extends Component>(load: () => Promise<{ default: T
   }, { inheritAttrs: false }) as unknown as T
   return Object.assign(view, {
     prepare() {
-      if (!cached) resolve().catch(() => {})
+      if (!cached && canPrepare()) resolve().catch(() => {})
     },
   })
 }

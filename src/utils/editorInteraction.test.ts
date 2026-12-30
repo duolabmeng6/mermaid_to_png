@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import {
+  whenIdle,
   historyShortcut,
   indentSelection,
   isComposingKey,
@@ -130,4 +131,39 @@ it('即使编辑使 CR 与 LF 相邻，导出后再读取的行数和文本也�
     }),
     { numRuns: 1000 },
   )
+})
+
+it('空闲准备可取消，页面切到后台、省流量和慢网时不下载', () => {
+  const work = vi.fn()
+  const connection = { effectiveType: '4g', saveData: false }
+  const page = { hidden: false }
+  let ready: () => void
+  const schedule = vi.fn((callback: () => void) => { ready = callback; return 42 })
+  const cancel = vi.fn()
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { requestIdleCallback: schedule, cancelIdleCallback: cancel, setTimeout })
+  vi.stubGlobal('navigator', { connection })
+  vi.stubGlobal('document', page)
+  try {
+    whenIdle(work, 350)()
+    vi.advanceTimersByTime(400)
+    expect(schedule).not.toHaveBeenCalled()
+    whenIdle(work)()
+    expect(cancel).toHaveBeenCalledWith(42)
+    for (const [hidden, saveData, type] of [[true, false, '4g'], [false, true, '4g'], [false, false, 'slow-2g'], [false, false, '2g']] as const) {
+      whenIdle(work, 350)
+      vi.advanceTimersByTime(350)
+      page.hidden = hidden
+      Object.assign(connection, { effectiveType: type, saveData })
+      ready!()
+    }
+    expect(work).not.toHaveBeenCalled()
+    connection.effectiveType = '4g'
+    whenIdle(work)
+    ready!()
+    expect(work).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
 })

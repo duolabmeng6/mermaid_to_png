@@ -1,7 +1,7 @@
 import starter from '../assets/starter.json'
 import { onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { RenderCache } from '../utils/renderCache'
-import { isSmallEdit } from '../utils/editorInteraction'
+import { isSmallEdit, whenIdle } from '../utils/editorInteraction'
 import { RenderQueue } from '../utils/renderQueue'
 import { getThemePreset, isDarkMermaidTheme } from '../data/themePresets'
 import type { DiagramDimensions, MermaidTheme } from '../types/diagram'
@@ -42,7 +42,7 @@ function starterPreview(key: string) {
   const result = { id, svg, dimensions: getSvgDimensions(svg) }
   templates.set(key, result, svg.length * 2)
   // Prepare for the first edit after paint. A failed prefetch can be retried by a real edit.
-  window.requestIdleCallback?.(() => {
+  whenIdle(() => {
     if (!engine) import('../utils/mermaidEngine').then(m => engine = m).catch(() => {})
   })
   return result

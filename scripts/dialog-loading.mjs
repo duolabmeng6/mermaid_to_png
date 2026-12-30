@@ -28,7 +28,9 @@ await studio(async ({ page, button, editor, shot }) => {
     await hold
     await route.continue()
   })
-  await Promise.all([page.waitForRequest(chunk), button('表格转流程图').click()])
+  // Install the slow route before the browser gets a chance to warm the tool.
+  await page.reload()
+  await button('表格转流程图').click()
   const pending = page.locator('dialog[open].opening')
   try {
     await pending.waitFor({ timeout: 1500 })
@@ -57,4 +59,23 @@ await studio(async ({ page, button, editor, shot }) => {
   assert.equal(await editor.inputValue(), source)
   assert.ok(await button('系统设置').evaluate(el => el === document.activeElement))
   console.log('Delayed tool can be cancelled and reopened without stacking over the document manager')
+})
+
+await studio(async ({ page, button }) => {
+  const requests = []
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } })
+  })
+  page.on('request', request => {
+    const match = new URL(request.url()).pathname.match(/\/(DeliveryDialog|FlowRun|TableImport|ExampleGallery|AiChat)(?:-[\w-]+\.js|\.vue)$/)
+    if (match) requests.push(match[1])
+  })
+  await page.reload()
+  await button('快速示例').hover()
+  await page.waitForLoadState('networkidle')
+  assert.deepEqual(requests, [])
+  await button('流程演练').click()
+  await page.getByRole('dialog', { name: '流程演练', exact: true }).waitFor()
+  assert.ok(requests.includes('FlowRun'))
+  console.log('Data saver · no automatic tool downloads, rehearsal opens on demand')
 })

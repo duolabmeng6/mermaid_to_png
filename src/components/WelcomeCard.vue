@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ExampleGallery } from './studioDialogs'
+import { ExampleGallery, TableImport } from './studioDialogs'
 import { plainDiagram } from "../utils/plainDiagram"
-import { computed, ref, nextTick } from 'vue'
+import { computed, ref, nextTick, onBeforeUnmount } from 'vue'
 import { flowDocumentTitle, MAX_TITLE_LENGTH } from '../utils/workDocuments'
-import { isComposingKey } from '../utils/editorInteraction'
+import { isComposingKey, whenIdle } from '../utils/editorInteraction'
 import { insertFlowchartNode } from '../utils/editFlowchartNode'
 import { Workflow, Network, LayoutGrid, Sparkles, FileUp, Table2 } from '@lucide/vue'
 defineProps<{ disabled: boolean; configured: boolean }>()
 const emit = defineEmits<{ generate: [source: string]; first: [source: string, id: string, title: string]; start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; table: [text: string]; assistant: []; importFile: []; dismiss: [] }>()
+onBeforeUnmount(whenIdle(TableImport.prepare, 350))
 const text = ref('')
 const hint = ref('')
 function generate() {
@@ -80,7 +81,8 @@ function create() {
       <button class="generate" :disabled="disabled || !text.trim()" @click="generate">立即生成 · 本地预览</button>
       <footer>
         <button :disabled="disabled" @click="$emit('start', 'blank')">新建空白稿粘贴代码</button>
-        <button :disabled="disabled" @click="$emit('table', text)"><Table2 />表格转流程图</button>
+        <button :disabled="disabled" @pointerenter.once="TableImport.prepare" @focus.once="TableImport.prepare"
+          @click="$emit('table', text)"><Table2 />表格转流程图</button>
         <button :disabled="disabled" @click="$emit('importFile')"><FileUp />导入文件</button>
       </footer>
     </template>
