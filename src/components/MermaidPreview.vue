@@ -324,10 +324,7 @@ const fullscreenHeaderHidden = ref(false)
 const isFullscreen = computed(
   () => nativeFullscreenActive.value || fallbackFullscreenActive.value,
 )
-const canDeleteSelectedNodes = computed(() => {
-  const ids = contextMenu.value?.nodeIds ?? []
-  return ids.length > 1 && !(isMindmapDiagram.value && ids.includes('node_0'))
-})
+const protectsRoot = computed(() => isMindmapDiagram.value && contextMenu.value?.nodeIds.includes('node_0'))
 let fullscreenHeaderTimer: number | undefined
 let previewDragState: PreviewDragState | null = null
 let suppressNextDragClick = false
@@ -1210,7 +1207,6 @@ function submitNodeDialog() {
   if (edit.mode === 'move') return confirmMoveNode(edit)
   if (edit.mode === 'delete') {
     closeNodeEditor()
-    clearNodeSelection()
     return emit('deleteNodes', edit.nodeIds)
   }
   if (edit.mode !== 'insert' || !edit.label.trim()) return
@@ -1525,33 +1521,22 @@ function confirmMoveNode(moving: MindmapMoveState) {
   emit('moveNode', nodeId, targetNodeId)
 }
 
-function deleteContextNode() {
-  const nodeId = contextMenu.value?.nodeId
-  if (!nodeId) return
-  const label = editableNodes.value.get(nodeId)?.label ?? nodeId
-  const nodeIndex = isMindmapDiagram.value ? getMindmapNodeIndexFromDomId(nodeId) : null
-  const subtreeSize = nodeIndex === null
-    ? 1
-    : (mindmapNodeOptions.value[nodeIndex]?.subtreeSize ?? 1)
-  const containsFoldedBranch = nodeIndex !== null && [...foldedBranches.value.keys()].some(index => index >= nodeIndex && index < nodeIndex + subtreeSize)
-  const suffix = isMindmapDiagram.value
-    ? containsFoldedBranch ? '及其全部下级内容（包括折叠分支）' : subtreeSize > 1
-      ? `及其 ${subtreeSize - 1} 个下级节点`
-      : ''
-    : '及其相关连线'
-  closeContextMenu(true)
-  editingNode.value = { mode: 'delete', nodeIds: [nodeId], label, suffix }
-}
-
-function deleteSelectedNodes() {
-  const ids = contextMenu.value?.nodeIds ?? []
-  if (ids.length < 2 || !canDeleteSelectedNodes.value) return
-
-  closeContextMenu(true)
-  editingNode.value = {
-    mode: 'delete', nodeIds: ids, label: `已选 ${ids.length} 个节点`,
-    suffix: isMindmapDiagram.value ? '；选中父节点时会连同其整棵子树' : '及其相关连线',
+function requestDeletion() {
+  const ids = contextMenu.value?.nodeIds
+  if (!ids?.length || protectsRoot.value) return
+  const multiple = ids.length > 1
+  const label = multiple ? `已选 ${ids.length} 个节点` : editableNodes.value.get(ids[0])?.label ?? ids[0]
+  let suffix = '及其相关连线'
+  if (isMindmapDiagram.value) {
+    const index = contextIndex.value
+    const size = mindmapNodeOptions.value[index]?.subtreeSize ?? 1
+    if (multiple) suffix = '；选中父节点时会连同其整棵子树'
+    else if ([...foldedBranches.value.keys()].some(i => i >= index && i < index + size))
+      suffix = '及其全部下级内容（包括折叠分支）'
+    else suffix = size > 1 ? `及其 ${size - 1} 个下级节点` : ''
   }
+  closeContextMenu(true)
+  editingNode.value = { mode: 'delete', nodeIds: ids, label, suffix }
 }
 
 function deleteContextEdge() {
@@ -1892,10 +1877,9 @@ function handlePreviewKeydown(event: KeyboardEvent) {
   if (key === 'Backspace' && (metaKey || ctrlKey) && !altKey && selectedNodeIds.size && isDiagramInteractionCurrent()) {
     event.preventDefault()
     event.stopPropagation()
-    const ids = [...selectedNodeIds]
     closeContextMenu()
-    clearNodeSelection()
-    return emit('deleteNodes', ids)
+    // A successful source change clears selection. On rejection let the user deselect just the root.
+    return emit('deleteNodes', selectedIds.value)
   }
   if (key === 'F10' && altKey && !ctrlKey && !metaKey && !shiftKey && quickAnchor.value && !contextMenu.value) {
     event.preventDefault()
@@ -2433,12 +2417,12 @@ onBeforeUnmount(() => {
         <template v-else-if="contextMenu.nodeIds.length > 1">
           <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置选中节点外观</DiagramMenuItem>
           <DiagramMenuItem v-if="isFlowchart" :icon="Sparkles" @click="editSelection">AI 修改选中内容</DiagramMenuItem>
-          <DiagramMenuItem :icon="Trash2" danger :disabled="!canDeleteSelectedNodes" @click="deleteSelectedNodes"
-            :title="canDeleteSelectedNodes ? undefined : '脑图根节点不能删除，请取消根节点选择'">
+          <DiagramMenuItem :icon="Trash2" danger :disabled="protectsRoot" @click="requestDeletion"
+            :title="protectsRoot ? '脑图根节点不能删除，请取消根节点选择' : undefined">
             删除选中节点（{{ contextMenu.nodeIds.length }}）
           </DiagramMenuItem>
           <p class="diagram-context-menu__hint">
-            {{ !canDeleteSelectedNodes ? '选中集合包含脑图根节点，批量删除已禁用'
+            {{ protectsRoot ? '选中集合包含脑图根节点，批量删除已禁用'
                : isMindmapDiagram ? '选中父节点时会连同整棵子树删除，删除后可撤销'
                : '节点及相关连线会一次删除，删除后可撤销' }}
           </p>
@@ -2485,8 +2469,8 @@ onBeforeUnmount(() => {
           </template>
           <template v-if="contextMenu.nodeId">
             <hr aria-hidden="true" />
-            <DiagramMenuItem :icon="Trash2" danger :disabled="isMindmapDiagram && contextMenu.nodeId === 'node_0'"
-              :title="isMindmapDiagram && contextMenu.nodeId === 'node_0' ? '脑图根节点不能删除' : undefined" @click="deleteContextNode">
+            <DiagramMenuItem :icon="Trash2" danger :disabled="protectsRoot"
+              :title="protectsRoot ? '脑图根节点不能删除' : undefined" @click="requestDeletion">
               {{ isMindmapDiagram ? '删除节点及子树' : '删除节点及连线' }}
             </DiagramMenuItem>
             <p class="diagram-context-menu__hint">
