@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, h, inject, type Component, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import {
   ArrowUp, ArrowUpRight, ChevronRight, ImagePlus, Globe, LoaderCircle, MessageSquarePlus,
   Network, RefreshCw, Settings2, Sparkles, Square, WandSparkles, Workflow, X,
@@ -7,7 +7,6 @@ import {
 import { aiToolsKey } from '../composables/useAiGeneration'
 import AiProposal from './AiProposal.vue'
 import { isDiagramSource } from '../utils/mermaidSourceLines'
-import AiMarkdown from './AiMarkdown.vue'
 import AiPayload from './AiPayload.vue'
 import { useAiPrompt } from '../composables/useAiPrompt'
 import { withoutPrivateMarkers } from '../utils/aiPrivacy'
@@ -52,6 +51,10 @@ const referenceChoice = ref<HTMLButtonElement>()
 const previous = shallowRef<{ id: number; source: string; version: number }>()
 const pending = ref(false)
 const partial = ref('')
+// The composer needs no Markdown parser. Keep replies readable even offline
+// if the first request for the formatter stalls or fails.
+const plain = ({ text }: { text: string }) => h('div', { style: { whiteSpace: 'pre-wrap' } }, text)
+const AiMarkdown = shallowRef<Component>(plain)
 const turns = ref<Turn[]>([])
 const attached = computed(() => !!props.target.source && (props.target.markdown || isDiagramSource(props.target.source)))
 const checking = computed(() => {
@@ -260,6 +263,10 @@ async function send(text = prompt.value, options: { retry?: boolean; repair?: st
   try {
     const messages = buildChatMessages(question, turn.repair ? { kind: 'repair', source: turn.repair } : base,
       prior, options.notes, systemPrompt.value)
+    if (AiMarkdown.value === plain) import('./AiMarkdown.vue').then(({ default: render }) => {
+      AiMarkdown.value = render
+      scrollEnd()
+    }, () => {})
     const answer = await chatCompletion(settings, messages, controller.signal, value => {
       // Coalesce incoming chunks before formatting the accumulated Markdown.
       streamed = value

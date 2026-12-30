@@ -182,8 +182,19 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   assert.ok(!JSON.stringify(await read()).includes(testKey))
   await click('预览发送内容')
   assert.equal(await previewRules(), customPrompt)
-  await click('确认发送')
-  await preview()
+  // Opening, typing, editing settings and inspecting the payload need no parser.
+  const markdown = /\/AiMarkdown(?:-[\w-]+\.js|\.vue)(?:\?.*)?$/
+  assert.ok(!await page.evaluate(pattern => performance.getEntriesByType('resource')
+    .some(entry => new RegExp(pattern).test(entry.name)), markdown.source))
+  const { promise: loading, resolve: resume } = Promise.withResolvers()
+  await page.route(markdown, async route => { await loading; await route.continue() })
+  try {
+    await click('确认发送')
+    await preview()
+    assert.equal(await chat.locator('.answer').last().innerText(), '生成结果')
+    assert.equal(await chat.locator('.answer.markdown').count(), 0)
+  } finally { resume() }
+  await chat.locator('.answer.markdown').last().waitFor()
   assert.equal(questions[1].model, 'mimo-v2.6-pro')
   assert.deepEqual(questions[1].messages[0], { role: 'system', content: customPrompt })
   const service = await read()
