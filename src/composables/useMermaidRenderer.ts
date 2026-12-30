@@ -10,6 +10,7 @@ import { isFlowchartSource } from '../utils/editFlowchartNode'
 import { sourceEngine, sourceLook, getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
+import type { SourceSpan } from '../utils/previewSource'
 import type { Position, RadialState } from '../utils/radialLayout'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
@@ -26,7 +27,7 @@ interface Diagram {
   svg: string
   dimensions: DiagramDimensions
   positions?: Position[]
-  ranges?: ReadonlyMap<string, { start: number; end: number }>
+  ranges?: ReadonlyMap<string, SourceSpan>
 }
 export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
 type Template = Diagram & { id: string }

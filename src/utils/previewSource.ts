@@ -1,3 +1,4 @@
+import type { Range, SymbolOccurrence } from '@mermaid-js/core/parser-kit'
 import { locateFlowchartEdge } from './editFlowchartNode'
 import { countBreaks } from './extractMermaidBlocks'
 import { edgeAtPointer } from './previewEdges'
@@ -13,6 +14,21 @@ function labelLine(lines: string[], label: string) {
   if (candidates.length === 1) return candidates[0]
   const definitions = candidates.filter(i => /^(?:actor|participant|class|state|branch|section|service|set|requirement|element|anchor|component)\s/.test(lines[i - 1]))
   if (definitions.length === 1) return definitions[0]
+}
+
+export type SourceSpan = Range & { symbols?: readonly SymbolOccurrence[] }
+
+export function sourceSpan(hit: Element | null, ranges?: ReadonlyMap<string, SourceSpan>) {
+  if (!ranges || !hit) return
+  let ast = hit.closest('[data-ast]')?.getAttribute('data-ast')
+  // Gantt labels and relationship captions are painted separately from the
+  // shape. A unique data-id joins them without relying on text or row order.
+  if (!ast) {
+    const id = hit.closest('[data-id]')?.getAttribute('data-id')
+    const shapes = id && hit.closest('svg')?.querySelectorAll('[data-ast][data-id="' + CSS.escape(id) + '"]')
+    if (shapes && shapes.length === 1) ast = shapes[0].getAttribute('data-ast')
+  }
+  return ast ? ranges.get(ast) : undefined
 }
 
 // One-based line inside the currently rendered block. Never guess between identical labels.

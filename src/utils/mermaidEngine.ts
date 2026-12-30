@@ -1,6 +1,8 @@
 import mermaid, { type MermaidConfig } from 'mermaid'
-import { nodeId, type AstNode } from '@mermaid-js/core/parser-kit'
-import { diagramHeader } from './mermaidSourceLines'
+import type { AstNode } from '@mermaid-js/core/parser-kit'
+import type { SourceSpan } from './previewSource'
+import { isFlowchartSource } from './editFlowchartNode'
+import { isMindmapSource } from './editMindmapNode'
 import { layered, type LayoutGraph, type LayoutModel } from '@mermaid-js/core/layout'
 import { tree } from '@mermaid-js/core/layout/tree'
 import { studioLayered } from './layeredLayout'
@@ -22,14 +24,17 @@ mermaid.registerLayoutLoaders([
     : tree(graph, context) },
 ])
 
-// Mermaid assigns each attribute a distinct SVG data-ast, even within one line.
-// Retain just the offsets. Relationship references must not shadow table declarations.
-export function erRanges(ast: AstNode) {
-  const ranges = new Map<string, AstNode['range']>()
-  function index(node: AstNode) {
-    if (node.type === 'Entity' && 'name' in node) ranges.set(nodeId(String(node.name)), node.range)
-    else if (node.type === 'Attribute' || node.type === 'Relationship') ranges.set(node.id, node.range)
-    if (node.type !== 'Relationship') node.children?.forEach(index)
+// Reuse parser offsets. A repeated message has its own #2 id. A declaration
+// after an earlier reference has an @2 id but labels the original SVG node.
+function sourceRanges(ast: AstNode, symbols?: SourceSpan['symbols']) {
+  const ranges = new Map<string, SourceSpan>()
+  function index(node: AstNode, parent?: string) {
+    const { type, id, range } = node
+    const span = symbols ? { ...range, symbols } : range
+    if (id && range.start < range.end) ranges.set(id, span)
+    if (type === 'Class' || type === 'Participant' || (type === 'Entity' && parent !== 'Relationship') ||
+        (type === 'State' && 'description' in node)) ranges.set(id.replace(/@\d+$/, ''), span)
+    for (const child of node.children ?? []) index(child, type)
   }
   index(ast)
   return ranges
@@ -49,10 +54,12 @@ export async function drawSvg(id: string, source: string, config: MermaidConfig,
   if (globalThis.document?.fonts?.status === 'loading') await document.fonts.ready
   activeMindmap = radial
   try {
-    if (/^erDiagram\b/i.test(diagramHeader(source)?.text ?? '')) {
+    if (!isFlowchartSource(source) && !isMindmapSource(source)) {
       const options = { id, config }
-      const { parse } = await mermaid.prepare(source, options)
-      return { svg: mermaid.renderSync(source, options).svg, ranges: erRanges(parse.ast) }
+      const { parse, diagramType } = await mermaid.prepare(source, options)
+      const symbols = diagramType === 'gitGraph' ? parse.symbols.filter(s => s.kind === 'commit')
+        : diagramType === 'wardley' ? parse.symbols : undefined
+      return { svg: mermaid.renderSync(source, options).svg, ranges: sourceRanges(parse.ast, symbols) }
     }
     return { svg: (await mermaid.render(id, source, { config })).svg }
   } finally { activeMindmap = undefined }

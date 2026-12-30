@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocked = vi.hoisted(() => ({
   initialize: vi.fn(),
   render: vi.fn(),
+  prepare: vi.fn().mockResolvedValue({ parse: { ast: { id: 'doc', range: { start: 0, end: 5 } } } }),
+  renderSync(source: string, { id, config }: { id: string; config: unknown }) {
+    return mocked.render(id, source, { config })
+  },
   registerLayoutLoaders: vi.fn(),
   registerPlugins: vi.fn().mockResolvedValue(undefined),
   mermaidAPI: { defaultConfig: { secure: ['secure', 'securityLevel', 'maxEdges'] } },
@@ -18,7 +22,7 @@ const lastConfig = () => mocked.render.mock.lastCall![2].config
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('document', { fonts: { ready: Promise.resolve() } })
-  mocked.render.mockImplementation(async (id: string, source: string) => ({
+  mocked.render.mockImplementation((id: string, source: string) => ({
     svg: `<svg id="${id}">${source}</svg>`,
   }))
 })
@@ -104,7 +108,7 @@ describe('渲染入口与原生配置集成', () => {
     expect(mocked.render).not.toHaveBeenCalled()
   })
   it('渲染失败后仍可处理新图，并为每次渲染生成独立 SVG 标识', async () => {
-    mocked.render.mockRejectedValueOnce(new Error('syntax'))
+    mocked.prepare.mockRejectedValueOnce(new Error('syntax'))
     await expect(renderMermaidDiagram('bad', 'default')).rejects.toThrow('syntax')
     const first = await renderMermaidDiagram('flowchart LR\n A', 'default')
     const second = await renderMermaidDiagram('flowchart LR\n A', 'default')
@@ -156,13 +160,14 @@ describe('SVG 缓存与并发', () => {
     expect(mocked.render).toHaveBeenCalledTimes(5)
   })
   it('失败、正在加载的字体和依赖日期的甘特图不进入缓存', async () => {
-    mocked.render.mockRejectedValueOnce(new Error('retry'))
+    mocked.prepare.mockRejectedValueOnce(new Error('retry'))
     await expect(renderMermaidDiagram('retry', 'default')).rejects.toThrow('retry')
     await renderMermaidDiagram('retry', 'default')
     for (let i = 0; i < 2; i++) await renderMermaidDiagram('gantt\n title demo', 'default')
     vi.stubGlobal('document', { fonts: { status: 'loading', ready: Promise.resolve() } })
     for (let i = 0; i < 2; i++) await renderMermaidDiagram('graph TD\n Font', 'default')
-    expect(mocked.render).toHaveBeenCalledTimes(6)
+    expect(mocked.prepare).toHaveBeenCalledTimes(4) // failure, retry and two uncached Gantt renders
+    expect(mocked.render).toHaveBeenCalledTimes(5)
   })
 })
 

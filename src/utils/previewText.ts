@@ -1,9 +1,10 @@
 import { diagramHeader } from './mermaidSourceLines'
-import { previewSourceLine } from './previewSource'
+import { previewSourceLine, type SourceSpan } from './previewSource'
 
 export interface TextEdit {
   original: string
   anchor: Element
+  invalid?: string
   label: string
   jsonType?: 'string' | 'number' | 'boolean'
   apply: (value: string) => string | null
@@ -43,6 +44,26 @@ export function fieldEdit(row: string, column: string, label: string) {
     if (index === 3 && !safeText(value)) return null
     return row.slice(0, start) + value + row.slice(start + current.length)
   }
+}
+
+// A Git commit or Wardley component can be referenced in other statements.
+// Validate every token before changing any. Tags, notes and titles stay literal.
+export function symbolEdit(source: string, span: SourceSpan, label: string) {
+  const symbols = span.symbols ?? []
+  const matches = symbols.filter(s => s.name === label).sort((a, b) => a.range.start - b.range.start)
+  if (matches.filter(s => s.role === 'def').length !== 1 ||
+      !matches.some(({ range }) => range.start >= span.start && range.end <= span.end)) return
+  const parts: string[] = []
+  let offset = 0
+  for (const { range: { start, end } } of matches) {
+    const token = source.slice(start, end)
+    if (start < offset || (token !== label && token !== '"' + label + '"')) return
+    parts.push(source.slice(offset, start))
+    offset = end
+  }
+  parts.push(source.slice(offset))
+  return (value: string) => safeText(value) && !symbols.some(s => s.name === value)
+    ? parts.join('"' + value + '"') : null
 }
 
 // Restrict free-form editing to a single literal. Never replace references,
@@ -93,7 +114,7 @@ export function jsonValueEdit(source: string, range: string) {
   } } as const
 }
 
-export function previewTextEdit(source: string, event: MouseEvent, hit: Element, span?: { start: number; end: number }): TextEdit | undefined {
+export function previewTextEdit(source: string, event: MouseEvent, hit: Element, span?: SourceSpan): TextEdit | undefined {
   const anchor = hit.closest('text, foreignObject')
   if (!anchor || !anchor.closest('.diagram svg') || anchor.closest('a')) return
   if (/^json\s/i.test(source)) {
@@ -102,6 +123,11 @@ export function previewTextEdit(source: string, event: MouseEvent, hit: Element,
   }
   const label = anchor.textContent?.trim()
   if (!label) return
+  if (span?.symbols && anchor.matches('.commit-label, .wardley-node-label')) {
+    const apply = symbolEdit(source, span, label)
+    if (apply) return { original: source, anchor, label, apply, invalid: '请输入未被占用的名称，避免使用双引号等特殊字符。' }
+    return
+  }
   const entity = anchor.closest('g.node[id*="-entity-"], svg.erDiagram g.node[data-id]')
   const column = (anchor.getAttribute('class') ?? anchor.closest('.label')?.getAttribute('class'))?.match(/attribute-(type|name|keys|comment)/)?.[1]
   if (entity && !column) {

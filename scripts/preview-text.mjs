@@ -78,6 +78,41 @@ await studio(async ({ page, editor, inline, load, ready, shot, button }) => {
   assert.ok((await editor.inputValue()).includes('USER ||--o{ LOG : creates'))
   await open('creates')
   await apply('创建', ': "创建"')
+  // Same label, same endpoints, different instruction.
+  for (const [code, label, block] of [
+    ['sequenceDiagram\n  申请人->>经理: 提交报销单\n  经理-->>申请人: 请补附件\n  申请人->>经理: 提交报销单', '提交报销单', '申请人->>经理: 提交报销单'],
+    ['gantt\n  dateFormat YYYY-MM-DD\n  section 市场部\n    审核凭证 :one, 2026-12-01, 2d\n  section 技术部\n    审核凭证 :two, 2026-12-04, 3d', '审核凭证', '审核凭证 :two'],
+    ['classDiagram\n  订单 --> 报销单\n  class 订单 {\n    +int 编号\n  }\n  class 报销单 {\n    +int 编号\n  }', '+int 编号', '+int 编号'],
+    ['stateDiagram-v2\n  等待 --> 复核 : 提交\n  复核 --> 完成 : 提交', '提交', '复核 --> 完成 : 提交'],
+  ]) {
+    await load(code)
+    const labelRx = new RegExp('^' + label.replace('+', '\\+') + '$')
+    const match = page.locator('.diagram text').filter({ hasText: labelRx }).nth(1)
+    await match.click()
+    assert.ok((await selected()).includes(block))
+    await match.dblclick()
+    const next = label.startsWith('+') ? '+int 单号' : '补齐凭证'
+    await apply(next, next)
+    const pos = code.lastIndexOf(label)
+    assert.equal(await editor.inputValue(), code.slice(0, pos) + next + code.slice(pos + label.length))
+  }
+  const history = 'gitGraph\n  commit id: "初始化"\n  branch hotfix\n  commit id: "修复" tag: "修复记录"\n  checkout main\n  commit id: "更新"\n  cherry-pick id: "修复"'
+  await load(history)
+  await open('修复')
+  await apply('修复加载卡顿', 'cherry-pick id: "修复加载卡顿"')
+  assert.equal(await editor.inputValue(), history.replaceAll('"修复"', '"修复加载卡顿"'))
+  const map = 'wardley-beta\ntitle 水壶演进管线\nanchor "茶客" [0.90, 0.20]\ncomponent "水壶" [0.57, 0.45]\ncomponent "电力" [0.10, 0.70]\n"茶客" -> "水壶"\n"水壶" -> "电力"\npipeline "水壶" {\n  component "电水壶" [0.53] label [-30, 35]\n}\n"电水壶" -> "水壶"'
+  await load(map)
+  await open('水壶')
+  await inline.fill('电力')
+  await inline.press('Enter')
+  await page.locator('.inline-node-editor:focus[aria-invalid=true]').waitFor()
+  assert.equal(await editor.inputValue(), map)
+  await apply('茶壶', 'pipeline "茶壶"')
+  assert.equal(await editor.inputValue(), map.replaceAll('"水壶"', '"茶壶"'))
+  await editor.press('Control+z')
+  await ready()
+  assert.equal(await editor.inputValue(), map)
   await load('sequenceDiagram\n  用户->>平台: 登录请求')
   await open('登录请求')
   await apply('确认身份', '平台: 确认身份')

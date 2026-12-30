@@ -35,7 +35,7 @@ import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { ExportBackground } from '../types/diagram'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
-import { previewSourceLine } from '../utils/previewSource'
+import { previewSourceLine, sourceSpan } from '../utils/previewSource'
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
@@ -700,11 +700,6 @@ function handlePreviewPointerDown(event: PointerEvent) {
   }
 }
 
-function sourceSpan(hit: Element | null) {
-  const id = hit?.closest('[data-ast]')?.getAttribute('data-ast')
-  return id ? props.preview?.ranges?.get(id) : undefined
-}
-
 let clickRevision = 0
 function handlePreviewClick(event: MouseEvent) {
   const revision = ++clickRevision
@@ -725,7 +720,7 @@ function handlePreviewClick(event: MouseEvent) {
   if (!dragMode.value && !isFullscreen.value && !multiple && !event.altKey) {
     // When the canvas captured the pointer, the click targets the stage.
     const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
-    const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : sourceSpan(hit)?.start
+    const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : sourceSpan(hit, props.preview?.ranges)?.start
     const line = previewSourceLine(props.activeDiagramCode, event, offset, hit)
     if (line) props.commands.previewLine(line, !!node)
   }
@@ -968,6 +963,7 @@ function saveInlineNodeLabel(restoreFocus = true) {
     const { original, apply } = editor.text
     if ((type || label) && label !== editor.text.label) {
       const next = !type && /[\r\n]/.test(label) ? null : apply(label)
+      if (next == null && editor.text.invalid) editor.error = editor.text.invalid
       if (type && next == null) editor.error = type === 'boolean' ? '请填是、否、true 或 false' : '请输入数字，如 480 或 480.50'
       if (editor.error || !isDiagramInteractionCurrent() || !props.commands.editPreviewText(original, next)) {
         inlineNodeEditorInput.value?.focus()
@@ -1097,7 +1093,7 @@ function handlePreviewDoubleClick(event: MouseEvent) {
   }
   const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
   if (!(hit instanceof Element) || !diagramElement.value?.contains(hit) || props.draftNode || props.isExporting) return
-  const text = previewTextEdit(props.activeDiagramCode, event, hit, sourceSpan(hit))
+  const text = previewTextEdit(props.activeDiagramCode, event, hit, sourceSpan(hit, props.preview?.ranges))
   if (!text) return
   const position = getInlineNodeEditorPosition('', text)
   if (!position) return
