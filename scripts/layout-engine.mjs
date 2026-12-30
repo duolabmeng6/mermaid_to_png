@@ -127,4 +127,17 @@ await studio(async ({ page, node, editor, load, inline, exportSvg, shot }) => {
   assert.equal(await inline.inputValue(), '提交差旅报销申请')
   await inline.press('Escape')
   assert.equal(await editor.inputValue(), code)
+
+  await load('flowchart TD\nA["差旅审批第426期"] --> B["财务报销第100批"] --> C["已报销2000.50元"]\n' +
+    'C --> D["申请总数12345份"] --> E["报销金额3,000元"] --> F["差旅审批第426<br/>期"]')
+  assert.deepEqual(await lines('A'), ['差旅审批', '第426期'])
+  assert.deepEqual(await lines('B'), ['财务报销', '第100批'])
+  assert.deepEqual(await lines('C'), ['已报销', '2000.50元'])
+  assert.deepEqual(await lines('D'), ['申请总数', '12345份'])
+  assert.deepEqual(await lines('E'), ['报销金额', '3,000元'])
+  assert.deepEqual(await lines('F'), ['差旅审批第426', '期'])
+  await shot('balanced-amounts')
+  await node('C').dblclick()
+  assert.equal(await inline.inputValue(), '已报销2000.50元')
+  await inline.press('Escape')
 })

@@ -87,15 +87,17 @@ index 0721cdb49debd6c80aba66af504ce8d7964c731c..3c19d18f320a25b49920a3ea41fcfa16
 diff --git a/dist/text/label.js b/dist/text/label.js
 --- a/dist/text/label.js
 +++ b/dist/text/label.js
-@@ -663,6 +663,16 @@
+@@ -663,6 +663,18 @@
          const coreUnits = table.units(text, i, core, font, style);
          const coreWidth = spanWidth(coreUnits, size, i, core, width);
          if (!(line + coreWidth <= max) && line > 0) {
-+            // Rebalance a lone last Han character inside this plain source line only.
-+            if (options.role === 'node' && i === text.length - 1 && i - start >= 3 &&
-+                /^[\u3400-\u9fff]+$/.test(text.slice(start))) {
-+                const cut = start + Math.ceil((text.length - start) / 2);
-+                if (width(start, cut) <= max && width(cut, text.length) <= max) {
++            // Keep the last Han character with its number or balance a plain Han label.
++            if (options.role === 'node' && i === text.length - 1 && i - start >= 3) {
++                const tail = text.slice(start);
++                const left = /^[\u3400-\u9fff]+$/.test(tail) ? Math.ceil(tail.length / 2) :
++                    /^([\u3400-\u9fff]{2,}?)第?\d+(?:[.,]\d+)*[\u3400-\u9fff]$/.exec(tail)?.[1].length ?? 0;
++                const cut = start + left;
++                if (left && width(start, cut) <= max && width(cut, text.length) <= max) {
 +                    emit(start, cut);
 +                    emit(cut, text.length);
 +                    return true;
