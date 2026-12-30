@@ -213,6 +213,16 @@ watch([panel, () => props.visible], ([element, visible]) => {
 }, { flush: 'post' })
 onBeforeUnmount(cancel)
 
+// Applying removes the action button. Keep typing in the same chat unless a
+// save dialog or the user has already put focus somewhere else.
+const applyProposal: ApplyDiagram = async (...args) => {
+  const saved = await props.apply(...args)
+  await nextTick()
+  if (saved && props.visible && document.activeElement === document.body && !document.querySelector('dialog[open]'))
+    composer.value?.focus({ preventScroll: true })
+  return saved
+}
+
 const history = computed(() => turns.value.filter(turn => turn.id > contextStart.value && turn.valid !== false && !turn.private))
 const repairPrompt = '上一版图表未通过 Mermaid 语法或安全检查。请移除外部资源和自定义配置，避免用小写 end 作为节点 ID 或样式类名。修正语法，保留已有配色并重新输出完整图表。'
 async function send(text = prompt.value, options: { retry?: boolean; repair?: string; notes?: boolean } = {}) {
@@ -330,7 +340,7 @@ function handleKey(event: KeyboardEvent) {
         <template v-else-if="turn.result">
           <AiMarkdown v-if="turn.result.text" class="answer" :text="turn.result.text" />
           <AiProposal v-if="turn.result.source" :source="turn.result.source" :version="turn.version" :target="target"
-            :replace="attached" :from-scratch="turn.fromScratch" :apply="apply" :busy="busy || pending || checking"
+            :replace="attached" :from-scratch="turn.fromScratch" :apply="applyProposal" :busy="busy || pending || checking"
             :latest="i === turns.length - 1 && turn.id > contextStart && !turn.private"
             :older="turn.id <= contextStart || turn.id < (previous?.id ?? 0)"
             @rendered="rendered(turn, $event)" @repair="send(repairPrompt, { repair: turn.result.source })" />

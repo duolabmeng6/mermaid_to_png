@@ -1,3 +1,5 @@
+import { flowchartStructure, isFlowchartSource } from './editFlowchartNode'
+import { flowDocumentTitle } from './workDocuments'
 import { getMindmapNodeLabel, isMindmapSource } from './editMindmapNode'
 import { extractMermaidBlocks } from './extractMermaidBlocks'
 
@@ -9,8 +11,23 @@ export function mindmapTitle(source: string) {
   return getMindmapNodeLabel(blocks[0].code, 0)?.replace(/[\r\n]+/g, ' ').trim() || undefined
 }
 
+function heading(source: string) {
+  return mindmapTitle(source) ?? source.slice(0, 2048).match(/^\s*title:[ \t]*([^\n]+)/m)?.[1]?.trim()
+}
+
+/** Only use the diagram itself. Prompts and the rest of the conversation stay private. */
+export function assistantDocumentTitle(source: string) {
+  const title = heading(source)
+  if (title) return title
+  if (isFlowchartSource(source)) {
+    for (const [id, label] of flowchartStructure(source).labels) {
+      const step = label.replace(/<br\s*\/?>|[\r\n]+/gi, ' ').trim()
+      if (step && step !== id && !/^(?:开始|起点|结束|终点|start|end)$/i.test(step)) return flowDocumentTitle(step)
+    }
+  }
+  return 'AI 图表'
+}
+
 export function suggestedDiagramTitle(source: string) {
-  const start = source.slice(0, 2048)
-  return mindmapTitle(source) ?? start.match(/^\s*title:\s*([^\n]+)/m)?.[1]?.trim()
-    ?? start.match(/^\s*[\w-]+\["?([^"\]\n]+)"?\]/m)?.[1]?.trim()
+  return heading(source) || source.slice(0, 2048).match(/^\s*[\w-]+\["?([^"\]\n]+)"?\]/m)?.[1]?.trim()
 }

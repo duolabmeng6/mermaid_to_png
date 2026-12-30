@@ -2,7 +2,7 @@ import type { InjectionKey } from 'vue'
 import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { plainDiagram } from '../utils/plainDiagram'
-import { mindmapTitle } from '../utils/diagramTitle'
+import { assistantDocumentTitle, mindmapTitle } from '../utils/diagramTitle'
 import { draftForDiagram, validSopDraft, type SopDraft } from '../utils/sopDraft'
 import { validScenario, type FlowScenario } from '../utils/flowScenario'
 import { renderMermaidDiagram } from './useMermaidRenderer'
@@ -419,7 +419,7 @@ export function useWorkDocuments(
     if (replacement !== undefined) activate(next)
     return true
   }
-  function createFromDiagram(code: string, name = 'AI 图表', account?: string, settings = content.value.settings) {
+  function createFromDiagram(code: string, name = assistantDocumentTitle(code), account?: string, settings = content.value.settings) {
     if (!code.trim()) return false
     return addNew(createWorkDocument({ code, settings }, availableTitle(library.value.documents, name)), account)
   }

@@ -380,7 +380,7 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   if (newDocument) {
     if (documentBar.value?.askAiCopy(source)) return true
     if (!await documents.createFromDiagram(source)) return false
-    showToast('已存为新文档，原文档已保留', 'success')
+    showToast('已另存为「' + documents.active.value?.title + '」，保存在本地', 'success')
     return true
   }
   if (version !== editVersion.value) {

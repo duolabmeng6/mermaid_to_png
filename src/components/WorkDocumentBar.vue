@@ -16,7 +16,7 @@ import FileActions from './FileActions.vue'
 import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
-import { suggestedDiagramTitle } from '../utils/diagramTitle'
+import { assistantDocumentTitle, suggestedDiagramTitle } from '../utils/diagramTitle'
 import { copyTitle, documentTypes } from '../utils/documentImport'
 import { documentExcerpt } from '../utils/documentExcerpt'
 import { sharingOptions } from '../utils/documentSharing'
@@ -375,8 +375,9 @@ function chooseTemplate(example: typeof office[number]) {
   picked.value = example
   templateId.value = 'custom'
 }
-const suggested = computed(() =>
-  suggestedDiagramTitle(aiSource.value ?? target.value?.code ?? '')?.slice(0, MAX_TITLE_LENGTH))
+const suggested = computed(() => aiSource.value
+  ? availableTitle(library.value.documents, assistantDocumentTitle(aiSource.value))
+  : suggestedDiagramTitle(target.value?.code ?? '')?.slice(0, MAX_TITLE_LENGTH))
 
 async function ask(next: keyof typeof actions, document?: WorkDocument, source?: string) {
   aiSource.value = source
@@ -387,7 +388,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   templateId.value = 'blank'
   customTitle.value = false
   createInCloud.value = next === 'create' && !!destination.value && sync.directory.defaults.value.createInCloud
-  title.value = document?.title ?? availableTitle(library.value.documents, source ? 'AI 图表' : '未命名文档')
+  title.value = document?.title ?? suggested.value ?? availableTitle(library.value.documents, '未命名文档')
   invalid.value = false
   await showPrompt()
   nameInput.value?.select()
@@ -440,7 +441,7 @@ async function submitAction() {
   if (!source && templateId.value === 'blank') emit('blankCreated')
   if (account && account === connection.value?.account && readyForCloud.value) void saveToCloud()
   else if (account) emit('imported', '已保存到本地，连接原目录后自动上传')
-  else if (source) emit('imported', '已另存到本地，原文档已保留')
+  else if (source) emit('imported', '已另存为「' + active.value?.title + '」，保存在本地')
 }
 </script>
 
