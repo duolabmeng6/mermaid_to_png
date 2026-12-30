@@ -21,6 +21,8 @@ import { copyTitle, documentTypes } from '../utils/documentImport'
 import { documentExcerpt } from '../utils/documentExcerpt'
 import { sharingOptions } from '../utils/documentSharing'
 import DocumentPicker from './DocumentPicker.vue'
+import DocumentPreview from './DocumentPreview.vue'
+import SourceCanvas from './SourceCanvas.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
 import { documentTemplates } from '../data/examples'
 import {
@@ -107,8 +109,6 @@ watch([query, sort, descending, scope, filter], reset)
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
-const DocumentPreview = defineAsyncComponent(() => import('./DocumentPreview.vue'))
-const SourceCanvas = defineAsyncComponent(() => import('./SourceCanvas.vue'))
 const thumbnailKey = 'mermaid-image-studio:document-thumbnails'
 const thumbnails = ref(true)
 try {

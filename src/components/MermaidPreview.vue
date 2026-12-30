@@ -2230,7 +2230,7 @@ onBeforeUnmount(() => {
       </DiagramAppearancePanel>
     </KeepAlive>
     <DirectionPreview v-if="comparing" :source="activeDiagramCode" :theme="theme" :sizing="nodeSizing"
-      :background="backgroundColor" :initial="displayedLayout" @apply="displayedLayout = $event" @close="comparing = false" />
+      :background="background" :initial="displayedLayout" @apply="displayedLayout = $event" @close="comparing = false" />
 
     <span id="preview-scroll-help" class="visually-hidden">
       可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。<template v-if="supportsNodes">聚焦节点后可用 Tab 新建下级并编辑、Enter 新建同级，详细说明见页面顶部快捷键菜单。</template>

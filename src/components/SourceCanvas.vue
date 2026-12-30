@@ -18,7 +18,7 @@ const { images, error } = usePreviewImages(() => props.code, () => props.setting
 <template>
   <component :is="compact ? 'span' : 'div'" class="canvas" :class="{ multiple: images.length > 1 }">
     <template v-if="images.length">
-      <img v-for="(url, i) in images" :key="url" :src="url" :alt="images.length > 1 ? label + ' ' + (i+1) : label">
+      <img v-for="(url, i) in images" :key="i" :src="url" :alt="images.length > 1 ? label + ' ' + (i+1) : label">
     </template>
     <span v-else-if="compact">{{ error ? '无预览' : code.trim() ? '…' : '空白' }}</span>
     <pre v-else-if="error">{{ error }}</pre>

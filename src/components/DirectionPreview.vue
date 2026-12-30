@@ -1,37 +1,23 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { renderMermaidDiagram, type NodeSizing } from '../composables/useMermaidRenderer'
-import type { MermaidTheme } from '../types/diagram'
-import { createSvgBlob } from '../utils/exportDiagram'
+import { reactive, ref, watch } from 'vue'
+import { usePreviewImages } from '../composables/usePreviewImages'
+import type { DocumentSettings } from '../utils/workDocuments'
 
 type Direction = 'source' | 'horizontal' | 'vertical'
-const props = defineProps<{ source: string; theme: MermaidTheme; sizing: NodeSizing; background: string; initial: string }>()
+const props = defineProps<Pick<DocumentSettings, 'theme' | 'background'> & {
+  source: string; sizing: DocumentSettings['nodeSizing']; initial: string
+}>()
 const emit = defineEmits<{ close: []; apply: [value: Direction] }>()
 const dialog = ref<HTMLDialogElement>()
-const directions: {id:Direction; name:string}[] = [
-  { id:'source', name:'跟随代码' }, { id:'horizontal', name:'横版' }, { id:'vertical', name:'竖版' },
-]
-const chosen = ref(directions.find(d => d.id === props.initial)?.id ?? 'source')
-const images = ref<Partial<Record<Direction,string>>>({})
-const cancel = new AbortController()
+function preview(id: Direction, name: string) {
+  const { image, error } = usePreviewImages(() => props.source, () => ({
+    theme: props.theme, background: props.background, nodeSizing: props.sizing, layout: id,
+  }))
+  return reactive({ id, name, image, error })
+}
+const directions = [preview('source', '跟随代码'), preview('horizontal', '横版'), preview('vertical', '竖版')]
+const chosen = ref(directions.find(d => d.id === props.initial) ?? directions[0])
 watch(() => [props.source, props.theme, props.sizing, props.background], () => dialog.value?.close())
-onMounted(async () => {
-  const signal = cancel.signal
-  for (const {id} of directions) {
-    if (signal.aborted) return
-    try {
-      const {svg} = await renderMermaidDiagram(props.source, props.theme, id, props.sizing, {priority:'thumbnail', signal})
-      if (signal.aborted) return
-      images.value[id] = URL.createObjectURL(createSvgBlob(svg,props.background))
-    } catch {
-      if (!signal.aborted) images.value[id] = ''
-    }
-  }
-})
-onBeforeUnmount(() => {
-  cancel.abort()
-  for (const url of Object.values(images.value)) if (url) URL.revokeObjectURL(url)
-})
 </script>
 
 <template>
@@ -39,17 +25,17 @@ onBeforeUnmount(() => {
     <h3>比较排版方向</h3>
     <p>预览当前流程图。应用后会更新本文档的排版设置，源码保持不变。</p>
     <div class="directions">
-      <button v-for="{id,name} in directions" :key="id" type="button" :aria-label="name"
-        :aria-pressed="chosen === id" :disabled="!images[id]" @click="chosen = id">
-        <img v-if="images[id]" :src="images[id]" alt="" />
-        <span v-else>{{ images[id] === '' ? '暂时无法预览' : '正在排版…' }}</span>
-        <strong>{{ name }}</strong>
+      <button v-for="option in directions" :key="option.id" type="button" :aria-label="option.name"
+        :aria-pressed="chosen === option" :disabled="!option.image" @click="chosen = option">
+        <img v-if="option.image" :src="option.image" alt="" />
+        <span v-else>{{ option.error ? '暂时无法预览' : '正在排版…' }}</span>
+        <strong>{{ option.name }}</strong>
       </button>
     </div>
     <footer>
       <button class="button button--secondary" type="button" @click="dialog?.close()">取消</button>
-      <button class="button button--primary" type="button" :disabled="!images[chosen]"
-        @click="emit('apply',chosen); dialog?.close()">应用方向</button>
+      <button class="button button--primary" type="button" :disabled="!chosen.image"
+        @click="emit('apply', chosen.id); dialog?.close()">应用方向</button>
     </footer>
   </dialog>
 </template>
