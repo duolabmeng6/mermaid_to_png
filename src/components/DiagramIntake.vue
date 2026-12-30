@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { computed, inject, ref, shallowRef, watch } from 'vue'
+import { computed, inject, ref, toRef, watch } from 'vue'
 import { CodeXml, Eye, FilePlus2, LoaderCircle, X } from '@lucide/vue'
-import { renderMermaidDiagram, type RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
+import { useMermaidRenderer } from '../composables/useMermaidRenderer'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { aiToolsKey } from '../composables/useAiGeneration'
 import { MAX_TITLE_LENGTH, type DocumentSettings } from '../utils/workDocuments'
-import { isSmallEdit } from '../utils/editorInteraction'
 import type { SopDraft } from '../utils/sopDraft'
 import FlowCanvas from './FlowCanvas.vue'
 
 const props = defineProps<{
-  heading: string; title: string; source: string; settings?: DocumentSettings
+  heading: string; title: string; source: string; session?: number; settings?: DocumentSettings
   instruction: string; error?: string; busy?: boolean; sop?: SopDraft['rows']
 }>()
 const emit = defineEmits<{ close: []; created: [message: string] }>()
@@ -20,39 +19,34 @@ const { version, settings, source: original } = target.value
 const stale = computed(() => target.value.version !== version)
 const dialog = ref<HTMLDialogElement>()
 const name = ref(props.title)
-const image = shallowRef<RenderedMermaidDiagram>()
-const renderError = ref('')
+const config = computed(() => props.settings ?? settings)
+// Keep the view for edits to one table. Switching sheets or replacing an
+// entire screenshot starts a new preview, just like switching documents.
+const scope = computed(() => String(props.session ?? props.source))
+const { preview: image, errorMessage, isRendering, markInput } = useMermaidRenderer(
+  toRef(props, 'source'), computed(() => config.value.theme),
+  computed(() => config.value.layout), computed(() => config.value.nodeSizing), scope,
+)
+const renderError = computed(() => errorMessage.value && '图表无法预览，请检查输入或重新生成。原文档已保留。')
 const saveError = ref('')
 const saving = ref(false)
 const confirming = ref(false)
 const showSource = ref(false)
-const invalid = computed(() => saving.value || props.busy || !image.value || !!props.error)
+const invalid = computed(() => saving.value || props.busy || isRendering.value || !image.value || !!(renderError.value || props.error))
 watch(() => props.title, (next, previous) => { if (name.value === previous) name.value = next })
-watch([() => props.source, () => props.settings], async ([code], [previous], cleanup) => {
+watch([() => props.source, config], ([code]) => {
+  markInput()
   confirming.value = false
-  renderError.value = saveError.value = ''
-  image.value = undefined
-  if (!code) { showSource.value = false; return }
-  const controller = new AbortController()
-  const { theme, layout, nodeSizing } = props.settings ?? settings
-  const { signal } = controller
-  cleanup(() => controller.abort())
-  if (isSmallEdit(previous, code)) await new Promise(resolve => setTimeout(resolve, 100))
-  if (signal.aborted) return
-  try {
-    const result = await renderMermaidDiagram(code, theme, layout, nodeSizing, { signal })
-    if (!signal.aborted) image.value = result
-  } catch {
-    if (!signal.aborted) renderError.value = '图表无法预览，请检查输入或重新生成。原文档已保留。'
-  }
-}, { immediate: true })
+  saveError.value = ''
+  if (!code) showSource.value = false
+})
 async function save(copy: boolean) {
   if (invalid.value || (!copy && (stale.value || props.sop))) return
   if (!copy && original && !confirming.value) { confirming.value = true; return }
   saving.value = true
   try {
     if (copy) {
-      const options = { settings: props.settings ?? settings, sop: props.sop }
+      const options = { settings: config.value, sop: props.sop }
       if (!await docs.createFromDiagram(props.source, name.value.trim() || props.title, options)) {
         saveError.value = docs.status.value
         return
@@ -78,14 +72,14 @@ async function save(copy: boolean) {
     </header>
     <div class="panes">
       <section class="input"><slot :saving="saving" :confirming="confirming" /></section>
-      <section class="result">
+      <section class="result" :aria-busy="isRendering">
         <div class="bar"><strong>可编辑图表</strong>
           <button v-if="source" type="button" class="toggle" @click="showSource = !showSource">
             <component :is="showSource ? Eye : CodeXml" :size="15" />{{ showSource ? '查看图形' : '查看源码' }}
           </button>
         </div>
         <pre v-if="showSource && source" tabindex="0">{{ source }}</pre>
-        <FlowCanvas v-else-if="image" :image="image" />
+        <FlowCanvas v-else-if="image && !renderError" :key="scope" :image="image" />
         <div v-else class="empty" role="status">
           <template v-if="source && !renderError"><LoaderCircle :size="23" />正在预览…</template>
           <slot v-else name="empty" />

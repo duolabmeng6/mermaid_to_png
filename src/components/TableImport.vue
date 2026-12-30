@@ -11,6 +11,7 @@ import StudioSelect from './StudioSelect.vue'
 const props = defineProps<{ text?: string; file?: File }>()
 defineEmits<{ close: []; created: [message: string] }>()
 const example = '步骤\t下一步\t条件\n提交报销\t主管审批\n主管审批\t财务打款\t通过\n主管审批\t补充材料\t驳回\n补充材料\t主管审批\t重新提交'
+const session = ref(0)
 const raw = ref(props.text ?? '')
 const picker = ref<HTMLInputElement>()
 const loading = ref(false)
@@ -62,7 +63,12 @@ const result = computed(() => {
 const flow = computed(() => result.value.flow)
 const notes = computed(() => flow.value && header.value ? tableSop(table.value!.rows, fields.value!, flow.value.steps) : undefined)
 const title = computed(() => flow.value ? flowDocumentTitle(flow.value.first) : '表格流程图')
+function beforeEdit(event: InputEvent) {
+  const area = event.target as HTMLTextAreaElement
+  if (!area.selectionStart && area.selectionEnd === area.value.length) session.value++
+}
 function reset(text: string) {
+  session.value++
   raw.value = text
   fileError.value = ''
   mapping.value = heading.value = undefined
@@ -100,7 +106,7 @@ onMounted(() => read(props.file))
 </script>
 
 <template>
-  <DiagramIntake heading="表格转流程图" :source="flow?.code ?? ''" :title="title" :busy="loading" :sop="includeSop ? notes?.rows : undefined"
+  <DiagramIntake heading="表格转流程图" :session="session" :source="flow?.code ?? ''" :title="title" :busy="loading" :sop="includeSop ? notes?.rows : undefined"
     :error="fileError || parsed.error || result.error" instruction="在本地转换 · 同名步骤自动合并，多条去向生成判断节点"
     @close="$emit('close')" @created="$emit('created', $event)">
     <template #icon><Table2 :size="21" /></template>
@@ -116,7 +122,7 @@ onMounted(() => read(props.file))
         <button type="button" :disabled="saving" @click="workbook = undefined; reset('')">移除文件</button>
       </div>
       <textarea v-model="raw" :disabled="loading || saving" :readonly="!!workbook" autofocus aria-label="表格内容" spellcheck="false" wrap="off"
-        :placeholder="workbook ? '' : example" @input="fileError = ''" @drop.prevent="read($event.dataTransfer?.files[0])"></textarea>
+        :placeholder="workbook ? '' : example" @beforeinput="beforeEdit" @input="fileError = ''" @drop.prevent="read($event.dataTransfer?.files[0])"></textarea>
       <div class="line">
         <label><input type="checkbox" :checked="header" :disabled="!table || saving" @change="heading = !header">首行是列名</label>
         <button v-if="workbook" type="button" :disabled="!raw || saving" @click="workbook = undefined">转为文字编辑</button>

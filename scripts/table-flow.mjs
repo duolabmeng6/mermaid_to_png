@@ -14,9 +14,43 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   await preview.waitFor()
   const sample = await input.inputValue()
   await shot('table-example')
+  // A single-cell correction should never clear the canvas, reset a manual
+  // zoom or offer to save a chart while the previous version is still visible.
+  await dialog.getByRole('button', { name: '放大图表' }).click()
+  const scale = dialog.getByRole('button', { name: '恢复原始大小' })
+  const before = await scale.textContent()
+  await dialog.evaluate(panel => {
+    const check = () => {
+      const svg = panel.querySelector('.paper > svg')
+      if (!svg) window.blank = true
+      if (panel.querySelector('[aria-busy="true"]')) {
+        window.busy = true
+        if (panel.querySelector('footer .button--primary:enabled')) window.stale = true
+      }
+    }
+    const watch = new MutationObserver(check)
+    watch.observe(panel, { attributes: true, childList: true, subtree: true })
+    window.finishCheck = () => { watch.disconnect(); return [!!window.busy, !!window.blank, !!window.stale] }
+  })
+  await input.focus()
+  await input.evaluate(area => {
+    const end = area.value.indexOf('通过') + 2
+    area.setSelectionRange(end, end)
+  })
+  await page.keyboard.insertText('后')
+  await preview.getByText('通过后', { exact: true }).first().waitFor()
+  assert.deepEqual(await page.evaluate(() => window.finishCheck()), [true, false, false])
+  assert.equal(await scale.textContent(), before)
+  assert.ok(await button('新建本地文档').isEnabled())
+  // A Chinese IME commits several characters at once, without a full replacement.
+  await page.keyboard.insertText('复核原件')
+  await preview.getByText('通过后复核原件', { exact: true }).first().waitFor()
+  assert.equal(await scale.textContent(), before)
+  await shot('table-kept-scale')
   await input.fill('序号\t环节\t办理人\t后续环节\t审批结果\n1\t申请报销\t小李\t主管审核\t\n2\t主管审核\t王经理\t财务打款\t同意\n3\t主管审核\t王经理\t补充材料\t退回\n4\t补充材料\t小李\t主管审核\t重提')
   await dialog.getByText('主管审核 ─ 同意 → 财务打款').waitFor()
   await preview.getByText('申请报销', { exact: true }).first().waitFor()
+  assert.notEqual(await scale.textContent(), before, 'replacing the entire table should fit the new chart')
   assert.equal(await preview.locator('g.node').count(), 4)
   assert.doesNotMatch(await preview.textContent(), /序号|环节|小李|王经理/)
   assert.ok(await input.evaluate(el => el.scrollWidth <= el.clientWidth))

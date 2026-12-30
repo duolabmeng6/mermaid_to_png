@@ -34,9 +34,9 @@ const style = computed(() => ({
   transform: 'translate(' + offset.value.x + 'px,' + offset.value.y + 'px) scale(' + zoom.value + ')',
 }))
 
-let automatic = false
+let viewMode: 'fit' | 'follow' | 'manual' = 'fit'
 function fit(follow = false) {
-  automatic = follow
+  viewMode = follow ? 'follow' : 'fit'
   const view = stage.value!
   const { width, height } = props.image.dimensions
   if (!view.clientWidth || !view.clientHeight) return
@@ -46,7 +46,7 @@ function fit(follow = false) {
   offset.value = { x: (view.clientWidth - width * zoom.value) / 2, y: (view.clientHeight - (props.compact ? 0 : 42) - height * zoom.value) / 2 }
 }
 function scale(factor: number, x?: number, y?: number) {
-  automatic = false
+  viewMode = 'manual'
   const view = stage.value!
   const old = zoom.value
   zoom.value = Math.min(5, Math.max(Math.min(old, .05), old * factor))
@@ -88,7 +88,7 @@ function focusElement(node: SVGElement, center: boolean, line = false) {
       }
     }
     const fit = Math.min((view.width - 48) / (right - left), (view.height - 90) / (bottom - top))
-    if (fit >= 1 || (automatic && fit * zoom.value >= .65)) {
+    if (fit >= 1 || (viewMode === 'follow' && fit * zoom.value >= .65)) {
       rect = new DOMRect(left, top, right - left, bottom - top)
       ratio = Math.min(1, fit)
     }
@@ -115,6 +115,7 @@ function move(event: PointerEvent) {
   if (event.pointerId !== drag?.id || !(event.buttons & 1)) return
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y
   if (Math.abs(dx) + Math.abs(dy) < 3) return
+  if (!props.graph) viewMode = 'manual'
   offset.value = { x: offset.value.x + dx, y: offset.value.y + dy }
   drag = { id: drag.id, x: event.clientX, y: event.clientY, target: stage.value! }
 }
@@ -141,7 +142,10 @@ function reset() {
 }
 function index() {
   if (!paper.value) return
-  if (!props.graph) return reset()
+  if (!props.graph) {
+    if (viewMode !== 'manual') reset()
+    return
+  }
   elements = flowElements(paper.value, props.graph)
   if (!elements.complete) emit('mismatch')
   for (const [i, group] of elements.links) for (const el of group) el.dataset.flowEdge = String(i)
