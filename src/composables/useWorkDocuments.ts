@@ -9,6 +9,7 @@ import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
 import { copyTitle, isSourceFile, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
+import { mergeNotice } from '../utils/libraryWorkflow'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink, type UploadReceipt } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
@@ -488,11 +489,13 @@ export function useWorkDocuments(
     const source = serializeLibraryFile(toRaw(library.value), includeTrash, includeWorkflow, includeDrafts)
     saveBlob(new Blob([source], { type: 'application/json' }), libraryFileName() + LIBRARY_EXTENSION)
   }
-  function importAll(file: LibraryFile, mode: ImportMode) {
+  function importAll(file: LibraryFile, mode: ImportMode, report?: (message: string) => void) {
     capture()
     const local = toRaw(listedLibrary.value)
     const next = importLibrary(local, toRaw(file.library), mode)
-    return next === local || commit(next)
+    if (next !== local && !commit(next)) return false
+    report?.(mode === 'replace' ? '已替换本地文档' : mergeNotice(local, next))
+    return true
   }
   async function importDocument(event: Event, all = false) {
     const input = event.target as HTMLInputElement

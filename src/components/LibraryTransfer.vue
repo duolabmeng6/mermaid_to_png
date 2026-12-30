@@ -46,14 +46,14 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
         <legend>导入方式</legend>
         <label>
           <input v-model="mode" type="radio" value="merge" @change="confirmed = false" />
-          <span>合并到本地<small>保留已有文档。同名且内容、设置相同的文档会跳过。</small></span>
+          <span>合并到本地<small>保留已有文档。同名且正文、设置相同的文档只补入缺少的记录。</small></span>
         </label>
         <label>
           <input v-model="mode" type="radio" value="replace" />
           <span>替换本地文档<small>按文件恢复文档和上次打开的位置。本地回收站会保留。</small></span>
         </label>
       </fieldset>
-      <p v-if="mode === 'merge'">将新增 {{ plan.documents.length }} 份，跳过 {{ plan.skipped }} 份重复文档。</p>
+      <p v-if="mode === 'merge'"><template v-if="plan.documents.length">将新增 {{ plan.documents.length }} 份文档。</template><template v-if="plan.skipped">跳过 {{ plan.skipped }} 份重复文档的正文。</template></p>
       <div v-else class="warning">
         <p>本地 {{ library.documents.length }} 份文档将被替换，不会移入回收站。
           <template v-if="localDrafts">请先备份 SOP 草稿。</template>

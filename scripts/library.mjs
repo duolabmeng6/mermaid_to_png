@@ -192,6 +192,7 @@ try {
   await b.transfer.getByText(/跳过 2 份/).waitFor()
   await b.click('合并导入')
   await b.transfer.waitFor({ state: 'detached' })
+  await b.manager.getByText('已保留本地版本，未新增记录').waitFor()
   assert.deepEqual(await b.read(), merged)
   await b.choose(archive)
   await b.transfer.getByText('替换本地文档', { exact: false }).click()

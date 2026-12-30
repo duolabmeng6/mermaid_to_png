@@ -62,6 +62,21 @@ export function readWorkflow(source: DocumentLibrary, snapshot: DocumentLibrary,
   return snapshot
 }
 
+// Diff the committed library, since a duplicate may still add local workflow data.
+export function mergeNotice(before: DocumentLibrary, after: DocumentLibrary) {
+  const documents = after.documents.length - before.documents.length
+  const trash = (after.trash?.length ?? 0) - (before.trash?.length ?? 0)
+  const old = workflowSummary(before, true), next = workflowSummary(after, true)
+  const drafts = next.drafts - old.drafts
+  const changes = [
+    documents > 0 && documents + ' 份文档',
+    workflowDescription(next.links - old.links, next.scenarios - old.scenarios),
+    drafts > 0 && drafts + ' 份 SOP 草稿',
+    trash > 0 && '回收站文档 ' + trash + ' 份',
+  ].filter(Boolean)
+  return changes.length ? '已新增 ' + changes.join('、') : '已保留本地版本，未新增记录'
+}
+
 // Imported ids never become local ids. The first local value wins on a shared anchor.
 function additions<T extends { id: string }>(local: T[] = [], incoming: T[] = [], key: (item: T) => string | number) {
   const used = new Set(local.map(key))

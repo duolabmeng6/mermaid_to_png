@@ -106,6 +106,7 @@ await studio(async ({ page, node, editor, button, load, shot }) => {
     await picker.setFiles(await download.path())
     await receiver.getByText(/含 2 个子流程关联、2 条演练情景/).waitFor()
     await act(receiver, '合并导入')
+    await receiver.locator('footer').getByText('已新增 2 个子流程关联、2 条演练情景').waitFor()
     await act(receiver.locator('tbody tr').filter({hasText:'提交报销'}), '打开')
     await receiver.locator('.diagram [data-document-link]').first().waitFor()
     const input = receiver.locator('.code-input')

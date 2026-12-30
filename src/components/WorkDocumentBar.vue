@@ -233,16 +233,15 @@ function requestExport() {
 }
 async function applyImport(mode: ImportMode) {
   if (!transfer.value || transfer.value === 'export' || busy.value) return
-  const count = library.value.documents.length
-  if (!await importAll(transfer.value.file, mode)) {
+  let message = ''
+  if (!await importAll(transfer.value.file, mode, text => { message = text })) {
     transferError.value = status.value
     return
   }
   transfer.value = undefined
   changeList('local')
-  const added = library.value.documents.length - count
-  transferNotice.value = mode === 'replace' ? '已替换本地文档' : added ? `已新增 ${added} 份文档` : '合并完成，无新增文档'
-  if (!managerOpen.value) emit('imported', transferNotice.value)
+  transferNotice.value = message
+  if (!managerOpen.value) emit('imported', message)
 }
 
 async function renameActive(event: Event) {
@@ -853,8 +852,7 @@ time, footer { color: var(--text-faint); font-size: 12px; }
 .cloud-choice svg { color: var(--primary-strong); flex: none; }
 .empty-list { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
 footer { padding-block: 13px; font-size: 11.5px; gap: 6px; }
-footer [role=status] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-footer [role=alert] { white-space: normal; overflow-wrap: anywhere; }
+footer :is([role=status], [role=alert]) { white-space: normal; overflow-wrap: anywhere; }
 .clear-all { border-color: transparent; padding-inline: 3px; }
 .transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: var(--line); padding-left: 10px; }
 .transfers button { padding-inline: 5px; color: var(--text-secondary); border-color: transparent; }

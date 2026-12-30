@@ -1,3 +1,4 @@
+import { mergeNotice } from './libraryWorkflow'
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { createWorkDocument, readSettings, type DocumentLibrary } from './workDocuments'
@@ -138,6 +139,7 @@ describe('带子流程和情景的本地文档库', () => {
     const source = parseLibraryFile(bytes).library
     const base = parseLibraryFile(serializeLibraryFile(lib)).library
     const merged = importLibrary(base, source, 'merge')
+    expect(mergeNotice(base, merged)).toBe('已新增 1 份 SOP 草稿')
     const saved = merged.documents[0].sopDrafts![0]
     expect(saved.id).not.toBe('draft')
     expect(saved).toMatchObject({ title:'差旅报销', rows:[{ owner:'出纳', description:'核对凭证' }] })
@@ -149,6 +151,17 @@ describe('带子流程和情景的本地文档库', () => {
     expect(() => parseLibraryFile(JSON.stringify(malformed))).toThrow()
     delete malformed.sopDrafts
     expect(parseLibraryFile(JSON.stringify(malformed)).library.documents[0].sopDrafts).toBeUndefined()
+  })
+
+  it('合并结果只报告实际新增的文档、关联、情景和回收站内容', () => {
+    const lib = linked()
+    const local = parseLibraryFile(serializeLibraryFile(lib)).library
+    const archive = { ...lib, trash: sample().trash }
+    const updated = importLibrary(local, archive, 'merge')
+    expect(mergeNotice(local, updated)).toBe('已新增 2 个子流程关联、1 条演练情景、回收站文档 1 份')
+    expect(mergeNotice(updated, importLibrary(updated, archive, 'merge'))).toBe('已保留本地版本，未新增记录')
+    const first = { ...local, documents: local.documents.slice(0, 1) }
+    expect(mergeNotice(first, importLibrary(first, lib, 'merge'))).toBe('已新增 1 份文档、2 个子流程关联、1 条演练情景')
   })
 
   it('allows only workflow fields in a deliberate local export, never connection data', () => {
