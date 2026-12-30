@@ -156,7 +156,7 @@ export function useWorkDocuments(
     }
   }
 
-  function persist(next = library.value, purgeTrash = false) {
+  function persist(next = toRaw(library.value), purgeTrash = false) {
     window.clearTimeout(timer)
     try {
       if (storageConflict) throw new LibraryConflict()
@@ -184,7 +184,11 @@ export function useWorkDocuments(
     capture()
     // If running from the backup, secure a good primary before pruning it.
     if (purgeTrash && !validSnapshot && !persist()) return false
-    const next = { ...library.value, ...patch }
+    // Keep one plain snapshot under Vue's reactive wrapper. Iterating a
+    // reactive list during a structural edit can copy proxies into a new array.
+    const next = { ...toRaw(library.value), ...patch }
+    if (patch.documents) next.documents = toRaw(patch.documents).map(toRaw)
+    if (patch.trash) next.trash = toRaw(patch.trash).map(toRaw)
     if (!persist(next, purgeTrash)) return false
     const switching = next.activeId !== library.value.activeId
     library.value = next
@@ -481,7 +485,7 @@ export function useWorkDocuments(
   }
   function exportAll(includeTrash = false, includeWorkflow = false, includeDrafts = false) {
     capture()
-    const source = serializeLibraryFile(library.value, includeTrash, includeWorkflow, includeDrafts)
+    const source = serializeLibraryFile(toRaw(library.value), includeTrash, includeWorkflow, includeDrafts)
     saveBlob(new Blob([source], { type: 'application/json' }), libraryFileName() + LIBRARY_EXTENSION)
   }
   function importAll(file: LibraryFile, mode: ImportMode) {

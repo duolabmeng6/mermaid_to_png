@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { searchDocuments } from '../utils/workDocuments'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer, defineComponent, h, nextTick, ref } from 'vue'
+import { createRenderer, defineComponent, h, nextTick, ref, toRaw } from 'vue'
 import { diagramRef, linkAnchor } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { useWorkDocuments } from './useWorkDocuments'
@@ -697,6 +697,35 @@ describe('WebDAV 与本地写入的交错', () => {
 })
 
 describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏览器）', () => {
+  it('多份文档改名、删除和恢复后，快照可复制，保存能完整恢复上一版', async () => {
+    const documents = Array.from({ length: 120 }, (_, i) => createWorkDocument(initial, '项目 ' + i))
+    const { id } = documents[0]
+    const activeId = documents[119].id
+    const trash = [createWorkDocument(initial, '旧文档')]
+    const { controls, content, data } = await setup(JSON.stringify({ version: 1, documents, activeId, trash }))
+    const snapshot = () => structuredClone(toRaw(controls.library.value))
+    expect(await controls.rename(id, '差旅报销')).toBe(true)
+    expect(snapshot().documents[0].title).toBe('差旅报销')
+    expect(await controls.removeDocument(id)).toBe(true)
+    expect(snapshot().trash).toHaveLength(2)
+    expect(await controls.restoreDocument(id)).toBe(true)
+    expect(await controls.selectDocument(activeId)).toBe(true)
+    const before = data.get(LIBRARY_KEY)!
+    const previous = parseLibrary(before)
+    expect(snapshot()).toEqual(previous)
+    expect(previous.trash).toEqual(trash)
+    expect(previous.documents).toHaveLength(documents.length)
+    expect(previous.documents.find(d => d.id === id)?.title).toBe('差旅报销')
+    content.value.code = 'flowchart TD\nA[申请] --> B[审批]'
+    expect(await controls.saveNow()).toBe(true)
+    const current = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(current).toEqual(snapshot())
+    expect(current.activeId).toBe(activeId)
+    expect(current.documents.find(d => d.id === activeId)?.code).toBe(content.value.code)
+    expect(current.documents.filter(d => d.id !== activeId)).toEqual(previous.documents.filter(d => d.id !== activeId))
+    expect(data.get(BACKUP_KEY)).toBe(before)
+  })
+
   it('助手方案另存为新文档会保留尚未自动保存的原稿和排版，并分配唯一名称', async () => {
     const { controls, content, data } = await setup()
     content.value.code = '临时编辑'
