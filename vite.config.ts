@@ -23,18 +23,13 @@ function diagramAssets(): Plugin {
   return {
     name: 'diagram-assets',
     apply: 'build',
-    transformIndexHtml(html, { bundle }) {
-      const tags = []
-      for (const chunk of Object.values(bundle ?? {})) {
+    generateBundle(_, bundle) {
+      for (const chunk of Object.values(bundle)) {
         if (chunk.type !== 'chunk') continue
         if (chunk.moduleIds.some(id => /\/(elkjs|@mermaid-js\/layout-elk|dagre-d3-es)\//.test(id)))
           throw new Error('Unexpected secondary layout dependency in ' + chunk.fileName)
         if (chunk.code.length > 500_000) throw new Error(chunk.fileName + ' exceeds 500 kB')
-        // Start loading the default chart and its layout during HTML parsing.
-        if (chunk.name !== 'mermaid-default' || html.includes(chunk.fileName)) continue
-        tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: '', href: './' + chunk.fileName } })
       }
-      return tags
     },
   }
 }
@@ -49,7 +44,10 @@ export default defineConfig(({ mode }) => ({
       output: {
         codeSplitting: {
           groups: [
-            { name: 'icons', test: /\/@lucide\/|vite\/preload-helper\.js$/ },
+            // Keep Vue and compression shared with optional tools. A separate
+            // group keeps the dynamic import helper out of the engine.
+            { name: 'runtime', test: /\/(@vue|fflate)\/|vite\/preload-helper\.js$/, priority: 30 },
+            { name: 'workspace', test: /\/src\/App\.vue/, priority: 20 },
             // Merge the static dependencies of the default Mermaid 13 pipeline.
             // Other diagrams and hand-drawn styling stay lazy.
             {

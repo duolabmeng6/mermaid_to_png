@@ -27,7 +27,6 @@ watchEffect(cleanup => {
   observer.observe(stage)
   observer.observe(diagram)
   if (visible) stage.addEventListener('scroll', measure)
-  measure()
   cleanup(() => { observer.disconnect(); stage.removeEventListener('scroll', measure) })
 }, { flush: 'post' })
 watchEffect(cleanup => {

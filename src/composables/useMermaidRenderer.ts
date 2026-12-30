@@ -1,4 +1,4 @@
-import { jsonDiagram } from '../utils/jsonDiagram'
+import starter from '../assets/starter.json'
 import { onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { RenderCache } from '../utils/renderCache'
 import { isSmallEdit } from '../utils/editorInteraction'
@@ -10,7 +10,7 @@ import { isFlowchartSource } from '../utils/editFlowchartNode'
 import { sourceEngine, sourceLook, getAppearanceConfig, readDiagramAppearance, type NodeSizing } from '../utils/diagramAppearance'
 export type { NodeSizing } from '../utils/diagramAppearance'
 import { getSvgDimensions } from '../utils/exportDiagram'
-import { radialLayout, type Position, type RadialState } from '../utils/radialLayout'
+import type { Position, RadialState } from '../utils/radialLayout'
 import { isMindmapSource } from '../utils/editMindmapNode'
 
 const FONT_FAMILY =
@@ -26,6 +26,28 @@ interface Diagram { svg: string; dimensions: DiagramDimensions; positions?: Posi
 export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
 type Template = Diagram & { id: string }
 const templates = new RenderCache<Template>(12 * 1024 * 1024)
+// Only the bundled example can reuse a pre-rendered SVG. A stored document
+// with different text, theme, layout or font metrics still renders normally.
+function starterPreview(key: string) {
+  if (import.meta.env.MODE !== 'production' || key !== starter.key || typeof OffscreenCanvas === 'undefined') return
+  try {
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d')
+    if (!ctx) return
+    ctx.font = starter.font
+    const metrics = ctx.measureText('Mg')
+    if (metrics.fontBoundingBoxAscent !== starter.ascent || metrics.fontBoundingBoxDescent !== starter.descent ||
+        Math.round(ctx.measureText('信息完整吗？').width) !== starter.width) return
+  } catch { return }
+  const { id, svg } = starter
+  const result = { id, svg, dimensions: getSvgDimensions(svg) }
+  templates.set(key, result, svg.length * 2)
+  // Prepare for the first edit after paint. A failed prefetch can be retried by a real edit.
+  window.requestIdleCallback?.(() => {
+    if (!engine) import('../utils/mermaidEngine').then(m => engine = m).catch(() => {})
+  })
+  return result
+}
+
 const priorities = { preview: 30, export: 20, thumbnail: 10 }
 
 export function renderKey(source: string, theme: MermaidTheme, layout: DiagramLayout, sizing: NodeSizing) {
@@ -122,7 +144,7 @@ export function useMermaidRenderer(
       // tear down the previous SVG and its controls before replacing them.
       if (empty) { isRendering.value = false; return }
       const key = renderKey(source, selectedTheme, selectedLayout, readDiagramAppearance(sizing))
-      const hit = canReuse(source) && templates.get(key)
+      const hit = canReuse(source) && (templates.get(key) ?? (!previous.length && starterPreview(key)))
       if (hit) return publish(materialize(hit, true))
 
       const controller = new AbortController()
@@ -159,9 +181,13 @@ async function renderDiagram(
   const id = nextId()
   const indigo = selectedPreset.group === 'indigo'
   const fontFamily = indigo ? 'Arimo, Arial, "Liberation Sans", Helvetica, ' + FONT_FAMILY : FONT_FAMILY
-  const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
-  if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
+  if (/^json\b/i.test(source)) {
+    const { jsonDiagram } = await import('../utils/jsonDiagram')
+    const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
+    if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
+  }
   engine ??= await import('../utils/mermaidEngine')
+  const { radialLayout } = engine
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
   // These document formats have their own routing and lane decorations.

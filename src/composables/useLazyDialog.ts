@@ -1,5 +1,11 @@
-import { defineComponent, h, nextTick, ref, shallowRef, type Component } from 'vue'
+import { defineComponent, h, nextTick, onMounted, ref, shallowRef, type Component } from 'vue'
 import OpeningDialog from '../components/OpeningDialog.vue'
+
+export function useModal() {
+  const dialog = shallowRef<HTMLDialogElement>()
+  onMounted(() => dialog.value?.showModal())
+  return dialog
+}
 
 // Acquire the modal immediately so Esc can dismiss a tool even on a slow first
 // load. A late response fills only its own instance and caches the component.

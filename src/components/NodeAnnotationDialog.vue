@@ -1,37 +1,26 @@
 <script setup lang="ts">
-import { useLazyDialog } from '../composables/useLazyDialog'
+import { useModal } from '../composables/useLazyDialog'
 import { StickyNote } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { normalizeNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
-const props = defineProps<{ source: string }>()
-const emit = defineEmits<{ apply: [id: string, value: NodeAnnotation]; closed: [] }>()
-const { dialog, mounted, show, closed } = useLazyDialog(() => emit('closed'))
-const nodeId = ref('')
-const label = ref('')
-const annotation = ref<NodeAnnotation>({ note: '', url: '' })
+const props = defineProps<{ source: string; target: { id: string; label: string; value: NodeAnnotation | null; original: string } }>()
+const emit = defineEmits<{ apply: [id: string, value: NodeAnnotation]; close: [] }>()
+const dialog = useModal()
+const { id, label, value, original } = props.target
+const annotation = ref<NodeAnnotation>({ ...(value ?? { note: '', url: '' }) })
 const error = ref('')
-let originalSource = ''
 const safeLink = computed(() => { try { return normalizeNodeAnnotation(annotation.value).url } catch { return '' } })
-function open(id: string, text: string, value: NodeAnnotation | null) {
-  originalSource = props.source
-  nodeId.value = id
-  label.value = text
-  annotation.value = { ...(value ?? { note: '', url: '' }) }
-  error.value = ''
-  void show()
-}
 function save() {
-  if (originalSource !== props.source) { error.value = '源码已变化，请关闭后重新打开备注。'; return }
+  if (original !== props.source) { error.value = '源码已变化，请关闭后重新打开备注。'; return }
   try {
-    emit('apply', nodeId.value, normalizeNodeAnnotation(annotation.value))
+    emit('apply', id, normalizeNodeAnnotation(annotation.value))
     dialog.value?.close()
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '保存失败。' }
 }
-defineExpose({ open })
 </script>
 
 <template>
-  <dialog v-if="mounted" ref="dialog" aria-labelledby="node-note-title" @close="closed">
+  <dialog ref="dialog" aria-labelledby="node-note-title" @close="emit('close')">
     <form class="node-options" @submit.prevent="save">
       <h3 id="node-note-title"><StickyNote :size="19" aria-hidden="true" />备注与链接</h3>
       <p class="node-title">{{ label }}</p>

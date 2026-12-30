@@ -19,8 +19,9 @@ await studio(async ({ page, editor, load, ready, button }) => {
   const source = cases[2]
   await load(source)
   if (new URL(page.url()).pathname.startsWith('/mermaid_to_png/')) {
-    const preloaded = await page.locator('link[rel="modulepreload"][href*="mermaid-default-"]').count()
-    assert.equal(preloaded, 1, 'Preload the default Mermaid pipeline once')
+    const loaded = await page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(({ name }) => name.includes('/mermaid-default-')).length)
+    assert.equal(loaded, 1, 'Use a single Mermaid pipeline for the example and first custom diagram')
   }
   const geometry = await positions()
   assert.equal(geometry.length, 6)

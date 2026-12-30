@@ -3,7 +3,7 @@ import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
 import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   SlidersHorizontal, AlertTriangle, CirclePlay, Link2, ArrowUpRight,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
@@ -36,9 +36,7 @@ import type {
   PngPadding,
   PngScale,
 } from '../types/diagram'
-import BlankCanvas from './BlankCanvas.vue'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
-import FlowPaths from './FlowPaths.vue'
 import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
 import { previewSourceLine } from '../utils/previewSource'
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
@@ -66,25 +64,17 @@ import {
 } from '../utils/editMindmapNode'
 import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
 import type { NodeSizing } from '../utils/diagramAppearance'
-import DiagramAppearancePanel from './DiagramAppearancePanel.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
 import { hasStableMindmapOrder, revealMindmapNode } from '../utils/mindmapView'
 import ExportNameField from './ExportNameField.vue'
 import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
-import NodeAppearanceDialog from './NodeAppearanceDialog.vue'
 import CanvasMap from './CanvasMap.vue'
-import NodeQuickBar from './NodeQuickBar.vue'
-import LinkTargets from './LinkTargets.vue'
-import BranchDialog from './BranchDialog.vue'
-import NodeColorBar from './NodeColorBar.vue'
-import MindmapOutline from './MindmapOutline.vue'
-import NodeAnnotationDialog from './NodeAnnotationDialog.vue'
 import EdgeLabelDialog from './EdgeLabelDialog.vue'
 import DiagramMenuItem from './DiagramMenuItem.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 import { isComposingKey, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
-import type { NodeStyleChange } from '../utils/nodeAppearance'
+import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
 import { sharedNodeAppearance } from '../utils/nodeColors'
 import { calculateCanvasSize } from '../utils/exportDiagram'
 
@@ -218,6 +208,16 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
+const BlankCanvas = defineAsyncComponent(() => import('./BlankCanvas.vue'))
+const FlowPaths = defineAsyncComponent(() => import('./FlowPaths.vue'))
+const LinkTargets = defineAsyncComponent(() => import('./LinkTargets.vue'))
+const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
+const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))
+const BranchDialog = lazyDialog(() => import('./BranchDialog.vue'))
+const NodeColorBar = defineAsyncComponent(() => import('./NodeColorBar.vue'))
+const NodeQuickBar = defineAsyncComponent(() => import('./NodeQuickBar.vue'))
+const NodeAppearanceDialog = lazyDialog(() => import('./NodeAppearanceDialog.vue'))
+const NodeAnnotationDialog = lazyDialog(() => import('./NodeAnnotationDialog.vue'))
 const DocumentLinkDialog = lazyDialog(() => import('./DocumentLinkDialog.vue'))
 const DeliveryDialog = lazyDialog(() => import('./DeliveryDialog.vue'))
 const delivering = ref(false)
@@ -277,8 +277,8 @@ const {
 } = usePreviewViewport(props, syncInlineNodeEditorPosition)
 const previewPanel = ref<HTMLElement | null>(null)
 const fullscreenButton = ref<HTMLButtonElement | null>(null)
-const nodeAnnotationDialog = ref<InstanceType<typeof NodeAnnotationDialog> | null>(null)
-const nodeAppearanceDialog = ref<InstanceType<typeof NodeAppearanceDialog> | null>(null)
+const note = shallowRef<{ id: string; label: string; value: NodeAnnotation | null; original: string }>()
+const appearance = shallowRef<{ ids: string[]; label: string; initial: NodeStyle; original: string }>()
 const nodeEditorDialog = ref<HTMLDialogElement | null>(null)
 const insertShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl + Enter'
 const nodeEditorInput = ref<HTMLTextAreaElement | null>(null)
@@ -1098,7 +1098,7 @@ function openNodeAnnotation() {
   const value = isMindmapDiagram.value ? readMindmapNodeAnnotation(props.activeDiagramCode, id) : readFlowchartNodeAnnotation(props.activeDiagramCode, id)
   setPendingNodeFocus(id)
   closeContextMenu()
-  nodeAnnotationDialog.value?.open(id, label ?? id, value)
+  note.value = { id, label: label ?? id, value, original: props.activeDiagramCode }
 }
 
 function toggleColors() {
@@ -1115,7 +1115,7 @@ function openNodeAppearance() {
   if (!ids.length || !isFlowchart.value || !isDiagramInteractionCurrent()) return
   setPendingNodeFocus(ids[0])
   closeContextMenu()
-  nodeAppearanceDialog.value?.open(ids, selectedAppearance.value, nodeCaption(ids[0]))
+  appearance.value = { ids, label: nodeCaption(ids[0]), initial: selectedAppearance.value, original: props.activeDiagramCode }
 }
 
 function styleSelectedNodes(change: NodeStyleChange) {
@@ -2570,11 +2570,10 @@ onBeforeUnmount(() => {
       </form>
     </dialog>
     <EdgeLabelDialog ref="edgeLabelDialog" :source="activeDiagramCode" @apply="(edge, label) => emit('editEdgeLabel', edge, label)" />
-    <NodeAnnotationDialog ref="nodeAnnotationDialog" :source="activeDiagramCode"
-      @apply="(id, value) => emit('annotateNode', id, value)" @closed="schedulePendingNodeFocusRestore" />
-
-    <NodeAppearanceDialog ref="nodeAppearanceDialog" :source="activeDiagramCode"
-      @apply="styleSelectedNodes" @closed="schedulePendingNodeFocusRestore" />
+    <NodeAnnotationDialog v-if="note" :target="note" :source="activeDiagramCode"
+      @apply="(id, value) => emit('annotateNode', id, value)" @close="note = undefined; schedulePendingNodeFocusRestore()" />
+    <NodeAppearanceDialog v-if="appearance" :target="appearance" :source="activeDiagramCode"
+      @apply="styleSelectedNodes" @close="appearance = undefined; schedulePendingNodeFocusRestore()" />
 
     <dialog
       ref="nodeEditorDialog"

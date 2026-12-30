@@ -2,6 +2,7 @@ import mermaid, { type MermaidConfig } from 'mermaid'
 import { layered, type LayoutGraph, type LayoutModel } from '@mermaid-js/core/layout'
 import { tree } from '@mermaid-js/core/layout/tree'
 import { studioLayered } from './layeredLayout'
+export { radialLayout } from './radialLayout'
 
 // One site snapshot lets Mermaid 13 reuse prepared text across equivalent
 // render options. Each job still supplies its own theme, limits and layout.

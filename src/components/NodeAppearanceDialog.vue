@@ -1,33 +1,21 @@
 <script setup lang="ts">
-import { useLazyDialog } from '../composables/useLazyDialog'
+import { useModal } from '../composables/useLazyDialog'
 import { Palette, RotateCcw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { hasNodeAppearance, nodeSizeLimits, type NodeStyle } from '../utils/nodeAppearance'
 import type { NodeColors } from '../utils/nodeColors'
 
-const props = defineProps<{ source: string }>()
-const emit = defineEmits<{ apply: [change: NodeStyle | null]; closed: [] }>()
-const { dialog, mounted, show, closed } = useLazyDialog(() => emit('closed'))
+const props = defineProps<{ source: string; target: { ids: string[]; label: string; initial: NodeStyle; original: string } }>()
+const emit = defineEmits<{ apply: [change: NodeStyle | null]; close: [] }>()
+const dialog = useModal()
 const colors = { fill: '填充色', stroke: '边框色', color: '文字色' } as const
 const numbers = { strokeWidth: '边框粗细', fontSize: '字号' } as const
-const caption = ref('')
-const placeholder = ref('')
-const initial = ref<NodeStyle>({})
+const { ids, label, initial, original } = props.target
+const caption = ids.length > 1 ? '已选 ' + ids.length + ' 个节点' : label
+const placeholder = ids.length > 1 ? '多种值' : '原样'
 const edits = ref<NodeStyle>({})
-const canReset = ref(false)
+const canReset = hasNodeAppearance(original, ids)
 const error = ref('')
-let originalSource = ''
-
-function open(ids: string[], current: NodeStyle, label: string) {
-  originalSource = props.source
-  caption.value = ids.length > 1 ? '已选 ' + ids.length + ' 个节点' : label
-  placeholder.value = ids.length > 1 ? '多种值' : '原样'
-  initial.value = current
-  edits.value = {}
-  canReset.value = hasNodeAppearance(props.source, ids)
-  error.value = ''
-  void show()
-}
 
 function hex(value?: string) {
   const match = value?.trim().match(/^#?([a-f\d]{3}|[a-f\d]{6})$/i)
@@ -36,14 +24,14 @@ function hex(value?: string) {
   return '#' + (digits.length === 3 ? digits.replace(/./g, '$&$&') : digits)
 }
 function color(key: keyof NodeColors) {
-  return hex(edits.value[key]) ?? initial.value[key]
+  return hex(edits.value[key]) ?? initial[key]
 }
 function setColor(key: keyof NodeColors, event: Event) {
   edits.value[key] = (event.target as HTMLInputElement).value.toUpperCase()
 }
-const current = computed(() => ({ ...initial.value, ...edits.value }))
+const current = computed(() => ({ ...initial, ...edits.value }))
 function apply(reset = false) {
-  if (props.source !== originalSource) { error.value = '源码已经变化，请关闭后重新打开节点外观。'; return }
+  if (props.source !== original) { error.value = '源码已经变化，请关闭后重新打开节点外观。'; return }
   const change = { ...edits.value }
   if (!reset) {
     for (const key of Object.keys(colors) as (keyof NodeColors)[]) {
@@ -56,11 +44,10 @@ function apply(reset = false) {
   emit('apply', reset ? null : change)
   dialog.value?.close()
 }
-defineExpose({ open })
 </script>
 
 <template>
-  <dialog v-if="mounted" ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="closed">
+  <dialog ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="emit('close')">
     <form class="node-options" @submit.prevent="apply()" @input="error = ''">
       <h3 id="node-appearance-title"><Palette :size="19" aria-hidden="true" />节点外观</h3>
       <div class="sample-stage">

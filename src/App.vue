@@ -10,7 +10,6 @@ import { diagnoseDiagram, matchingRecovery } from './utils/diagramIssue'
 import { persistMindmapEdit } from './utils/mindmapView'
 import { useCanvasNotice } from './composables/useCanvasNotice'
 import { useSubflows } from './composables/useSubflows'
-import DocumentTrail from './components/DocumentTrail.vue'
 import { useWorkDocuments, workDocumentsKey } from './composables/useWorkDocuments'
 import { pastedImage } from './utils/imagePaste'
 import { aiToolsKey } from './composables/useAiGeneration'
@@ -32,9 +31,7 @@ import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitl
 import MermaidPreview from './components/MermaidPreview.vue'
 import { suggestedDiagramTitle } from './utils/diagramTitle'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
-import BatchNotice from './components/BatchNotice.vue'
 import { batchItem, moveChartViews, type BatchItem, type ChartView } from './utils/batchScope'
-import MermaidThumbnailList from './components/MermaidThumbnailList.vue'
 import { defaultDiagramCode, diagramExamples, documentTemplates } from './data/examples'
 import {
   renderMermaidDiagram,
@@ -111,6 +108,9 @@ const isExporting = computed(() => !!exportingType.value)
 const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: number } | null>(null)
+const BatchNotice = defineAsyncComponent(() => import('./components/BatchNotice.vue'))
+const DocumentTrail = defineAsyncComponent(() => import('./components/DocumentTrail.vue'))
+const MermaidThumbnailList = defineAsyncComponent(() => import('./components/MermaidThumbnailList.vue'))
 const thumbnails = ref<InstanceType<typeof MermaidThumbnailList>>()
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
