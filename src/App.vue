@@ -38,7 +38,7 @@ import {
   useMermaidRenderer,
 } from './composables/useMermaidRenderer'
 import {
-  calculateCanvasSize,
+  pngPlan,
   createBatchEntryName,
   createPngBlob,
   createZipArchive,
@@ -599,24 +599,28 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
 
   // Reserve pixels until each snapshot has been written. Never hold more
   // than 32 MB of small bitmaps or one large bitmap, even on slow downloads.
-  const queue: { pixels: number; result: Promise<Blob | { error: unknown }> }[] = []
+  const adjustments: string[] = []
+  const queue: { pixels: number; adjusted?: boolean; result: Promise<Awaited<ReturnType<typeof createPngBlob>> | { error: unknown }> }[] = []
   let reserved = 0, written = 0
   async function writeNext() {
-    const { pixels, result } = queue.shift()!
+    const { pixels, adjusted, result } = queue.shift()!
     const index = indices[written++]
     const { title } = blocks[index]
     try {
       const image = await result
       if ('error' in image) throw image.error
-      if (totalBytes + image.size > MAX_BATCH_PNG_BYTES) {
+      const { blob, size } = image
+      if (totalBytes + blob.size > MAX_BATCH_PNG_BYTES) {
         limitError = '批量 PNG 总大小超过 200 MB，请降低清晰度或分批导出。'
         for (const skipped of indices.slice(written - 1)) {
           failures.push({ index: skipped, title: blocks[skipped].title, message: limitError })
         }
         return
       }
-      await archive.addFile(createBatchEntryName(title ?? '', index), image)
-      totalBytes += image.size
+      const name = createBatchEntryName(title ?? '', index)
+      await archive.addFile(name, blob)
+      if (adjusted) adjustments.push(`${name}    ${size.width} × ${size.height} px`)
+      totalBytes += blob.size
     } catch (error) {
       failures.push({ index, title, message: getErrorMessage(error) })
     } finally {
@@ -630,14 +634,14 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
       if (limitError) break
       try {
         const { exportSvg, dimensions } = await renderMermaidDiagram(diagram.code, palette, direction, sizing, { priority: 'export' })
-        const { width, height } = calculateCanvasSize(dimensions, scale, padding)
-        const pixels = width * height
+        const plan = pngPlan(dimensions, scale, padding)
+        const pixels = plan.width * plan.height
         while (!limitError && reserved && reserved + pixels > 8_000_000) await writeNext()
         if (limitError) break
         reserved += pixels
         const image = thumbnails.value?.imageFor(indices[position], exportSvg)
-        const result = createPngBlob(exportSvg, scale, color, padding, { canvas, image }).then(({ blob }) => blob, error => ({ error }))
-        queue.push({ pixels, result })
+        const result = createPngBlob(exportSvg, plan.ratio, color, plan.padding, { canvas, image }).catch(error => ({ error }))
+        queue.push({ pixels, adjusted: plan.adjusted, result })
       } catch (error) {
         queue.push({ pixels: 0, result: Promise.resolve({ error }) })
       }
@@ -651,9 +655,12 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
         `${index + 1}. ${title ?? `第 ${index + 1} 张图`}\n${message}`).join('\n\n')
       await archive.addFile('导出失败.txt', report)
     }
+    if (adjustments.length) await archive.addFile('尺寸调整.txt',
+      '以下图片超出浏览器限制，已自动调整倍率或留白。原文档设置不变。\n\n' + adjustments.join('\n'))
     await archive.finish(archiveName)
-    showToast(failures.length ? `ZIP 已导出：成功 ${count} 张，失败 ${failures.length} 张`
-      : retryFailed ? `已补导 ${count} 张 PNG` : `ZIP 已导出：共 ${count} 张 PNG`, 'success')
+    const summary = failures.length ? `ZIP 已导出：成功 ${count} 张，失败 ${failures.length} 张`
+      : retryFailed ? `已补导 ${count} 张 PNG` : `ZIP 已导出：共 ${count} 张 PNG`
+    showToast(summary + (adjustments.length ? `，其中 ${adjustments.length} 张已调整尺寸` : ''), 'success')
   } catch (error) {
     showToast(getErrorMessage(error), 'error')
   } finally {

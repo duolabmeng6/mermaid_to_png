@@ -144,10 +144,32 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   }))
   await close()
   assert.match((await download(exportSvg)).toString(), /<svg/)
-  await load(chart(2))
-  await set(1, 0)
   const zip = button('全部 ZIP')
   const cards = page.locator('.thumbnail-card')
+  const wide = block('申请', chart(3)) + block('复核', chart(35)) + block('付款', chart(170))
+  await editor.fill(wide)
+  await cards.first().click()
+  await ready()
+  const bundle = unzipSync(await download(zip))
+  const files = ['01-申请.png', '02-复核.png', '03-付款.png']
+  assert.deepEqual(Object.keys(bundle), [...files, '尺寸调整.txt'])
+  const note = new TextDecoder().decode(bundle['尺寸调整.txt'])
+  for (const [i, name] of files.entries()) {
+    await cards.nth(i).click()
+    await ready()
+    await png.click()
+    assert.equal(!fits(pixels(await view(), 1, 0)), i === 2)
+    if (i === 2) await button('生成缩小版 PNG').click()
+    const single = await download(link)
+    assert.deepEqual(Buffer.from(bundle[name]), single)
+    assert.equal(note.includes(name), i > 0)
+    if (i > 0) assert.ok(note.includes(dimensions(single).join(' × ')))
+    await close()
+  }
+  assert.equal(await editor.inputValue(), wide)
+  console.log('Batch fits only oversized charts, preserves order and matches the PNG dialog')
+  await load(chart(2))
+  await set(1, 0)
   // The same chart may be shown under fresh DOM IDs. Downloaded pixels
   // depend only on the immutable export SVG and its actual PNG settings.
   await page.evaluate(() => {

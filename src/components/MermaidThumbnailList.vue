@@ -4,7 +4,7 @@ import { type NodeSizing, renderKey, renderMermaidDiagram } from '../composables
 import type { MermaidTheme, PngPadding, PngScale } from '../types/diagram'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import type { MermaidBlock } from '../utils/extractMermaidBlocks'
-import { createRasterBlob, createPngBlob, getSvgDimensions, calculateCanvasSize } from '../utils/exportDiagram'
+import { createRasterBlob, createPngBlob, getSvgDimensions, pngPlan } from '../utils/exportDiagram'
 
 const props = defineProps<{
   diagrams: MermaidBlock[]
@@ -131,11 +131,11 @@ function prepareZip(scale: PngScale, padding: PngPadding, delay?: number) {
     const image = imageFor(index, svg)
     if (!image) return
     try {
-      const { width, height } = calculateCanvasSize(getSvgDimensions(svg), scale, padding)
-      remaining -= width * height
+      const plan = pngPlan(getSvgDimensions(svg), scale, padding)
+      remaining -= plan.width * plan.height
       if (remaining < 0) return
       canvas ??= document.createElement('canvas')
-      void createPngBlob(svg, scale, color, padding, { canvas, image }).catch(() => {})
+      void createPngBlob(svg, plan.ratio, color, plan.padding, { canvas, image }).catch(() => {})
       if (++index < Math.min(4, sources.length)) pending = window.setTimeout(next, 0)
     } catch { /* Report size errors only during export. */ }
   }
