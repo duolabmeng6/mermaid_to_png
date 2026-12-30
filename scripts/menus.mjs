@@ -3,7 +3,7 @@ import * as fc from 'fast-check'
 import assert from 'node:assert/strict'
 
 for (const fallback of [false, true])
-  await studio(async ({ page, button, load, editor, node, nodes, inline, ready }) => {
+  await studio(async ({ page, button, load, editor, node, nodes, inline, ready, shot }) => {
     if (fallback) {
       await page.addInitScript(() => {
         delete HTMLElement.prototype.popover
@@ -53,6 +53,23 @@ for (const fallback of [false, true])
     await press('Escape')
     await closed()
     await focus(toolbar)
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ width: 1280, height: 460 })
+    await node('B').press('Shift+F10')
+    for (const key of ['End','Home','ArrowUp','ArrowDown']) {
+      await press(key)
+      await page.waitForFunction(() => {
+        const box = document.querySelector('.diagram-context-menu')?.getBoundingClientRect()
+        const el = document.activeElement
+        const row = el.getBoundingClientRect()
+        return el.matches('button[role=menuitem]') && box && box.top >= 0 && box.bottom <= innerHeight &&
+          row.top >= box.top && row.bottom <= box.bottom
+      })
+      if (key === 'End') await shot('menu-end-' + (fallback ? 'manual' : 'native'))
+    }
+    await press('Escape')
+    await closed()
+    await page.setViewportSize(viewport)
     await node('B').press('Shift+F10')
     await press('Tab')
     await closed()

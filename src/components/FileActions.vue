@@ -1,21 +1,15 @@
 <script setup lang="ts">
+import { focusMenu } from '../utils/editorInteraction'
 import { nextTick } from 'vue'
 import { Ellipsis } from '@lucide/vue'
 import { useFloatingPanel } from '../composables/useFloatingPanel'
 
 defineProps<{ name: string; disabled?: boolean }>()
 const { id, trigger, panel, open, native, close } = useFloatingPanel('end')
-function move(key: string) {
-  const buttons = Array.from(panel.value?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
-  if (!buttons.length) return
-  const current = buttons.findIndex(item => item === document.activeElement)
-  const next = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1 : current + (key === 'ArrowUp' ? -1 : 1)
-  buttons.at(next % buttons.length)?.focus()
-}
 async function toggle() {
   open.value = !open.value
   await nextTick()
-  if (open.value) move('Home')
+  if (open.value) focusMenu(panel.value)
 }
 </script>
 
@@ -27,8 +21,7 @@ async function toggle() {
   </button>
   <div v-if="open" :id="id" ref="panel" class="file-actions" role="dialog" :aria-label="name + '的操作'"
     :popover="native ? 'auto' : undefined" @click="close(true)" @keydown.esc.stop.prevent="close(true)"
-    @keydown.down.prevent="move('ArrowDown')" @keydown.up.prevent="move('ArrowUp')"
-    @keydown.home.prevent="move('Home')" @keydown.end.prevent="move('End')">
+    @keydown="focusMenu(panel, $event)">
     <slot />
   </div>
 </template>

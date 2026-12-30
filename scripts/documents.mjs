@@ -144,7 +144,14 @@ try {
   await field.fill('初始流程图')
   await confirm('保存')
   assert.equal(await name.inputValue(), '项目 2')
-  await button(row('初始流程图'), '更多操作').click()
+  const more = button(row('初始流程图'), '更多操作')
+  await more.press('ArrowDown')
+  const actions = row('初始流程图').locator('.file-actions button:enabled')
+  await actions.first().waitFor()
+  for (const [key, at] of [['End',-1], ['ArrowDown',0], ['ArrowUp',-1], ['Home',0]]) {
+    await page.keyboard.press(key)
+    assert.ok(await actions.nth(at).evaluate(el => el === document.activeElement))
+  }
   const exported = await download(button(row('初始流程图'), '导出'))
   assert.equal(exported.code, original)
   assert.equal(exported.settings.theme, 'indigo')

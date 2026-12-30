@@ -73,7 +73,7 @@ import CanvasMap from './CanvasMap.vue'
 import EdgeLabelDialog from './EdgeLabelDialog.vue'
 import DiagramMenuItem from './DiagramMenuItem.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
-import { isComposingKey, whenIdle, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
+import { focusMenu, isComposingKey, whenIdle, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
 import { sharedNodeAppearance } from '../utils/nodeColors'
 import { calculateCanvasSize } from '../utils/exportDiagram'
@@ -1209,7 +1209,7 @@ const currentShape = computed(() => {
 function showShapeMenu() {
   contextMenuElement.value?.focus({ preventScroll: true })
   shapeMenu.value = true
-  void nextTick(focusMenu)
+  void nextTick(() => focusMenu(contextMenuElement.value))
 }
 
 async function changeShape(id: string, shape: FlowchartNodeShape) {
@@ -1301,7 +1301,7 @@ function openSelectedNodeMenu(event: Event, shapes = false) {
   const id = selectedNodeIds.values().next().value ?? null
   if ((!id && !isFlowchart.value) || !(event.currentTarget instanceof HTMLElement)) return
   if (event.currentTarget === contextMenu.value?.invoker) {
-    if (event.type === 'keydown') focusMenu()
+    if (event.type === 'keydown') focusMenu(contextMenuElement.value)
     else closeContextMenu(true)
     return
   }
@@ -1334,17 +1334,14 @@ async function openContextMenu(
   }
   // Keep the menu inside the visible part of the preview, even in fullscreen.
   const rect = panel.getBoundingClientRect()
+  const bottom = Math.min(rect.bottom, innerHeight)
+  menu.style.maxHeight = Math.max(0, bottom - Math.max(rect.top, 0) - 16) + 'px'
   const clamp = (point: number, start: number, end: number, size: number) =>
     Math.max(Math.max(0, start) + 8, Math.min(point, end - size - 8))
   menu.style.left = clamp(clientX, rect.left, Math.min(rect.right, innerWidth), menu.offsetWidth) + 'px'
-  menu.style.top = clamp(clientY, rect.top, Math.min(rect.bottom, innerHeight), menu.offsetHeight) + 'px'
-  if (enter) focusMenu()
+  menu.style.top = clamp(clientY, rect.top, bottom, menu.offsetHeight) + 'px'
+  if (enter) focusMenu(menu)
   else invoker?.focus({ preventScroll: true })
-}
-
-function focusMenu() {
-  const menu = contextMenuElement.value
-  if (menu) (menu.querySelector<HTMLButtonElement>('button:enabled') ?? menu).focus({ preventScroll: true })
 }
 
 function closeContextMenu(restoreFocus = false) {
@@ -1532,19 +1529,7 @@ function handleContextMenuKeydown(event: KeyboardEvent) {
   }
 
   if (event.key === 'Tab') return closeContextMenu(true)
-  if (nativeFocusGroup) return
-  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled'))
-  if (!items.length) return
-  const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
-  let nextIndex: number | null = null
-  if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % items.length
-  if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length
-  if (event.key === 'Home') nextIndex = 0
-  if (event.key === 'End') nextIndex = items.length - 1
-  if (nextIndex === null) return
-
-  event.preventDefault()
-  items[nextIndex]?.focus({ preventScroll: true })
+  if (!nativeFocusGroup) focusMenu(menu, event)
 }
 
 function handleContextMenuFocusout(event: FocusEvent) {
@@ -2934,7 +2919,7 @@ onBeforeUnmount(() => {
 .edge-drag-overlay path { fill: #6366f1; }
 
 .diagram-context-menu {
-  position: fixed; z-index: 1200; inset: auto; margin: 0; width: 224px; max-height: calc(100dvh - 16px);
+  position: fixed; z-index: 1200; inset: auto; margin: 0; width: 224px;
   padding: 6px; overflow-y: auto; color: var(--text-primary); border: var(--line-strong);
   border-radius: 11px; background: rgb(255 255 255 / 98%); box-shadow: 0 12px 32px rgb(25 31 58 / 15%);
   backdrop-filter: blur(10px);

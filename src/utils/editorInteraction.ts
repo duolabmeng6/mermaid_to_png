@@ -3,6 +3,18 @@ export function isComposingKey(event: Pick<KeyboardEvent, 'isComposing' | 'keyCo
   return event.isComposing || event.keyCode === 229
 }
 
+// Focus must scroll a long menu as well as move past disabled items.
+export function focusMenu(panel?: HTMLElement | null, event?: KeyboardEvent) {
+  const key = event?.key ?? 'Home'
+  if (!panel || (event && isComposingKey(event)) || !['Home', 'End', 'ArrowDown', 'ArrowUp'].includes(key)) return
+  const items = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:enabled'))
+  if (!items.length) return panel.focus({ preventScroll: true })
+  event?.preventDefault()
+  const current = items.indexOf(document.activeElement as HTMLButtonElement)
+  const next = key === 'Home' ? 0 : key === 'End' ? -1 : current + (key === 'ArrowUp' ? -1 : 1)
+  items.at(next % items.length)?.focus()
+}
+
 export function historyShortcut(event: KeyboardEvent) {
   if (isComposingKey(event) || event.altKey || !(event.metaKey || event.ctrlKey)) return null
   const key = event.key.toLowerCase()
