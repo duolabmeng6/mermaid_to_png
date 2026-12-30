@@ -149,7 +149,7 @@ const encoding = new Map<string, Promise<Png>>()
 
 export async function createPngBlob(
   svg: string, scale: number, background: string, padding: PngPadding = 0,
-  batch?: { canvas: HTMLCanvasElement; image?: HTMLImageElement },
+  prepared?: { canvas?: HTMLCanvasElement; image?: HTMLImageElement | Promise<HTMLImageElement> },
 ) {
   const key = `${scale}:${padding}:${background}\0${svg}`
   const { blob, size } = pngCache.get(key) ?? await (encoding.get(key) ?? start())
@@ -165,11 +165,12 @@ export async function createPngBlob(
     // Thumbnails and standalone PNGs decode the same full-size SVG.
     const dimensions = getSvgDimensions(svg)
     const size = calculateCanvasSize(dimensions, scale, padding)
-    const canvas = batch?.canvas ?? document.createElement('canvas')
-    const worker = pngEncoder(size, !!batch)
+    const canvas = prepared?.canvas ?? document.createElement('canvas')
+    const worker = pngEncoder(size, !!prepared?.canvas)
     const alpha = !/^#[0-9a-f]{6}$/i.test(background)
     try {
-      const image = batch?.image ?? await loadImage(svg, dimensions)
+      const source = prepared?.image
+      const image = source instanceof HTMLImageElement ? source : await (source ?? loadRaster(svg, dimensions))
       function paint() {
         if (canvas.width !== size.width) canvas.width = size.width
         if (canvas.height !== size.height) canvas.height = size.height
@@ -356,7 +357,7 @@ export function createSvgBlob(svgSource: string, backgroundColor: string): Blob 
   return svgFile(`<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`)
 }
 
-function loadImage(source: string, dimensions: DiagramDimensions) {
+export function loadRaster(source: string, dimensions: DiagramDimensions) {
   const image = new Image()
   return new Promise<HTMLImageElement>((resolve, reject) => {
     image.onload = () => resolve(image)

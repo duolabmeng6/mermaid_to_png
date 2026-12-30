@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { canPrepare } from '../utils/editorInteraction'
 import { useLazyDialog } from '../composables/useLazyDialog'
 import { Copy, Download, Image, Scan, Check, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { saveBlob, getPngOptions, createPngBlob, type pngPlan } from '../utils/exportDiagram'
+import { saveBlob, getPngOptions, createPngBlob, loadRaster, type pngPlan } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 import ExportNameField from './ExportNameField.vue'
 import StudioSelect from './StudioSelect.vue'
@@ -68,19 +69,32 @@ let expiry: number
 let pending: number
 function cancelPrepare() { clearTimeout(pending) }
 
-// Ignore brief passes over the button. A deliberate press can start the
-// same local job immediately, but only a click may open the preview.
+// Decode one small SVG on export intent. Reuse it for scale and padding
+// changes, but keep the costly PNG encode behind a pause or a real press.
 function schedulePrepare() {
   cancelPrepare()
+  if (!canPrepare()) return
+  prepareImage()
   pending = window.setTimeout(prepare, 80)
+}
+const small = computed(() => !props.disabled && props.output && !reduced.value &&
+  props.output.width * props.output.height <= maxPreviewPixels && props.svg.length <= 256_000)
+let raster: Promise<HTMLImageElement> | undefined
+function prepareImage() {
+  if (!raster && !reusable && !document.hidden && small.value && props.dimensions) {
+    const task = loadRaster(props.svg, props.dimensions)
+    raster = task
+    task.catch(() => { if (raster === task) raster = undefined })
+  }
+}
+function png(ratio: number, padding: PngPadding) {
+  prepareImage()
+  return createPngBlob(props.svg, ratio, props.backgroundColor, padding, { image: raster })
 }
 function prepare() {
   cancelPrepare()
-  if (props.disabled || busy.value || reusable || props.svg.length > 256_000) return
-  if (!props.output || reduced.value || dialog.value?.open || document.hidden) return
-  const { width, height, scale, padding } = props.output
-  if (width * height <= maxPreviewPixels)
-    void createPngBlob(props.svg, scale, props.backgroundColor, padding).catch(() => {})
+  if (small.value && props.output && !busy.value && !reusable && !dialog.value?.open && !document.hidden)
+    void png(props.output.scale, props.output.padding).catch(() => {})
 }
 
 function releaseImage() {
@@ -99,6 +113,7 @@ function resetActions() {
 function close() { dialog.value?.close() }
 function handleClose() {
   resetActions()
+  raster = undefined
   busy.value = false
   if (reusable && !changed.value) expiry = window.setTimeout(releaseImage, 60_000)
   else releaseImage()
@@ -113,7 +128,7 @@ async function renderPreview(shrink = false) {
   if (reduced.value && !shrink) return
   busy.value = true
   try {
-    const { blob, size } = await createPngBlob(props.svg, reduced.value?.ratio ?? scale.value, props.backgroundColor, padding.value)
+    const { blob, size } = await png(reduced.value?.ratio ?? scale.value, padding.value)
     if (current !== revision) return
     previewBlob = blob
     imageUrl.value = URL.createObjectURL(blob)
@@ -178,6 +193,7 @@ async function copyImage() {
 onBeforeUnmount(() => { revision++; releaseImage() })
 watch([() => props.svg, () => props.backgroundColor, () => props.disabled], () => {
   revision++
+  raster = undefined
   busy.value = false
   close()
   releaseImage()

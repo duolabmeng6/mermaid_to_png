@@ -71,6 +71,36 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await png.click()
   assert.deepEqual([await scales.getAttribute('value'), await margins.getAttribute('value')], defaults)
   await close()
+  // Changing output sizes of the same chart reuses one SVG decode. A later
+  // document never inherits that image, even when it has identical dimensions.
+  await load('flowchart LR\nQ[申请报销] --> R[核对票据]')
+  await page.evaluate(() => {
+    window.svgLoads = 0
+    const create = URL.createObjectURL
+    URL.createObjectURL = blob => {
+      if (blob.type?.startsWith('image/svg+xml')) window.svgLoads++
+      return create.call(URL, blob)
+    }
+    window.stopCountingSVG = () => { URL.createObjectURL = create }
+  })
+  await png.click()
+  const original = await download(link)
+  const viewport = await view()
+  for (const [name, scale, padding] of [['微信分享', 2, 16], ['打印', 4, 64], ['PPT', 3, 32]]) {
+    await dialog.getByRole('button', { name, exact:true }).click()
+    const data = await download(link)
+    assert.deepEqual(dimensions(data), pixels(viewport, scale, padding))
+    if (name === 'PPT') assert.deepEqual(data, original)
+  }
+  await close()
+  assert.equal(await page.evaluate(() => { window.stopCountingSVG(); return window.svgLoads }), 1)
+  await load('flowchart LR\nQ[外出登记] --> R[主管审核]')
+  assert.deepEqual(await view(), viewport)
+  await png.click()
+  const other = await download(link)
+  assert.deepEqual(dimensions(other), dimensions(original))
+  assert.ok(!other.equals(original), 'different chart with the same size must render its own labels')
+  await close()
   for (const config of ['---\nconfig:\n  htmlLabels: true\n---', '%%{init: {"htmlLabels":true}}%%']) {
     const source = config + '\nflowchart LR\n  A["发货<br/>复核"] -->|申报| B[退回]'
     await load(source)
