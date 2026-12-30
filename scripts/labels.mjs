@@ -8,10 +8,10 @@ await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg 
   const first = 'flowchart TD\nA["审核0"] --> B'
   await load(first)
   await page.evaluate(() => {
-    window.typingDelays = 0
+    window.typingDelays = []
     window.originalTimeout = window.setTimeout
     window.setTimeout = (fn, delay, ...args) => {
-      if (delay === 100) window.typingDelays++
+      if (delay === 46 || delay === 100) window.typingDelays.push(delay)
       return window.originalTimeout(fn, delay, ...args)
     }
   })
@@ -19,12 +19,25 @@ await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg 
   await inline.fill('审核1')
   await inline.press('Enter')
   await node('A').filter({ hasText: '审核1' }).waitFor()
-  assert.equal(await page.evaluate(() => window.typingDelays), 0)
+  assert.deepEqual(await page.evaluate(() => window.typingDelays), [])
   await editor.focus()
   await editor.evaluate((area, index) => area.setSelectionRange(index, index + 1), first.indexOf('0'))
   await page.keyboard.type('2')
   await node('A').filter({ hasText: '审核2' }).waitFor()
-  assert.equal(await page.evaluate(() => window.typingDelays), 1)
+  assert.deepEqual(await page.evaluate(() => window.typingDelays), [46])
+  // A compact declaration can still expand into many nodes and links.
+  const chain = Array.from({ length: 85 }, (_, i) => 'N' + i).join(' --> ')
+  const dense = first + ' --> ' + chain
+  assert.ok(dense.length <= 800)
+  await load(dense)
+  await editor.focus()
+  await editor.evaluate((area, index) => area.setSelectionRange(index, index + 1), dense.indexOf('0'))
+  await page.keyboard.insertText('单')
+  await node('A').filter({ hasText: '审核单' }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.typingDelays), [46, 100])
+  await page.keyboard.press('Control+z')
+  await node('A').filter({ hasText: '审核0' }).waitFor()
+  assert.equal(await editor.inputValue(), dense)
   await page.evaluate(() => { window.setTimeout = window.originalTimeout })
   console.log('Canvas commits render immediately and source typing remains debounced')
   const chars = fc.constantFrom(

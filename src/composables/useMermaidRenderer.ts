@@ -17,7 +17,6 @@ import { isMindmapSource } from '../utils/editMindmapNode'
 const FONT_FAMILY =
   '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif'
 
-const RENDER_DELAY = 100
 let renderSequence = 0
 const renderQueue = new RenderQueue()
 // Even a cached dynamic import can yield to a frame between an edit and its SVG.
@@ -170,7 +169,10 @@ export function useMermaidRenderer(
         },
       )
       const delay = typed && !switched && isSmallEdit(previous[0], source)
-      const timer = delay ? window.setTimeout(run, RENDER_DELAY) : undefined
+      // A short source can expand into a dense graph. Bound both sides before
+      // shortening the pause, and still coalesce a typical held key (~33 ms).
+      const small = source.length <= 800 && (preview.value?.svg.length ?? Infinity) <= 20_000
+      const timer = delay ? window.setTimeout(run, small ? 46 : 100) : undefined
       cleanup(() => { controller.abort(); window.clearTimeout(timer) })
       if (!delay) void run()
     }, { immediate: true })
