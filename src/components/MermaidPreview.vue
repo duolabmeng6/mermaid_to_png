@@ -115,6 +115,8 @@ interface MindmapMoveState {
 }
 
 interface DiagramContextMenu {
+  width: number
+  height: number
   invoker: HTMLElement | SVGElement | null
   nodeId: string | null
   edge: FlowchartEdge | null
@@ -1319,7 +1321,7 @@ async function openContextMenu(
   enter = true,
   shapes = false,
 ) {
-  const current = { invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
+  const current = { width: innerWidth, height: innerHeight, invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
   shapeMenu.value = shapes
   contextMenu.value = current
   await nextTick()
@@ -1931,7 +1933,9 @@ watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source,
 })
 
 function handleWindowResize() {
-  dismissPreviewTransientState()
+  // A queued resize can arrive after Shift+F10 already used the new bounds.
+  const menu = contextMenu.value
+  if (menu?.width !== innerWidth || menu.height !== innerHeight) dismissPreviewTransientState()
   syncInlineNodeEditorPosition()
 }
 
