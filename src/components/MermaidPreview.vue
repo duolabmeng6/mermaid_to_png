@@ -78,27 +78,20 @@ import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
 import { sharedNodeAppearance } from '../utils/nodeColors'
 import { calculateCanvasSize } from '../utils/exportDiagram'
 
-interface PreviewDragState {
-  pointerId: number
-  startClientX: number
-  startClientY: number
-  startScrollLeft: number
-  startScrollTop: number
-}
-
 type DragMode = 'edge' | 'sort'
-interface NodeDragState {
-  mode: DragMode
+type CanvasDrag = {
   pointerId: number
+  startX: number
+  startY: number
+  active: boolean
+} & ({ mode: 'pan'; left: number; top: number } | {
+  mode: DragMode
   sourceNodeId: string
   sourceNode: SVGGElement
-  startClientX: number
-  startClientY: number
   clientX: number
   clientY: number
-  active: boolean
   targetNode: SVGGElement | null
-}
+})
 
 type NodeEditorState =
   | { mode: 'view'; nodeId: string; label: string }
@@ -287,11 +280,12 @@ const menuTitle = computed(() => {
 })
 const selectedNodeIds = shallowReactive(new Set<string>())
 const nodeAction = computed(() => isFlowchart.value && !selectedNodeIds.size ? '插入节点' : '节点操作')
-const nodeDrag = ref<NodeDragState | null>(null)
+const gesture = ref<CanvasDrag>()
+const nodeDrag = computed(() => gesture.value?.mode === 'pan' ? undefined : gesture.value)
 const dragMode = ref<DragMode | null>(null)
 const connectionMode = computed(() => dragMode.value === 'edge')
 const sortMode = computed(() => dragMode.value === 'sort')
-const isDraggingPreview = ref(false)
+const isDraggingPreview = computed(() => gesture.value?.mode === 'pan' && gesture.value.active)
 const nativeFullscreenActive = ref(false)
 const fallbackFullscreenActive = ref(false)
 const fullscreenBusy = ref(false)
@@ -301,7 +295,6 @@ const isFullscreen = computed(
 )
 const protectsRoot = computed(() => isMindmapDiagram.value && contextMenu.value?.nodeIds.includes('node_0'))
 let fullscreenHeaderTimer: number | undefined
-let previewDragState: PreviewDragState | null = null
 let suppressNextDragClick = false
 let preparedDiagramCode = ''
 let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof findMindmapNodeRanges> }> | undefined
@@ -685,75 +678,33 @@ function handlePreviewScroll() {
   closeContextMenu()
 }
 
-function handlePreviewPointerDown(event: PointerEvent) {
-  const stage = previewStage.value
-  const target = event.target
-  const node = getEditableNode(target)
-  const isInteractiveTarget = target instanceof Element && target.closest('a, button, input, select, textarea')
-  if (
-    dragMode.value &&
-    stage &&
-    props.preview &&
-    isDiagramInteractionCurrent() &&
-    event.pointerType === 'mouse' &&
-    event.button === 0 &&
-    event.isPrimary &&
-    node &&
-    !isInteractiveTarget
-  ) {
-    startNodeDrag(event, node, dragMode.value)
-    return
-  }
+const interactive = 'a, button, input, select, textarea'
 
-  // SVG <g> elements are not consistently focused by a mouse click in every
-  // browser. Focus the editable node explicitly so the next Tab/Enter key is
-  // handled by the mindmap keyboard actions instead of leaving the page.
-  if (
-    node &&
-    !connectionMode.value &&
-    !sortMode.value &&
-    event.isPrimary &&
-    event.button === 0 &&
-    !isInteractiveTarget
-  ) {
+function handlePreviewPointerDown(event: PointerEvent) {
+  const { target, button, isPrimary, pointerType } = event
+  if (button !== 0 || !isPrimary || !(target instanceof Element) || target.closest(interactive)) return
+  const node = getEditableNode(target)
+  if (node && !dragMode.value) {
+    // Clicking an SVG group does not focus it in every browser. Tab should add a child.
     window.getSelection()?.removeAllRanges()
     node.focus({ preventScroll: true })
     return
   }
-
-  if (
-    !stage ||
-    !props.preview ||
-    event.pointerType !== 'mouse' ||
-    event.button !== 0 ||
-    !event.isPrimary ||
-    !(target instanceof Element) ||
-    !target.closest('.diagram-viewport') ||
-    target.closest('g.node, g.rough-node') ||
-    getEditableEdge(target) ||
-    target.closest('a, button, input, select, textarea') ||
-    (stage.scrollWidth <= stage.clientWidth && stage.scrollHeight <= stage.clientHeight)
-  ) {
-    return
+  const stage = previewStage.value
+  if (!stage || !props.preview || pointerType !== 'mouse') return
+  if (node && dragMode.value && isDiagramInteractionCurrent()) return startDrag(event, node, dragMode.value)
+  if (!target.closest('.diagram-viewport') || target.closest('g.node, g.rough-node') || getEditableEdge(target)) return
+  if (stage.scrollWidth > stage.clientWidth || stage.scrollHeight > stage.clientHeight) {
+    startDrag(event)
+    event.preventDefault()
   }
-
-  previewDragState = {
-    pointerId: event.pointerId,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    startScrollLeft: stage.scrollLeft,
-    startScrollTop: stage.scrollTop,
-  }
-  stage.setPointerCapture(event.pointerId)
-  stage.focus({ preventScroll: true })
-  event.preventDefault()
 }
 
 let clickRevision = 0
 function handlePreviewClick(event: MouseEvent) {
   const revision = ++clickRevision
   if (connectionMode.value || !isDiagramInteractionCurrent() || !(event.target instanceof Element)) return
-  if (suppressNextDragClick) {
+  if (suppressNextDragClick && event.detail) {
     suppressNextDragClick = false
     event.preventDefault()
     return
@@ -764,8 +715,9 @@ function handlePreviewClick(event: MouseEvent) {
     return
   }
   if (event.button !== 0 || event.defaultPrevented) return
-  if (event.target.closest('a, button, input, select, textarea')) return
-  if (!dragMode.value && !isFullscreen.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (event.target.closest(interactive)) return
+  const multiple = event.shiftKey || event.ctrlKey || event.metaKey
+  if (!dragMode.value && !isFullscreen.value && !multiple && !event.altKey) {
     // When the canvas captured the pointer, the click targets the stage.
     const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
     const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : undefined
@@ -773,13 +725,13 @@ function handlePreviewClick(event: MouseEvent) {
     if (line) props.commands.previewLine(line, !!node)
   }
   if (!node) {
-    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) clearNodeSelection()
+    if (!multiple) clearNodeSelection()
     return
   }
 
   const nodeId = node.dataset.id
   if (!nodeId) return
-  if (event.shiftKey || event.ctrlKey || event.metaKey) {
+  if (multiple) {
     event.preventDefault()
     toggleNodeSelection(nodeId)
   } else {
@@ -796,7 +748,7 @@ function handlePreviewClick(event: MouseEvent) {
 
 function toggleMode(mode: DragMode) {
   if (!previewReady.value || (mode === 'edge' ? !isFlowchart.value : !supportsNodes.value)) return
-  cancelNodeDrag()
+  releaseDrag()
   colorBarOpen.value = false
   dragMode.value = dragMode.value === mode ? null : mode
 }
@@ -839,37 +791,42 @@ function selectNodeForContextMenu(id: string | null) {
   else if (!selectedNodeIds.has(id)) setNodeSelection(id)
 }
 
-function startNodeDrag(event: PointerEvent, sourceNode: SVGGElement, mode: DragMode) {
+function startDrag(event: PointerEvent, node?: SVGGElement, mode?: DragMode) {
   const stage = previewStage.value
-  const sourceNodeId = sourceNode.dataset.id
-  if (!stage || !sourceNodeId) return
-
-  cancelNodeDrag()
-  nodeDrag.value = {
-    mode,
-    pointerId: event.pointerId,
-    sourceNodeId,
-    sourceNode,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    clientX: event.clientX,
-    clientY: event.clientY,
-    active: false,
-    targetNode: null,
-  }
-  stage.setPointerCapture(event.pointerId)
-  const focusTarget = mode === 'edge' ? stage : sourceNode
-  focusTarget.focus({ preventScroll: true })
+  if (!stage || !event.isPrimary) return
+  releaseDrag()
+  const { pointerId, clientX, clientY } = event
+  const start = { pointerId, startX: clientX, startY: clientY, active: false }
+  gesture.value = node && mode
+    ? { ...start, mode, sourceNodeId: node.dataset.id!, sourceNode: node, clientX, clientY, targetNode: null }
+    : { ...start, mode: 'pan', left: stage.scrollLeft, top: stage.scrollTop }
+  stage.setPointerCapture(pointerId)
+  const target = mode === 'sort' && node ? node : stage
+  target.focus({ preventScroll: true })
 }
 
-function updateNodeDrag(event: PointerEvent): boolean {
-  const drag = nodeDrag.value
-  if (!drag || event.pointerId !== drag.pointerId) return false
-  if (!drag.active && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) < 5) return true
+function handlePreviewPointerMove(event: PointerEvent) {
+  const drag = gesture.value
+  const { clientX, clientY } = event
+  if (!drag) {
+    if (linking.value) linking.value = { id: linking.value.id, point: { x: clientX, y: clientY } }
+    else revealEdge(event)
+    return
+  }
+  if (event.pointerId !== drag.pointerId) return
+  const dx = clientX - drag.startX, dy = clientY - drag.startY
+  if (!drag.active && Math.hypot(dx, dy) < (drag.mode === 'pan' ? 4 : 5)) return
   drag.active = true
-  drag.clientX = event.clientX
-  drag.clientY = event.clientY
-  const hoveredNode = getEditableNode(document.elementFromPoint(event.clientX, event.clientY))
+  event.preventDefault()
+  if (drag.mode === 'pan') {
+    previewStage.value?.scrollTo(drag.left - dx, drag.top - dy)
+    return
+  }
+  if (drag.mode === 'edge') {
+    drag.clientX = clientX
+    drag.clientY = clientY
+  }
+  const hoveredNode = getEditableNode(document.elementFromPoint(clientX, clientY))
   let targetNode = hoveredNode?.dataset.id === drag.sourceNodeId ? null : hoveredNode
   if (drag.mode === 'sort' && isMindmapDiagram.value && targetNode) {
     const sourceIndex = getMindmapNodeIndexFromDomId(drag.sourceNodeId)
@@ -884,41 +841,37 @@ function updateNodeDrag(event: PointerEvent): boolean {
     targetNode?.classList.add(highlight)
     drag.targetNode = targetNode
   }
-  event.preventDefault()
-  return true
 }
 
-function cancelNodeDrag(event?: PointerEvent) {
-  const drag = nodeDrag.value
+function releaseDrag(event?: PointerEvent) {
+  const drag = gesture.value
   if (!drag || (event && event.pointerId !== drag.pointerId)) return
-  drag.targetNode?.classList.remove('is-' + drag.mode + '-drop-target')
-  nodeDrag.value = null
+  gesture.value = undefined
+  if (drag.mode !== 'pan') drag.targetNode?.classList.remove('is-' + drag.mode + '-drop-target')
   const stage = previewStage.value
   if (stage?.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId)
+  // Even when Esc releases capture, a click can follow the eventual mouse-up.
+  suppressNextDragClick = drag.active
+  return drag
 }
 
 function handlePreviewPointerUp(event: PointerEvent) {
-  const drag = nodeDrag.value
-  if (!drag) return stopPreviewDrag(event)
-  if (event.pointerId !== drag.pointerId) return
+  const drag = releaseDrag(event)
+  if (!drag || drag.mode === 'pan') return
   const { sourceNodeId, mode, active } = drag
-  const targetNodeId = drag.targetNode?.dataset.id
-  cancelNodeDrag(event)
   if (!active) {
     if (mode === 'edge' && !connectionMode.value) {
       suppressNextDragClick = true
-      window.setTimeout(() => { suppressNextDragClick = false }, 0)
       beginLink(sourceNodeId)
     }
     return
   }
   event.preventDefault()
+  const targetNodeId = drag.targetNode?.dataset.id
   if (mode === 'edge') {
     if (targetNodeId) props.commands.connectNodes(sourceNodeId, targetNodeId)
     return
   }
-  suppressNextDragClick = true
-  window.setTimeout(() => { suppressNextDragClick = false }, 0)
   if (targetNodeId) {
     if (isMindmapDiagram.value) {
       const from = getMindmapNodeIndexFromDomId(sourceNodeId)
@@ -931,11 +884,6 @@ function handlePreviewPointerUp(event: PointerEvent) {
     } else setPendingNodeFocus(sourceNodeId)
     props.commands.reorderNode(sourceNodeId, targetNodeId)
   }
-}
-
-function handlePreviewPointerCancel(event: PointerEvent) {
-  if (nodeDrag.value) cancelNodeDrag(event)
-  else stopPreviewDrag(event)
 }
 
 function openNodeLabelEditor(nodeId?: string | null) {
@@ -1080,7 +1028,7 @@ function openNodeAnnotation() {
 
 function toggleColors() {
   if (!colorBarOpen.value) {
-    cancelNodeDrag()
+    releaseDrag()
     dragMode.value = null
   }
   colorBarOpen.value = !colorBarOpen.value
@@ -1360,7 +1308,7 @@ function onMenuToggle(event: Event) {
 
 function handlePreviewContextMenu(event: MouseEvent) {
   if (!canOpenDiagramContextMenu() || !(event.target instanceof Element)) return
-  if (event.target.closest('a, button, input, select, textarea')) return
+  if (event.target.closest(interactive)) return
 
   const node = getEditableNode(event.target)
   if (!node && event.target.closest('g.node, g.rough-node')) return
@@ -1544,6 +1492,7 @@ function handleContextMenuFocusout(event: FocusEvent) {
 }
 
 function handleDocumentPointerDown(event: PointerEvent) {
+  suppressNextDragClick = false
   const target = event.target as Node
   if (!previewPanel.value?.contains(target)) cancelPendingFocus()
   if (linking.value && !previewStage.value?.contains(target) &&
@@ -1556,7 +1505,7 @@ function handleDocumentPointerDown(event: PointerEvent) {
 
 function dismissPreviewTransientState() {
   closeContextMenu()
-  cancelNodeDrag()
+  releaseDrag()
   if (editingNode.value?.mode === 'move' || editingNode.value?.mode === 'delete') {
     closeNodeEditor()
     editingNode.value = null
@@ -1566,7 +1515,6 @@ function dismissPreviewTransientState() {
 function releasePreviewInteractions() {
   dismissPreviewTransientState()
   closeInlineNodeEditor(false)
-  stopPreviewDrag()
   cancelPendingZoomAnchor()
 }
 
@@ -1657,41 +1605,6 @@ function runEdgeAction(action: 'insert'|'edit'|'style') {
   else if (action === 'style') openEdgePaint(hit.edge)
   else openEdgeLabelEditor(hit)
 }
-function handlePreviewPointerMove(event: PointerEvent) {
-  if (linking.value) {
-    linking.value = { id: linking.value.id, point: { x: event.clientX, y: event.clientY } }
-    if (!previewDragState) return
-  }
-  revealEdge(event)
-  if (updateNodeDrag(event)) return
-  const stage = previewStage.value
-  const drag = previewDragState
-  if (!stage || !drag || event.pointerId !== drag.pointerId) return
-
-  const deltaX = event.clientX - drag.startClientX
-  const deltaY = event.clientY - drag.startClientY
-  if (!isDraggingPreview.value && Math.hypot(deltaX, deltaY) < 4) return
-
-  isDraggingPreview.value = true
-  stage.scrollLeft = drag.startScrollLeft - deltaX
-  stage.scrollTop = drag.startScrollTop - deltaY
-  event.preventDefault()
-}
-
-function stopPreviewDrag(event?: PointerEvent) {
-  const stage = previewStage.value
-  const drag = previewDragState
-  if (!drag || (event && event.pointerId !== drag.pointerId)) return
-
-  if (isDraggingPreview.value) {
-    suppressNextDragClick = true
-    window.setTimeout(() => { suppressNextDragClick = false }, 0)
-  }
-  previewDragState = null
-  isDraggingPreview.value = false
-  if (stage?.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId)
-}
-
 async function toggleFullscreen() {
   const panel = previewPanel.value
   if (!panel || fullscreenBusy.value) return
@@ -1757,8 +1670,7 @@ function startFullscreenHeaderTimer() {
 }
 
 function resetPreviewAfterLayout(focusStage: boolean) {
-  stopPreviewDrag()
-  cancelNodeDrag()
+  releaseDrag()
   cancelPendingZoomAnchor()
   nextTick(() => {
     window.requestAnimationFrame(() => {
@@ -1817,16 +1729,13 @@ function scrollByKey(stage: HTMLElement, event: KeyboardEvent) {
 
 function handlePreviewKeydown(event: KeyboardEvent) {
   const { key, altKey, ctrlKey, metaKey, shiftKey } = event
-  if (key === 'Escape' && linking.value) {
-    event.preventDefault()
-    return endLink()
-  }
   const stage = previewStage.value
   if (!stage || isComposingKey(event)) return
 
   if (key === 'Escape') {
-    if (props.draftNode) cancelNewNode(true)
-    else if (nodeDrag.value) cancelNodeDrag()
+    if (gesture.value) releaseDrag()
+    else if (linking.value) endLink()
+    else if (props.draftNode) cancelNewNode(true)
     else if (contextMenu.value) return
     else if (colorBarOpen.value && !inlineEditingNode.value && !isFullscreen.value) toggleColors()
     else if (quickAnchor.value) dismissQuickBar()
@@ -1958,7 +1867,7 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', syncFullscreenState, { signal })
   document.addEventListener('pointerdown', handleDocumentPointerDown, { capture: true, signal })
   window.addEventListener('pointerup', handlePreviewPointerUp, { capture: true, signal })
-  window.addEventListener('pointercancel', handlePreviewPointerCancel, { capture: true, signal })
+  window.addEventListener('pointercancel', releaseDrag, { capture: true, signal })
   window.addEventListener('resize', handleWindowResize, { signal })
   window.addEventListener('blur', handleWindowBlur, { signal })
   prepareEditableNodes()
@@ -2248,9 +2157,7 @@ onBeforeUnmount(() => {
       @wheel="handlePreviewWheel"
       @pointerdown="handlePreviewPointerDown"
       @pointermove="handlePreviewPointerMove" @pointerleave="leaveEdge(); clearLinkPointer()" @scroll="hideEdgeTools"
-      @pointerup="handlePreviewPointerUp"
-      @pointercancel="handlePreviewPointerCancel"
-      @lostpointercapture="handlePreviewPointerCancel"
+      @lostpointercapture="releaseDrag"
       @click="handlePreviewClick"
       @dblclick="handlePreviewDoubleClick"
       @contextmenu="handlePreviewContextMenu"
@@ -2263,7 +2170,7 @@ onBeforeUnmount(() => {
         :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="branchFrom = selectedIds[0]"
-        @connect="quickAnchor && startNodeDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
+        @connect="quickAnchor && startDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
         :shape="selectedShape" :tools="decision" @pair="makeDecisionPair" @follow="followBranch"
         @named="insertAndFocus('rectangle', '新节点', selectedIds[0], 'child', true, $event)"
         @convert="changeShape(selectedIds[0], 'diamond')"

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { studio } from './studio.mjs'
+import { pick } from './picker.mjs'
 
 await studio(async ({ page, editor, node, ready, button }) => {
   const mode = (name) => page.locator('button').filter({ hasText: name }).first().click()
@@ -16,10 +17,44 @@ await studio(async ({ page, editor, node, ready, button }) => {
     assert.ok((await editor.inputValue()).includes(text))
   }
   await ready()
+  // A cancelled pan must release pointer capture even if the mouse is still down.
+  await pick(page.getByLabel('预览缩放', { exact: true }), '1.25')
+  const stage = page.locator('.preview-stage')
+  const { x, y, height } = await stage.boundingBox()
+  const top = () => stage.evaluate(el => el.scrollTop)
+  for (const cancel of ['Escape', 'blur']) {
+    const before = await top()
+    await page.mouse.move(x + 50, y + height - 42)
+    await page.mouse.down()
+    await page.mouse.move(x + 50, y + height - 97, { steps: 4 })
+    await page.locator('.preview-stage.is-dragging').waitFor()
+    const stopped = await top()
+    assert.ok(stopped > before)
+    if (cancel === 'Escape') await page.keyboard.press('Escape')
+    else await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await page.mouse.move(x + 50, y + height - 172, { steps: 5 })
+    await page.mouse.up()
+    assert.equal(await top(), stopped, cancel + ' should end panning before mouse-up')
+  }
+  await pick(page.getByLabel('预览缩放', { exact: true }), 'fit')
   const source = 'flowchart TD\n A[Start] --> B[Left]\n A --> C[Right]'
   await editor.fill(source)
   await node('C').filter({ hasText: 'Right' }).waitFor()
+  async function cancelDrag(from, target, type, unchanged) {
+    await from.hover()
+    await page.mouse.down()
+    await node(target).hover({ force: true })
+    const mark = page.locator('.is-' + type + '-drop-target')
+    await mark.waitFor()
+    await page.keyboard.press('Escape')
+    await mark.waitFor({ state: 'detached' })
+    await page.mouse.up()
+    assert.equal(await editor.inputValue(), unchanged)
+  }
+  await node('C').click()
+  await cancelDrag(button('拖动连接节点'), 'B', 'edge', source)
   await mode('排序模式')
+  await cancelDrag(node('C'), 'B', 'sort', source)
   await drag('C', 'B')
   const sorted = await editor.inputValue()
   assert.ok(sorted.indexOf('Right') < sorted.indexOf('Left'), sorted)
