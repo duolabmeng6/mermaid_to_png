@@ -64,6 +64,8 @@ import {
 } from '../utils/editMindmapNode'
 import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
 import type { NodeSizing } from '../utils/diagramAppearance'
+import FlowPaths from './FlowPaths.vue'
+import NodeQuickBar from './NodeQuickBar.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
 import { hasStableMindmapOrder, revealMindmapNode } from '../utils/mindmapView'
 import ExportNameField from './ExportNameField.vue'
@@ -210,13 +212,11 @@ const emit = defineEmits<{
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
 const BlankCanvas = defineAsyncComponent(() => import('./BlankCanvas.vue'))
-const FlowPaths = defineAsyncComponent(() => import('./FlowPaths.vue'))
 const LinkTargets = defineAsyncComponent(() => import('./LinkTargets.vue'))
 const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
 const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))
 const BranchDialog = lazyDialog(() => import('./BranchDialog.vue'))
 const NodeColorBar = defineAsyncComponent(() => import('./NodeColorBar.vue'))
-const NodeQuickBar = defineAsyncComponent(() => import('./NodeQuickBar.vue'))
 const NodeAppearanceDialog = lazyDialog(() => import('./NodeAppearanceDialog.vue'))
 const NodeAnnotationDialog = lazyDialog(() => import('./NodeAnnotationDialog.vue'))
 const DocumentLinkDialog = lazyDialog(() => import('./DocumentLinkDialog.vue'))

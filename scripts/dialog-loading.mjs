@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict'
 import { studio } from './studio.mjs'
 
+// A first keystroke and the review verdict must not race optional tooling.
+await studio(async ({ page, node, button, shot }) => {
+  const { promise, resolve } = Promise.withResolvers()
+  await page.route(/\/(FlowPaths|NodeQuickBar)(?:-[\w-]+\.js|\.vue)(?:\?.*)?$/, async route => {
+    await promise
+    await route.continue()
+  })
+  try {
+    await node('A').click()
+    await node('A').press('Alt+F10')
+    assert.equal(await page.locator('.node-quick button:focus').count(), 1)
+    await button('完成绘图').click()
+    const dialog = page.getByRole('dialog', { name: '绘图检查' })
+    await dialog.getByText('未发现明显的结构问题').waitFor()
+    assert.equal(await dialog.locator('.route').count(), 2)
+    await shot('immediate-branches')
+  } finally { resolve() }
+})
+
 await studio(async ({ page, button, editor, shot }) => {
   const source = await editor.inputValue()
   const { promise: hold, resolve: resume } = Promise.withResolvers()
