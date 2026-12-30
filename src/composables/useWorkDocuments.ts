@@ -283,13 +283,26 @@ export function useWorkDocuments(
     return kind === 'created' || kind === 'ack' ? write(() => applySync(...args)) : editSync(...args)
   }
 
-  // Links are local workspace metadata. Save the currently displayed text
-  // first and verify both endpoints again after acquiring the library lock.
-  const updateLink = edit((id: string, expected: string, previous: DocumentLink | undefined, link?: DocumentLink, child?: WorkDocument) => {
+  // Re-check the source under the write lock. Only recovery also works in a temporary tab.
+  function localCopy(id: string, expected: string, recovery = false) {
     capture()
-    const doc = active.value
-    if (!doc || doc.id !== id || doc.code !== expected || temporary.value) return false
-    const next = { ...toRaw(doc) }
+    const doc = findDocument(id)
+    if (doc?.code === expected && (recovery || !temporary.value)) return { ...toRaw(doc) }
+  }
+
+  // Commit local metadata (including a new child) atomically. If it doesn't fit,
+  // keep the original metadata and save the user's pending edits on their own.
+  function saveLocal(next: WorkDocument, child?: WorkDocument) {
+    const documents = library.value.documents.map(d => d.id === next.id ? next : d)
+    if (child) documents.push({ ...child, title: availableTitle(documents, child.title) })
+    if (commit({ documents })) return true
+    if (!storageConflict) persist()
+    return false
+  }
+
+  const updateLink = edit((id: string, expected: string, previous: DocumentLink | undefined, link?: DocumentLink, child?: WorkDocument) => {
+    const next = localCopy(id, expected)
+    if (!next || next.id !== active.value?.id) return false
     const items = next.links ?? []
     if (previous && !items.some(old => old.id === previous.id && JSON.stringify(old) === JSON.stringify(previous))) return false
     const remaining = items.filter(old => old.id !== previous?.id)
@@ -305,38 +318,30 @@ export function useWorkDocuments(
     } else if (!previous) return false
     if (remaining.length) next.links = remaining
     else delete next.links
-    const documents = library.value.documents.map(d => d.id === id ? next : d)
-    // Create and associate in a single snapshot. A quota failure leaves
-    // neither a blank document nor a dangling reference.
-    if (child) documents.push({ ...child, title:availableTitle(documents,child.title) })
-    if (commit({ documents })) return true
-    if (!storageConflict) persist()
-    return false
+    return saveLocal(next, child)
   })
 
   // Keep a separate, revision-checked local draft for each diagram. Never
   // mark the document dirty for WebDAV when only the SOP has changed.
   const updateSopDraft = edit((id: string, expected: string, diagram: number, previous?: string, draft?: SopDraft) => {
-    capture()
-    const doc = findDocument(id)
-    if (!doc || doc.code !== expected || temporary.value) return false
+    const next = localCopy(id, expected)
+    if (!next) return false
     const blocks = extractMermaidBlocks(expected)
-    const current = draftForDiagram(doc.sopDrafts, blocks, diagram)
+    const current = draftForDiagram(next.sopDrafts, blocks, diagram)
     if (!blocks[diagram] || current?.id !== previous || (draft &&
         (!validSopDraft(draft) || resolveDiagram(blocks, draft.diagram) !== diagram))) return false
-    const items = (doc.sopDrafts ?? []).filter(item => item.id !== previous)
+    const items = (next.sopDrafts ?? []).filter(item => item.id !== previous)
     if (draft) items.push(draft)
-    const next = { ...toRaw(doc), sopDrafts: items.length ? items : undefined }
-    return commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })
+    if (items.length) next.sopDrafts = items
+    else delete next.sopDrafts
+    return saveLocal(next)
   }, true)
 
   // Keep rehearsal paths under the document write lock, out of sync payloads
   // and revision history. Purging the document also removes its scenarios.
   const updateScenario = edit((id: string, expected: string, change: FlowScenario | string, replace?: FlowScenario) => {
-    capture()
-    const doc = findDocument(id)
-    if (!doc || doc.code !== expected || temporary.value) return false
-    const next = { ...toRaw(doc) }
+    const next = localCopy(id, expected)
+    if (!next) return false
     const items = next.scenarios ?? []
     if (typeof change === 'string') {
       next.scenarios = items.filter(item => item.id !== change)
@@ -351,26 +356,19 @@ export function useWorkDocuments(
       if (!validScenario(change) || items.some(item => item.id === change.id || (item.diagram === change.diagram && item.name === change.name))) return false
       next.scenarios = [change, ...items]
     }
-    if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true
-    if (!storageConflict) persist()
-    return false
+    return saveLocal(next)
   })
 
   // A recovery copy is local metadata; it does not set sync.dirty.
   function rememberRecovery(id: string, expected: string, item: DiagramRecovery) {
-    capture()
-    const doc = active.value
-    if (!doc || doc.id !== id || doc.code !== expected) return false
-    const other = (doc.recovery ?? []).filter(old => old.index !== item.index)
-    const next = { ...toRaw(doc) }
+    const next = localCopy(id, expected, true)
+    if (!next || next.id !== active.value?.id) return false
+    const other = (next.recovery ?? []).filter(old => old.index !== item.index)
     const recovery = readRecovery(item.code ? [item, ...other].slice(0, 8) : other)
     if (item.code && !recovery) return false
     if (recovery) next.recovery = recovery
     else delete next.recovery
-    if (commit({ documents: library.value.documents.map(d => d.id === id ? next : d) })) return true
-    // A full browser store must not sacrifice the draft for a recovery copy.
-    if (!storageConflict) persist()
-    return false
+    return saveLocal(next)
   }
 
   function isUneditedSample() {

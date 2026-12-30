@@ -366,6 +366,24 @@ describe('WebDAV 与本地写入的交错', () => {
     expect(controls.active.value?.sopDrafts).toBeUndefined()
   })
 
+  it('只剩正文的空间时，SOP 草稿写入失败仍会保存最新流程', async () => {
+    const { controls, data, content, id } = await linked()
+    const code = 'flowchart LR\nA[提交报销] --> B[财务核对]'
+    content.value.code = code
+    const draft = { id:'draft1', diagram:diagramRef(extractMermaidBlocks(code), 0), purpose:'核对发票', rows:[] }
+    const write = localStorage.setItem
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === LIBRARY_KEY && value.includes('"sopDrafts"')) throw new DOMException('Full', 'QuotaExceededError')
+      write(key, value)
+    })
+    expect(await controls.updateSopDraft(id, code, 0, undefined, draft)).toBe(false)
+    const stored = parseLibrary(data.get(LIBRARY_KEY)!).documents.find(doc => doc.id === id)!
+    expect(stored.code).toBe(code)
+    expect(stored.sync?.dirty).toBe(true)
+    expect(stored.sopDrafts).toBeUndefined()
+    expect(controls.active.value?.sopDrafts).toBeUndefined()
+  })
+
   it('关联和演练仅属于本地，下载更新后仍保留，过期或无效的更改不能覆盖关联', async () => {
     const { controls, id, link, sent } = await linked()
     const code = 'flowchart LR\nB[付款]'
