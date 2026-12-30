@@ -1,5 +1,5 @@
 import { computed, inject, onBeforeUnmount, ref, watch, type InjectionKey, type Ref } from 'vue'
-import { needsApiKey, type AiSettings } from '../utils/aiConnection'
+import { needsApiKey, type AiSettings } from '../utils/aiSettings'
 import type { ApplyDiagram, AssistantTarget } from '../utils/aiDiagram'
 
 export const aiToolsKey: InjectionKey<{

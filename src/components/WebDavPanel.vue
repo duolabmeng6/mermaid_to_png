@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modifiedAt } from '../utils/documentTime'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   Cloud, CloudUpload, Download, Eye, FileText, Files, FolderOpen, LoaderCircle, RefreshCw, Search, Trash2, Upload, X,
@@ -56,7 +57,6 @@ const localDoc = computed(() => props.library.documents.find(item => item.id ===
 const name = ref('')
 const extension = computed(() => isLibrary.value ? LIBRARY_EXTENSION : MARKDOWN_EXTENSION)
 const blocked = computed(() => pending.value || props.disabled)
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 let current: AbortController | undefined
 
 function describeSize(size: number | null) {
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
                 <span v-if="byName(item.name)" class="tag linked" :title="byName(item.name)?.title">已关联本机</span>
                 <span v-else class="tag">{{ isLibraryName(item.name) ? '备份' : '仅远端' }}</span>
               </div>
-              <time class="modified">{{ item.modified === null ? '—' : time.format(new Date(item.modified)) }}</time>
+              <time class="modified">{{ item.modified === null ? '—' : modifiedAt(item.modified) }}</time>
               <div class="actions">
                 <button v-if="loadingName === item.name" type="button" class="quiet" @click="current?.abort()">
                   <LoaderCircle class="spinning" :size="14" />取消读取

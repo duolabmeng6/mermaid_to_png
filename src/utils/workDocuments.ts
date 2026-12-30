@@ -95,7 +95,7 @@ export function availableTitle(documents: WorkDocument[], name: string, suffix =
   return title
 }
 
-const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+let byName: Intl.Collator
 export type DocumentSort = 'title' | 'updatedAt'
 export function searchDocuments(documents: WorkDocument[], query: string, sort: DocumentSort, descending: boolean) {
   const key = query.trim().toLowerCase()
@@ -103,7 +103,7 @@ export function searchDocuments(documents: WorkDocument[], query: string, sort: 
     !key || item.title.toLowerCase().includes(key) || item.code.toLowerCase().includes(key))
   return matches.sort((a, b) => {
     const order = sort === 'title'
-      ? byName.compare(a.title, b.title)
+      ? (byName ??= new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })).compare(a.title, b.title)
       : Date.parse(a.updatedAt) - Date.parse(b.updatedAt)
     return descending ? -order : order
   })

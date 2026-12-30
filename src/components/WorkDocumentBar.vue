@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modifiedAt } from '../utils/documentTime'
 import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
@@ -103,7 +104,6 @@ const results = computed(() => {
 })
 const { list, rows, start, padding, reset, visible } = useListWindow(() => results.value, 70)
 watch([query, sort, descending, scope, filter], reset)
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
@@ -553,7 +553,7 @@ async function submitAction() {
                       </div>
                     </td>
                     <td v-if="!showTrash" :title="sync.problem(doc.id)"><StorageBadge :state="sync.stateOf(doc)" compact /></td>
-                    <td><time :datetime="doc.updatedAt">{{ time.format(new Date(doc.updatedAt)) }}</time></td>
+                    <td><time :datetime="doc.updatedAt">{{ modifiedAt(doc.updatedAt) }}</time></td>
                     <td>
                       <div class="row-actions">
                         <button v-if="showTrash" type="button" class="purple" :disabled="busy"
@@ -625,7 +625,7 @@ async function submitAction() {
           <div class="match-details">
             <span class="document-icon"><FileText :size="18" /></span>
             <div><strong>{{ target.title }}</strong>
-              <small>{{ time.format(new Date(target.updatedAt)) }} 更新 · {{ target.sync ? '已关联 WebDAV' : target.uploadReceipt ? '云端待核对' : target.pendingUpload ? '待上传' : '本地文档' }}</small>
+              <small>{{ modifiedAt(target.updatedAt) }} 更新 · {{ target.sync ? '已关联 WebDAV' : target.uploadReceipt ? '云端待核对' : target.pendingUpload ? '待上传' : '本地文档' }}</small>
             </div>
           </div>
           <p class="details">
@@ -635,7 +635,7 @@ async function submitAction() {
           </p>
         </template>
         <DocumentPreview v-else-if="action === 'preview' && target" :key="target.id" :doc="target"
-          :modified="time.format(new Date(target.updatedAt))" />
+          :modified="modifiedAt(target.updatedAt)" />
         <template v-else-if="needsName">
           <label class="name-field">
             文档名称

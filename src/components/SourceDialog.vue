@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { revisionTime } from '../utils/documentTime'
 import { plainDiagram } from '../utils/plainDiagram'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { ArrowLeft, History, ShieldCheck, X } from '@lucide/vue'
@@ -46,7 +47,6 @@ const busy = ref(false)
 const warning = ref('')
 const title = computed(() => mode === 'clear' ? '清空文档内容' : confirming.value ?
   (example ? '替换整份文档' : '恢复此版本') : example ? converted ? '转换预览 · ' + example.name : '试用示例 · ' + example.name : '版本历史')
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false })
 onMounted(() => dialog.value?.showModal())
 async function finish(kind: 'copy' | 'pin' | 'replace') {
   if (busy.value) return
@@ -100,7 +100,7 @@ function back() {
       <div v-if="history.length" class="columns versions">
         <div class="entries">
           <button v-for="(item, i) in history" :key="i" :aria-pressed="selected === i" @click="selected = i">
-            <strong>{{ item.reason }}</strong><span>{{ time.format(Date.parse(item.at)) }}</span>
+            <strong>{{ item.reason }}</strong><span>{{ revisionTime(item.at) }}</span>
           </button>
         </div>
         <div class="comparison">

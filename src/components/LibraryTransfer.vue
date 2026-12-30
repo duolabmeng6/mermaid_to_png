@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modifiedAt } from '../utils/documentTime'
 import { computed, onMounted, ref } from 'vue'
 import { Download, FileJson, Upload, X } from '@lucide/vue'
 import { workflowDescription, workflowSummary } from '../utils/libraryWorkflow'
@@ -22,7 +23,6 @@ const confirmed = ref(false)
 const workflow = computed(() => workflowSummary(props.incoming?.file.library ?? props.library, !!props.incoming || withTrash.value))
 const description = computed(() => workflowDescription(workflow.value.links, workflow.value.scenarios, !props.incoming))
 const plan = computed(() => props.incoming && planLibraryImport(props.library, props.incoming.file.library, mode.value))
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 const disabled = computed(() => props.busy || (mode.value === 'replace' && !confirmed.value))
 onMounted(() => dialog.value?.showModal())
 </script>
@@ -38,7 +38,7 @@ onMounted(() => dialog.value?.showModal())
       <div class="summary">
         <FileJson :size="22" />
         <div><strong :title="incoming.name">{{ incoming.name }}</strong>
-          <small>{{ incoming.file.library.documents.length }} 份文档 · 回收站 {{ incoming.file.library.trash?.length ?? 0 }} 份 · {{ time.format(new Date(incoming.file.exportedAt)) }}</small>
+          <small>{{ incoming.file.library.documents.length }} 份文档 · 回收站 {{ incoming.file.library.trash?.length ?? 0 }} 份 · {{ modifiedAt(incoming.file.exportedAt) }}</small>
         </div>
       </div>
       <p v-if="description" class="workflow">含 {{ description }}。{{ mode === 'merge' ? '重复文档会补入缺少的关联和情景，已有的同一节点关联或同名情景优先保留本地版本。' : '导入后可在主图中继续演练。' }}</p>

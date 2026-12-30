@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pickerTime } from '../utils/documentTime'
 import { computed, onMounted, watch } from 'vue'
 import {
   Box, ChartGantt, Check, Cloud, File, Files, FileText, LoaderCircle, MessagesSquare, Network, Workflow,
@@ -20,9 +21,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ highlight: [index: number]; choose: [index: number] }>()
 const { list, start, rows, padding, reset, reveal } = useListWindow(() => props.items, 54)
-const modified = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-})
 
 // Inspect only a short prefix when opening the picker, even for multi-MiB documents.
 function describe(code: string) {
@@ -44,7 +42,7 @@ function localInfo(doc: WorkDocument) {
   const status = state.kind === 'local' ? '仅本地' : state.title
   return {
     ...shape, key: doc.id, title: doc.title, active: props.sync.active.value?.id === doc.id,
-    detail: [shape.type, status, modified.format(new Date(doc.updatedAt))].join(' · '),
+    detail: [shape.type, status, pickerTime(doc.updatedAt)].join(' · '),
     action: '', pending: false, disabled: false,
   }
 }
@@ -58,7 +56,7 @@ function remoteInfo(item: DavEntry) {
   const type = archive ? '整库备份' : linked ? props.sync.stateOf(linked).title : '仅远端'
   return {
     key: item.name, title: props.sync.titles.title(item), active: false,
-    detail: [type, alias ? '远端文件名 ' + alias : item.modified === null ? '' : modified.format(new Date(item.modified))].filter(Boolean).join(' · '),
+    detail: [type, alias ? '远端文件名 ' + alias : item.modified === null ? '' : pickerTime(item.modified)].filter(Boolean).join(' · '),
     icon: archive ? Files : Cloud, tone: archive ? 'amber' : 'blue', action,
     pending: props.pending === item.name, disabled: !props.sync.canRequest.value && !linked,
   }

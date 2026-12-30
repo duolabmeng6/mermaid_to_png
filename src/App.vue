@@ -17,14 +17,13 @@ import { useDavSync } from './composables/useDavSync'
 import { useDavConfig } from './composables/useDavConfig'
 import WorkDocumentBar from './components/WorkDocumentBar.vue'
 import type { SettingsEntry, SettingsDestination } from './components/SystemSettings.vue'
-import { AI_SETTINGS_KEY, readAiSettings, type AiSettings } from './utils/aiConnection'
+import { AI_SETTINGS_KEY, needsApiKey, readAiSettings, type AiSettings } from './utils/aiSettings'
 import AiAssistant from './components/AiAssistant.vue'
-import { assistantEdit, type AssistantTarget, type ApplyDiagram } from './utils/aiDiagram'
+import type { AssistantTarget, ApplyDiagram } from './utils/aiDiagram'
 import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { updateFlowchartNodeAnnotation, type NodeAnnotation } from './utils/nodeAnnotation'
 import { updateNodeAppearance, type NodeStyleChange } from './utils/nodeAppearance'
-import { needsApiKey } from './utils/aiConnection'
 import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
 import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type WorkDocument } from './utils/workDocuments'
@@ -418,6 +417,7 @@ const assistantTarget = computed<AssistantTarget>(() => ({
   settings: documentContent.value.settings,
 }))
 const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
+  const { assistantEdit } = await import('./utils/aiDiagram')
   if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return false
   if (newDocument) {
     if (documentBar.value?.askAiCopy(source)) return true

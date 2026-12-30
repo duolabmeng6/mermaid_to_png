@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { syncTime, syncClock } from '../utils/documentTime'
 import { computed, nextTick, watch } from 'vue'
 import {
   History, ChevronDown, Cloud, CloudUpload, FolderOpen, HardDrive, LoaderCircle, RefreshCw, Settings2, Split,
@@ -15,8 +16,6 @@ const emit = defineEmits<{ versions: []; cloud: []; manage: []; settings: []; sh
 const { link, active, connected, connection, busy, saving, stateOf, error, conflict, online, save, setAutomatic, directory } = props.sync
 const { id, trigger, panel, open, close, native } = useFloatingPanel()
 const platform = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
-const time = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', second: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
-const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 const { restoring, retrying, retryText, canRequest } = directory
 // An unverified first upload keeps its explicit verification action.
 const showReconnect = computed(() => retrying.value && !conflict.value &&
@@ -43,7 +42,7 @@ const hint = computed(() => {
   if (active.value?.restoreHint) return '保存为云端新文件。要继续同步原文件，请先核对原云端文件。'
   if (!link.value) return connection.value ? '上传至 ' + connection.value.base + ' 并开启自动同步' : '先连接 WebDAV，再确认保存此文档'
   if (!connected.value) return '连接原来的 WebDAV 账号和目录'
-  return link.value.name + ' · 上次同步 ' + time.format(new Date(link.value.syncedAt))
+  return link.value.name + ' · 上次同步 ' + syncTime(link.value.syncedAt)
 })
 const detail = computed(() => {
   if (link.value?.holdEmpty) return '云端保留原稿'
@@ -57,7 +56,7 @@ const detail = computed(() => {
   if (saving.value) return '已保存到本地'
   if (link.value.dirty) return link.value.auto ? '3 秒后自动上传' : '按 ' + platform + ' 同步'
   if (props.invalid && stateOf(active.value).kind === 'synced') return '暂时无法出图'
-  return (link.value.auto ? '自动同步' : '手动同步') + ' · ' + clock.format(new Date(link.value.syncedAt))
+  return (link.value.auto ? '自动同步' : '手动同步') + ' · ' + syncClock(link.value.syncedAt)
 })
 function cloudAction() {
   close()
@@ -108,13 +107,13 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
         <div>
           <strong :title="link?.name">{{ link ? active?.title : '本地自动保存' }}</strong>
           <small v-if="link && active?.title !== link.name.slice(0, -MARKDOWN_EXTENSION.length)" :title="link.name">远端文件名 {{ link.name }}</small>
-          <small>{{ link ? '上次同步 ' + time.format(new Date(link.syncedAt)) : '修改会自动保存在当前浏览器中' }}</small>
+          <small>{{ link ? '上次同步 ' + syncTime(link.syncedAt) : '修改会自动保存在当前浏览器中' }}</small>
         </div>
       </header>
       <div class="local-record">
         <div>
           <strong>当前浏览器</strong>
-          <small v-if="active && status === '已保存'">本地更新 {{ time.format(new Date(active.updatedAt)) }}</small>
+          <small v-if="active && status === '已保存'">本地更新 {{ syncTime(active.updatedAt) }}</small>
           <small v-else>{{ status }}</small>
         </div>
         <button type="button" :disabled="disabled" @click="close(true); emit('versions')"><History :size="14" />查看版本</button>

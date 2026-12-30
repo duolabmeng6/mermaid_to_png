@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type ShallowRef } from 'vue'
-import { readAiSettings, type AiSettings } from '../utils/aiConnection'
+import { readAiSettings, type AiSettings } from '../utils/aiSettings'
 import { readDavDefaults } from '../utils/davCredentials'
 import { applySystemConfig, decodeSettings, encodeSettings, systemConfig, type SystemConfig } from '../utils/davSettings'
 import { CONFIG_LINK_KEY, configLink, configPlan, requiresReview, type ConfigLink } from '../utils/configSync'

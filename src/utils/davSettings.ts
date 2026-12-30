@@ -1,4 +1,4 @@
-import { AI_SETTINGS_KEY, readAiSettings, saveAiSettings, validateAiSettings, type AiSettings } from './aiConnection'
+import { AI_SETTINGS_KEY, readAiSettings, saveAiSettings, validateAiSettings, type AiSettings } from './aiSettings'
 import { AI_PROMPT_KEY, DEFAULT_SYSTEM_PROMPT, promptError, readSystemPrompt, saveSystemPrompt } from './aiPrompt'
 import { fromBase64, toBase64 } from './base64'
 import { DAV_DEFAULTS_KEY, readDavDefaults, saveDavDefault } from './davCredentials'
