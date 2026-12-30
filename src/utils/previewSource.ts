@@ -4,23 +4,6 @@ import { edgeAtPointer } from './previewEdges'
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-// Mermaid draws ER cells as separate text elements over a shared row background.
-function entityLine(lines: string[], group: Element, y: number) {
-  const name = group.getAttribute('data-id') ?? group.id.split('-entity-').slice(1).join('-entity-').replace(/-\d+$/, '')
-  const header = lines.findIndex(line => line.match(/^\s*("[^"]+"|[^\s[{]+)\s*(?:\[.*?\])?\s*\{/)?.[1]?.replaceAll('"', '') === name)
-  if (header < 0) return
-  const rows = [...group.querySelectorAll('.row-rect-odd, .row-rect-even')]
-  const index = rows.findIndex(row => {
-    const rect = row.getBoundingClientRect()
-    return y >= rect.top && y <= rect.bottom
-  })
-  if (index < 0) return header + 1
-  let n = 0
-  for (let i = header + 1; i < lines.length && !/^\s*}/.test(lines[i]); i++) {
-    if (lines[i].trim() && n++ === index) return i + 1
-  }
-}
-
 function labelLine(lines: string[], label: string) {
   if (!label) return
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -40,11 +23,6 @@ export function previewSourceLine(source: string, event: MouseEvent, nodeOffset?
   const edge = edgeAtPointer(event)
   if (edge) return locateFlowchartEdge(source, edge.edge)
   const lines = source.split('\n').map(line => /^\s*%%/.test(line) ? '' : clean(line))
-  const entity = target.closest('g.node[id*="-entity-"], svg.erDiagram g.node[data-id]')
-  if (entity) {
-    const row = entityLine(lines, entity, event.clientY)
-    if (row) return row
-  }
   const group = target.closest('g.node, g.cluster, g.edgeLabel, g.task') ?? target.closest('g')
   const direct = target.closest('tspan, text, foreignObject')
   const text = direct ?? group?.querySelector(':scope > text, :scope > .label text')

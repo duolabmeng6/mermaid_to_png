@@ -93,7 +93,7 @@ export function jsonValueEdit(source: string, range: string) {
   } } as const
 }
 
-export function previewTextEdit(source: string, event: MouseEvent, hit: Element): TextEdit | undefined {
+export function previewTextEdit(source: string, event: MouseEvent, hit: Element, span?: { start: number; end: number }): TextEdit | undefined {
   const anchor = hit.closest('text, foreignObject')
   if (!anchor || !anchor.closest('.diagram svg') || anchor.closest('a')) return
   if (/^json\s/i.test(source)) {
@@ -110,16 +110,21 @@ export function previewTextEdit(source: string, event: MouseEvent, hit: Element)
     if (apply) return { original: source, anchor, label, apply }
     return
   }
-  const line = previewSourceLine(source, event, undefined, hit)
-  if (!line) return
-  const rows = source.split('\n')
-  const row = rows[line - 1]
-  if (!row) return
+  if (!span) {
+    if (column) return // Never guess between repeated ER fields.
+    const line = previewSourceLine(source, event, undefined, hit)
+    if (!line) return
+    let start = 0
+    for (let i = 1; i < line; i++) start = source.indexOf('\n', start) + 1
+    const end = source.indexOf('\n', start)
+    span = { start, end: end === -1 ? source.length : end }
+  }
+  const { start, end } = span
+  const row = source.slice(start, end)
   const change = column ? fieldEdit(row, column, label) : literalEdit(row, label, diagramHeader(source)?.text ?? '')
   if (!change) return
   return { original: source, anchor, label, apply(value) {
     const next = change(value)
-    if (next == null) return null
-    return rows.map((s, i) => i === line - 1 ? next : s).join('\n')
+    return next == null ? null : source.slice(0, start) + next + source.slice(end)
   } }
 }

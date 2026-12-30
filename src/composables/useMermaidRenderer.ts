@@ -22,7 +22,12 @@ const renderQueue = new RenderQueue()
 // Even a cached dynamic import can yield to a frame between an edit and its SVG.
 let engine: typeof import('../utils/mermaidEngine') | undefined
 
-interface Diagram { svg: string; dimensions: DiagramDimensions; positions?: Position[] }
+interface Diagram {
+  svg: string
+  dimensions: DiagramDimensions
+  positions?: Position[]
+  ranges?: ReadonlyMap<string, { start: number; end: number }>
+}
 export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
 type Template = Diagram & { id: string }
 const templates = new RenderCache<Template>(12 * 1024 * 1024)
@@ -67,7 +72,7 @@ function materialize(template: Template, mounted: boolean): RenderedMermaidDiagr
   // Blob thumbnails and exports are isolated. Keep the original bytes for
   // PNG reuse across visits to a diagram, even when its live ID changes.
   const svg = mounted ? template.svg.replaceAll(template.id, nextId()) : template.svg
-  return { svg, exportSvg: template.svg, positions: template.positions, dimensions: { ...template.dimensions } }
+  return { svg, exportSvg: template.svg, ranges: template.ranges, positions: template.positions, dimensions: { ...template.dimensions } }
 }
 
 export async function renderMermaidDiagram(
@@ -96,7 +101,10 @@ export async function renderMermaidDiagram(
       radial ? 'studio-radial' : tree ? 'studio-layered' : undefined,
       radial ? { previous: options.positions } : undefined)
     fresh = true
-    if (reusable && !source.includes(diagram.id)) templates.set(key, diagram, diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120)
+    if (reusable && !source.includes(diagram.id)) {
+      const bytes = diagram.svg.length * 2 + (diagram.positions?.length ?? 0) * 120 + (diagram.ranges?.size ?? 0) * 128
+      templates.set(key, diagram, bytes)
+    }
     return diagram
   }, priorities[priority], options.signal)
 
@@ -196,7 +204,7 @@ async function renderDiagram(
   const layout = flow && !specialized ? 'studio-layered' : mindmapLayout
   const explicit = flow ? sourceLook(source) : undefined
   const hand = flow && (explicit ?? nodeSizing.look) === 'handDrawn'
-  const svg = await engine.drawSvg(id, source, {
+  const { svg, ranges } = await engine.drawSvg(id, source, {
     ...(hand ? { look: 'handDrawn', handDrawnSeed: 42 } : {}),
     ...appearance,
     ...(layout ? { layout } : {}),
@@ -212,7 +220,7 @@ async function renderDiagram(
     flowchart: { useMaxWidth: true, ...appearance.flowchart },
     sequence: { useMaxWidth: true },
   }, radial ? (graph, tree) => radialLayout(graph, source, radial, tree) : undefined)
-  return { id, svg, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
+  return { id, svg, ranges, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
 }
 
 function formatMermaidError(error: unknown): string {

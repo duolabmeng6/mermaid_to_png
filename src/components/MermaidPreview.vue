@@ -700,6 +700,11 @@ function handlePreviewPointerDown(event: PointerEvent) {
   }
 }
 
+function sourceSpan(hit: Element | null) {
+  const id = hit?.closest('[data-ast]')?.getAttribute('data-ast')
+  return id ? props.preview?.ranges?.get(id) : undefined
+}
+
 let clickRevision = 0
 function handlePreviewClick(event: MouseEvent) {
   const revision = ++clickRevision
@@ -720,7 +725,7 @@ function handlePreviewClick(event: MouseEvent) {
   if (!dragMode.value && !isFullscreen.value && !multiple && !event.altKey) {
     // When the canvas captured the pointer, the click targets the stage.
     const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
-    const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : undefined
+    const offset = node ? editableNodes.value.get(node.dataset.id!)?.offset : sourceSpan(hit)?.start
     const line = previewSourceLine(props.activeDiagramCode, event, offset, hit)
     if (line) props.commands.previewLine(line, !!node)
   }
@@ -1092,7 +1097,7 @@ function handlePreviewDoubleClick(event: MouseEvent) {
   }
   const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
   if (!(hit instanceof Element) || !diagramElement.value?.contains(hit) || props.draftNode || props.isExporting) return
-  const text = previewTextEdit(props.activeDiagramCode, event, hit)
+  const text = previewTextEdit(props.activeDiagramCode, event, hit, sourceSpan(hit))
   if (!text) return
   const position = getInlineNodeEditorPosition('', text)
   if (!position) return
