@@ -8,7 +8,7 @@ import {
   ArrowUp, Box, ChartGantt, Cloud, CloudUpload, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
   Download, HardDrive, Network, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Workflow, X, Table2, ImagePlus,
 } from '@lucide/vue'
-import { davAccount, DavRevisionConflict, suggestCloudCopy } from '../utils/webDav'
+import { davAccount, DavRevisionConflict, suggestCloudCopy } from '../utils/davEndpoint'
 import { useListWindow } from '../composables/useListWindow'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DavSync } from '../composables/useDavSync'

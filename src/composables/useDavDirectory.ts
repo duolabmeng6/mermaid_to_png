@@ -5,7 +5,7 @@ import {
   saveDavDefault, savedConnection, storePassword,
   writeProfile, type DavProfile, type Remember,
 } from '../utils/davCredentials'
-import { DavAuthenticationError, DavUnavailableError, davConnection, davSession, readDavDirectory, type DavConnection, type DavEntry, type DavSession } from '../utils/webDav'
+import { DavAuthenticationError, DavUnavailableError, davConnection, davSession, type DavConnection, type DavEntry, type DavSession } from '../utils/davEndpoint'
 
 export function useDavDirectory(onRecovered: () => void) {
   const online = shallowRef(navigator.onLine)
@@ -20,7 +20,8 @@ export function useDavDirectory(onRecovered: () => void) {
     if (restoring.value || !seconds) return '正在重连…'
     return (seconds > 120 ? Math.ceil(seconds / 60) + ' 分钟' : seconds + ' 秒') + '后自动重连'
   })
-  const connection = shallowRef<DavSession>()
+  // Keep the HTTP transport out of local-only sessions. It is never persisted.
+  const connection = shallowRef<DavSession & { client: typeof import('../utils/webDav') }>()
   const expired = shallowRef(false)
   const entries = shallowRef<DavEntry[]>([])
   const hasSettings = shallowRef(false)
@@ -103,10 +104,12 @@ export function useDavDirectory(onRecovered: () => void) {
       const credentials = reuse ? await savedConnection(saved).catch(() => {
         throw new Error('无法读取已保存的密码，请重新输入或忘记密码。')
       }) : login
-      const session = await davSession(credentials)
+      const [session, client] = await Promise.all([davSession(credentials), import('../utils/webDav').catch(() => {
+        throw new Error('未能加载 WebDAV 组件，请联网刷新后重试。')
+      })])
       signal.throwIfAborted()
       if (reuse && saved !== profile.value) throw new Error('登录信息已更改，请重试。')
-      const items = await readDavDirectory(session, signal)
+      const items = await client.readDavDirectory(session, signal)
       signal.throwIfAborted()
       if (saved !== profile.value) throw new Error('登录信息已更改，请重试。')
       if (!reuse) await remember(session, choice, signal)
@@ -118,7 +121,7 @@ export function useDavDirectory(onRecovered: () => void) {
       expired.value = false
       stopped = false
       retry.clear(true)
-      connection.value = session
+      connection.value = { ...session, client }
     } catch (error) {
       if (reuse && !signal.aborted && saved === profile.value) {
         if (error instanceof DavAuthenticationError) {
@@ -231,7 +234,7 @@ export function useDavDirectory(onRecovered: () => void) {
   async function refresh(signal: AbortSignal) {
     const session = connection.value
     if (!session) return
-    const items = await readDavDirectory(session, signal)
+    const items = await session.client.readDavDirectory(session, signal)
     if (signal.aborted || connection.value !== session) return
     entries.value = items.documents
     hasSettings.value = !!items.settings

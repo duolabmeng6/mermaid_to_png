@@ -4,7 +4,7 @@ import { readDavDefaults } from '../utils/davCredentials'
 import { applySystemConfig, decodeSettings, encodeSettings, systemConfig, type SystemConfig } from '../utils/davSettings'
 import { CONFIG_LINK_KEY, configLink, configPlan, requiresReview, type ConfigLink } from '../utils/configSync'
 import { fingerprint } from '../utils/davSyncState'
-import { DavRevisionConflict, DavUnavailableError, readDavSettings, writeDavSettings } from '../utils/webDav'
+import { DavRevisionConflict, DavUnavailableError } from '../utils/davEndpoint'
 import { useAiPrompt } from './useAiPrompt'
 import type { useDavDirectory } from './useDavDirectory'
 
@@ -84,7 +84,7 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
       if (connection.value !== session || link.value !== prefs || local.value !== here) throw new Error(changed)
     }
     try {
-      const file = await readDavSettings(session, signal)
+      const file = await session.client.readDavSettings(session, signal)
       guard()
       nextCheck = 0
       hasSettings.value = !!file
@@ -140,8 +140,8 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
       } else {
         const source = await encodeSettings(here)
         guard()
-        await writeDavSettings(session, source, file?.etag ?? null, signal)
-        const saved = await readDavSettings(session, signal)
+        await session.client.writeDavSettings(session, source, file?.etag ?? null, signal)
+        const saved = await session.client.readDavSettings(session, signal)
         signal.throwIfAborted()
         if (saved?.source !== source) throw new Error('未能核对上传结果，请重新检查云端配置。')
         hasSettings.value = true

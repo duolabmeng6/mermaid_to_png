@@ -8,7 +8,7 @@ import { useListWindow } from '../composables/useListWindow'
 import type { DavSync } from '../composables/useDavSync'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { diagramHeader } from '../utils/mermaidSourceLines'
-import { isLibraryName, type DavEntry } from '../utils/webDav'
+import { isLibraryName, type DavEntry } from '../utils/davEndpoint'
 import type { WorkDocument } from '../utils/workDocuments'
 
 const props = defineProps<{

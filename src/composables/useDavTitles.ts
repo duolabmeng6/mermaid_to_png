@@ -1,5 +1,5 @@
 import { computed, shallowReactive, watch } from 'vue'
-import { displayName, isLibraryName, type DavEntry } from '../utils/webDav'
+import { displayName, isLibraryName, type DavEntry } from '../utils/davEndpoint'
 import type { WorkDocument } from '../utils/workDocuments'
 import type { useDavDirectory } from './useDavDirectory'
 

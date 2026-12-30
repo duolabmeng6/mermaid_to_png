@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, shallowReactive, watch } from 'vue'
 import { fingerprint, sameLink, syncPlan, type DavLink, type UploadReceipt } from '../utils/davSyncState'
-import { writeSyncFile, cloudTitle, createDav, DavRevisionConflict, DavUnavailableError, readSyncFile, remoteName, type DavDocument } from '../utils/webDav'
+import { cloudTitle, DavRevisionConflict, DavUnavailableError, remoteName } from '../utils/davEndpoint'
+import type { DavDocument } from '../utils/webDav'
 import { LIBRARY_KEY, serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { draftPayload } from '../utils/diagramIssue'
 import { renderMermaidDiagram } from './useMermaidRenderer'
@@ -181,7 +182,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         const sent = serializeWorkDocument(doc)
         const digest = await fingerprint(sent)
         signal.throwIfAborted()
-        await createDav(session, name, sent, signal)
+        await session.client.createDav(session, name, sent, signal)
         signal.throwIfAborted()
         receipt = { name, digest }
         directory.invalidate()
@@ -196,7 +197,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         pendingUpload = session.account
         signal.throwIfAborted()
       }
-      const file = await readSyncFile(session, name, signal)
+      const file = await session.client.readSyncFile(session, name, signal)
       const verified = serializeWorkDocument(file.document)
       const digest = await fingerprint(verified)
       signal.throwIfAborted()
@@ -283,7 +284,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       const current = findDocument(id)
       if (!current || currentId.value !== id || !sameLink(current.restoreHint, hint)) throw new Error(changed)
       const local = serializeWorkDocument(current)
-      const file = await readSyncFile(session, hint.name, signal)
+      const file = await session.client.readSyncFile(session, hint.name, signal)
       const remote = file.document
       const source = serializeWorkDocument(remote)
       const digest = await fingerprint(source)
@@ -318,7 +319,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       checkAfterDialog = true
       return
     }
-    const file = await readSyncFile(session, name, signal)
+    const file = await session.client.readSyncFile(session, name, signal)
     const digest = await fingerprint(serializeWorkDocument(file.document))
     signal.throwIfAborted()
     const sync = linked(session.account, name, digest)
@@ -375,7 +376,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
       // editor re-read the document, including on servers that reuse tags.
       const tag = intent === 'poll' && !previous.dirty && !errors.has(id) ? tags.get(id) ?? undefined : undefined
       const sent = upload ? serializeWorkDocument(ensureCurrent()) : undefined
-      const file = await readSyncFile(session, previous.name, signal, tag)
+      const file = await session.client.readSyncFile(session, previous.name, signal, tag)
       if (!file) return true
       const local = sent ?? serializeWorkDocument(ensureCurrent())
       const remote = serializeWorkDocument(file.document)
@@ -425,13 +426,13 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
             } catch { signal.throwIfAborted(); return false }
           })
           if (ensureCurrent().sync?.holdEmpty) return false
-          try { await writeSyncFile(session, file, payload, signal) }
+          try { await session.client.writeSyncFile(session, file, payload, signal) }
           catch (e) {
             if (!(e instanceof DavRevisionConflict)) throw e
             rejected = e
           }
           directory.invalidate()
-          const written = await readSyncFile(session, previous.name, signal)
+          const written = await session.client.readSyncFile(session, previous.name, signal)
           const observed = serializeWorkDocument(written.document)
           if (observed !== local) {
             if (observed === remote) throw rejected ?? new Error(changed)

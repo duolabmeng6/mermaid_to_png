@@ -5,7 +5,7 @@ import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { isComposingKey } from '../utils/editorInteraction'
 import DavTitleSearch from './DavTitleSearch.vue'
-import { isLibraryName, readDav, type DavEntry } from '../utils/webDav'
+import { isLibraryName, type DavEntry } from '../utils/davEndpoint'
 import { MAX_TITLE_LENGTH, searchDocuments, type WorkDocument } from '../utils/workDocuments'
 import type { LibraryFile } from '../utils/libraryFile'
 import PickerRows from './PickerRows.vue'
@@ -117,7 +117,7 @@ async function chooseRemote(item: DavEntry) {
   error.value = ''
   try {
     if (isLibraryName(item.name)) {
-      const file = await readDav(session, item, signal)
+      const file = await session.client.readDav(session, item, signal)
       if (file.kind === 'library' && !signal.aborted && connection.value === session) {
         close(true)
         emit('archive', file.file, item.name)

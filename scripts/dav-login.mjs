@@ -244,6 +244,27 @@ async function reconnect() {
 }
 
 try {
+  const cold = await device()
+  await cold.page.keyboard.press('Escape')
+  const editor = cold.page.locator('.code-input')
+  const local = 'flowchart LR\n申请报销 --> 主管审批'
+  await editor.fill(local)
+  await cold.settings()
+  await cold.fill()
+  const transport = /\/webDav(?:-[\w-]+\.js|\.ts)(?:\?.*)?$/
+  assert.equal(await cold.page.evaluate(pattern => performance.getEntriesByType('resource')
+    .some(entry => new RegExp(pattern).test(entry.name)), transport.source), false)
+  await cold.page.route(transport, route => route.abort())
+  await cold.connect()
+  await cold.dialog.getByText(/未能加载 WebDAV 组件/).waitFor()
+  assert.equal(requests(), 0)
+  assert.equal(await cold.profile(), null)
+  await cold.page.keyboard.press('Escape')
+  assert.equal(await editor.inputValue(), local)
+  await cold.page.reload()
+  assert.equal(await editor.inputValue(), local)
+  await cold.page.close()
+  console.log('Local editing needs no WebDAV transport, failed client load preserves the local file')
   const a = await device()
   assert.ok(await a.save.isChecked())
   assert.ok(await a.dialog.getByLabel('记住地址和用户名').isChecked())

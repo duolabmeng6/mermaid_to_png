@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { DavSync } from '../composables/useDavSync'
-import { readDavTitle } from '../utils/webDav'
 
 const props = defineProps<{ sync: DavSync }>()
 const { titles, directory, connection } = props.sync
@@ -28,7 +27,7 @@ async function lookup() {
     while (list.length && !controller.signal.aborted) {
       const entry = list.shift()!
       try {
-        const title = await readDavTitle(session!, entry, controller.signal)
+        const title = await session!.client.readDavTitle(session!, entry, controller.signal)
         if (!controller.signal.aborted) titles.remember(entry, title)
       } catch (error) {
         if (controller.signal.aborted) return

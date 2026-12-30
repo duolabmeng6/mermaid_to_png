@@ -1,4 +1,4 @@
-import { davConnection, type DavConnection } from './webDav'
+import { davConnection, type DavConnection } from './davEndpoint'
 
 export const DAV_PROFILE_KEY = 'mermaid-image-studio:webdav:v1'
 export const DAV_DEFAULTS_KEY = 'mermaid-image-studio:webdav-defaults:v1'

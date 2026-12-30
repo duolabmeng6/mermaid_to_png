@@ -7,7 +7,7 @@ import {
 import type { DavSync } from '../composables/useDavSync'
 import type { DavConfig } from '../composables/useDavConfig'
 import DavConfigPanel from './DavConfigPanel.vue'
-import type { DavConnection } from '../utils/webDav'
+import type { DavConnection } from '../utils/davEndpoint'
 import { sameAddress } from '../utils/davCredentials'
 import StorageBadge from './StorageBadge.vue'
 import AutoUploadSwitch from './AutoUploadSwitch.vue'
