@@ -6,7 +6,10 @@ import OpeningDialog from '../components/OpeningDialog.vue'
 // load. A late response fills only its own instance and caches the component.
 export function lazyDialog<T extends Component>(load: () => Promise<{ default: T }>) {
   let cached: T | undefined
-  const resolve = () => load().then(module => cached = module.default)
+  // The original preload waits for the stylesheet too. A second import can
+  // resolve earlier and open an unstyled dialog while that link is pending.
+  let pending: Promise<T> | undefined
+  const resolve = () => pending ??= load().then(module => cached = module.default).finally(() => { pending = undefined })
   const view = defineComponent((_, { attrs, slots }) => {
     const tool = shallowRef<T | undefined>(cached)
     const failed = ref(false)

@@ -79,3 +79,33 @@ await studio(async ({ page, button }) => {
   assert.ok(requests.includes('FlowRun'))
   console.log('Data saver · no automatic tool downloads, rehearsal opens on demand')
 })
+
+// Production extracts styles. Preload and opening the same tool must wait for
+// the same stylesheet, even when script delivery has already completed.
+await studio(async ({ page, button }) => {
+  if (await page.locator('script[src*="/@vite/client"]').count()) return
+  const css = /\/DiagramIntake-[\w-]+\.css$/
+  const gate = Promise.withResolvers()
+  await page.route(css, async route => {
+    await gate.promise
+    await route.continue()
+  })
+  const tool = button('表格转流程图')
+  const pending = page.locator('dialog[open].opening')
+  const table = page.getByRole('dialog', { name: '表格转流程图' })
+  try {
+    const requested = page.waitForRequest(css)
+    await page.reload()
+    await tool.hover()
+    await requested
+    await tool.click()
+    await pending.getByRole('button', { name: '取消' }).waitFor()
+    // Withhold the CSS through pointer, focus, click and another render cycle.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await table.count(), 0)
+  } finally { gate.resolve() }
+  await table.getByLabel('表格内容').waitFor()
+  assert.ok(await table.evaluate(el => el.clientWidth > 900))
+  assert.equal(await pending.count(), 0)
+  console.log('Table · hover and click share the pending stylesheet in production')
+})
