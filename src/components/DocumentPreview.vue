@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plainDiagram } from '../utils/plainDiagram'
 import { computed, nextTick, ref } from 'vue'
 import { ChevronLeft, ChevronRight, CodeXml, Image, ZoomIn, ZoomOut } from '@lucide/vue'
 import { getThemePreset } from '../data/themePresets'
@@ -12,7 +13,8 @@ const index = ref(0)
 const enlarged = ref(false)
 const ratio = ref(0)
 const viewport = ref<HTMLElement>()
-const content = computed(() => scanMermaid(props.doc.code))
+const draft = computed(() => plainDiagram(props.doc.code))
+const content = computed(() => scanMermaid(draft.value?.code ?? props.doc.code))
 const blocks = computed(() => content.value.blocks)
 const current = computed(() => blocks.value[index.value])
 
@@ -59,7 +61,7 @@ function turn(delta: number) {
         <button type="button" :disabled="index + 1 >= blocks.length" aria-label="下一张图" @click="turn(1)"><ChevronRight :size="15" /></button>
       </template>
       <span v-if="content.open" class="warning">文档中有未闭合的代码块</span>
-      <span v-else class="caption">{{ current.title }}</span>
+      <span v-else class="caption">{{ draft ? '文字预览 · 原文未修改' : current.title }}</span>
       <button type="button" :disabled="!ratio" @click="zoom"><component :is="enlarged ? ZoomOut : ZoomIn" :size="15" />{{ enlarged ? '适应窗口' : '放大预览' }}</button>
     </div>
   </div>

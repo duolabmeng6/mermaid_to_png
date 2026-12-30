@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plainDiagram } from '../utils/plainDiagram'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { History, ShieldCheck, X } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
@@ -33,9 +34,13 @@ const visual = ref(mode === 'history' && !!props.canvas)
 const allImages = ref(false)
 const pairs = computed(() => visual.value ? pairedFlows(original, candidate.value) : [])
 const comparison = computed(() => [
-  { label: '当前源码', code: original, preview: syncPreview(original, candidate.value, 'full') },
-  { label: '历史源码', code: candidate.value, preview: syncPreview(candidate.value, original, 'full') },
-])
+  { label: '当前源码', code: original, other: candidate.value, note: '原文未修改' },
+  { label: '历史源码', code: candidate.value, other: original, note: '恢复后仍为原文' },
+].map(({ label, code, other, note }) => {
+  const draft = visual.value && plainDiagram(code)
+  return { label, code: draft ? draft.code : code, preview: syncPreview(code, other, 'full'),
+    heading: draft ? '文字预览 · ' + note : label + (visual.value ? '预览 · 使用当前排版' : '') }
+}))
 const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
@@ -119,7 +124,7 @@ function back() {
           <FlowComparison v-if="pairs.length && !allImages" :pairs="pairs" :settings="doc.settings" after-title="恢复后" />
           <template v-else>
             <section v-for="side in comparison" :key="side.label">
-              <h3>{{ side.label }}{{ visual ? '预览 · 使用当前排版' : '' }}</h3>
+              <h3>{{ side.heading }}</h3>
               <SourceCanvas v-if="visual" :code="side.code" :settings="doc.settings" :label="side.label + '预览'" empty="此版本为空" />
               <SourcePreview v-else :preview="side.preview" :aria-label="side.label" />
             </section>

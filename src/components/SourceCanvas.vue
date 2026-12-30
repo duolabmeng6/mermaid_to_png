@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plainDiagram } from '../utils/plainDiagram'
 import { ref, watch } from 'vue'
 import type { DocumentSettings } from '../utils/workDocuments'
 import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
@@ -19,7 +20,7 @@ watch(() => props.code, (code, _, cleanup) => {
   const timer = window.setTimeout(async () => {
     try {
       const { theme, layout, nodeSizing, background } = props.settings
-      const { blocks, open } = scanMermaid(code)
+      const { blocks, open } = scanMermaid(props.compact ? plainDiagram(code)?.code ?? code : code)
       if (open && !props.compact) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
       if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
       for (const block of props.compact ? blocks.slice(0, 1) : blocks) {

@@ -9,4 +9,6 @@ it('keeps outline levels and rejects diagram source', () => {
   expect(plainDiagram('一、提交\n  - 附件\n二、复核')?.code).toContain('root((中心主题))')
   expect(plainDiagram('flowchart TD\nA --> B')).toBeUndefined()
   expect(plainDiagram('提交 -->')).toBeUndefined()
+  for (const kind of ['swimlane-beta', 'treeView-beta', 'eventmodeling', 'ishikawa-beta', 'radar-beta', 'requirementDiagram'])
+    expect(plainDiagram(kind + '\n  订单')).toBeUndefined()
 })

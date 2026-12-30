@@ -1,8 +1,8 @@
 import { studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 
-await studio(async ({ page, button, editor, ready }) => {
-  for (const text of ['提交申请 --> 主管审批 --> 财务打款', '周末计划\n  周六\n    爬山\n  周日\n    买菜']) {
+await studio(async ({ page, button, editor, ready, shot }) => {
+  for (const text of ['1. 提交报销申请\n2. 部门主管审批\n3. 财务审核\n4. 出纳打款', '提交申请 --> 主管审批 --> 财务打款', '周末计划\n  周六\n    爬山\n  周日\n    买菜']) {
     await editor.fill(text)
     await page.getByAltText('文字转换预览').evaluate(img => img.decode())
     assert.equal(await page.locator('.error-card,.preview-error,.is-error').count(), 0)
@@ -12,8 +12,28 @@ await studio(async ({ page, button, editor, ready }) => {
     assert.match(await editor.inputValue(), /flowchart|mindmap/)
     await button('版本历史').click()
     assert.equal(await page.getByLabel('历史源码').textContent(), text)
-    await page.keyboard.press('Escape')
-    await button('撤销上一步操作').click()
+    await button('对比图形').click()
+    for (const name of ['当前源码预览', '历史源码预览'])
+      await page.getByAltText(name, { exact: true }).evaluate(img => img.decode())
+    await page.getByText('文字预览 · 恢复后仍为原文', { exact: false }).waitFor()
+    if (text.startsWith('1.')) {
+      await shot('text-history')
+      await button('恢复此版本…').click()
+      await button('确认恢复').click()
+      await button('管理文档').click()
+      const thumbnail = page.locator('.doc-info .thumbnail')
+      await thumbnail.locator('img').evaluate(img => img.decode())
+      await thumbnail.click()
+      await page.getByRole('region', { name: '文档图表预览' }).locator('img').evaluate(img => img.decode())
+      await shot('text-document')
+      await page.getByRole('group', { name: '查看内容' }).getByRole('button', { name: '源码' }).click()
+      assert.equal(await page.getByLabel('文档源码').textContent(), text)
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Escape')
+    } else {
+      await page.keyboard.press('Escape')
+      await button('撤销上一步操作').click()
+    }
     assert.equal(await editor.inputValue(), text)
   }
   await button('另存副本').click()
