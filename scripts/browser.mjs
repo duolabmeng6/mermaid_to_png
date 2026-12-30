@@ -322,6 +322,7 @@ try {
       return failures
     })
     assert.deepEqual(clipped, [], width + 'px: ' + clipped)
+    assert.match(await page.locator('.example-label').innerText(), /快速示例/, width + 'px: gallery label')
     assert.equal(await page.locator('.example-button:visible').count(), 4)
   }
   const sizes = [

@@ -430,26 +430,23 @@ watch(() => props.modelValue, value => {
 .editor-footer span { display: inline-flex; align-items: center; }
 .editor-footer span:first-child { margin-left: 39px; }
 @container (width < 600px) {
-  .example-bar { gap: 5px; padding-inline: 8px; }
-  .example-button { padding-inline: 5px; }
+  .example-bar { gap: 4px; padding-inline: 8px; }
+  .example-button { padding-inline: 4px; }
   .text-button { padding-inline: 4px; }
 }
 @container (width < 468px) {
   .editor-header, .editor-header-actions, .panel-title-wrap { gap: 5px; }
   .editor-header { padding-inline: 8px; }
   .render-status { padding-inline: 6px; gap: 4px; font-size: 11px; }
-  .example-bar { gap: 4px; padding-inline: 8px; }
   .editor-footer { padding-inline: 10px; gap: 6px; }
   .line-gutter { --gutter-width: 40px; padding-right: 9px; }
   .code-input { padding-inline: 12px; }
-  .example-label span { display: none; }
-  .text-button { padding-inline: 5px; }
+  .example-label svg, .editor-actions svg { display: none; }
 }
 @container (width < 412px) {
   .example-label { padding-inline: 4px; gap: 3px; }
   .example-button { padding-inline: 3px; }
-  .editor-actions { flex-shrink: 0; }
-  .editor-actions .text-button { gap: 3px; padding-inline: 3px; }
+  .text-button { padding-inline: 3px; }
 }
 .editor-panel.is-collapsed { width: 50px; }
 .editor-panel.is-collapsed .editor-header {
