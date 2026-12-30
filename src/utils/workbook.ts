@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate'
-import { columnWarning, maxTableLength, readFlowTable, tableFlow } from './tableFlow'
+import { columnWarning, maxTableLength, readFlowTable, tableFlow, tableHeaders } from './tableFlow'
 
 export interface Workbook {
   names: string[]
@@ -52,6 +52,24 @@ function richText(item: Element) {
   return elements(item, 't').filter(t => t.parentElement?.localName !== 'rPh').map(t => t.textContent).join('')
 }
 
+// Map Excel column numbers to visible positions. Don't read a hidden cell,
+// including a formula with no usable cached value.
+function sheetColumns(sheet: XMLDocument) {
+  const hidden = new Uint8Array(16_384)
+  for (const col of elements(sheet, 'col')) {
+    if (invisible(col)) hidden.fill(1, Number(col.getAttribute('min')) - 1, Number(col.getAttribute('max')))
+  }
+  const visible = new Map<number, number>()
+  for (let col = 0; col < hidden.length && visible.size < 64; col++)
+    if (!hidden[col]) visible.set(col, visible.size)
+  return { hidden, visible }
+}
+
+function columnNumber(letters: string) {
+  return [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1
+}
+const invisible = (el: Element) => /^(1|true)$/i.test(el.getAttribute('hidden') ?? '')
+
 // Read only saved values. Do not evaluate expressions, follow links or unpack
 // arbitrary ZIP members. Sheet indices in the workbook need not be consecutive.
 export function openWorkbook(bytes: Uint8Array): Workbook {
@@ -87,22 +105,42 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
     read(index) {
       const path = sheets[index].path
       const sheet = xml(parts(bytes, [path])[path])
+      const { hidden, visible } = sheetColumns(sheet)
+      // Index only vertical merges. Never expand horizontal titles, hidden
+      // anchors, genuinely blank fields or the full extent of sparse ranges.
+      const ends = new Map<string, number>()
+      for (const cell of elements(sheet, 'mergeCell')) {
+        const ref = cell.getAttribute('ref')?.match(/^([A-Z]{1,3})(\d+):\1(\d+)$/)
+        if (ref) ends.set(ref[2] + ':' + columnNumber(ref[1]), Number(ref[3]))
+      }
+      const merged = new Map<number, { text: string; end: number }>()
       const rows: string[] = []
-      let size = 0
+      let size = 0, number = 0
+      const tooBig = '工作表过大。请选择最多 64 列、500 行流程数据复制粘贴。'
       for (const row of elements(sheet, 'row')) {
-        if (['1', 'true'].includes(row.getAttribute('hidden') ?? '')) continue
+        const cells = elements(row, 'c')
+        number = Number(row.getAttribute('r') ?? cells[0]?.getAttribute('r')?.match(/\d+$/)?.[0]) || number + 1
+        if (invisible(row)) continue
         const fields: string[] = []
-        for (const cell of elements(row, 'c')) {
+        let column = -1
+        for (const cell of cells) {
           const letters = cell.getAttribute('r')?.match(/^[A-Z]+/)?.[0]
-          const i = letters ? [...letters].reduce((col, c) => col * 26 + c.charCodeAt(0) - 64, 0) - 1 : fields.length
+          column = letters ? columnNumber(letters) : column + 1
+          if (hidden[column]) continue
           const text = value(cell)
           if (!text.trim()) continue
-          if ((size += text.length) > maxTableLength || i >= 64 || rows.length > 500) {
-            throw new Error('工作表过大。请选择最多 64 列、500 行流程数据复制粘贴。')
-          }
-          fields[i] = /["\t\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text
+          const i = visible.get(column)
+          if (i === undefined) throw new Error(tooBig)
+          fields[i] = text
+          const end = ends.get(number + ':' + column)
+          if (end) merged.set(i, { text, end })
         }
-        if (fields.length) rows.push(fields.join('\t'))
+        if (!fields.length) continue
+        for (const [i, cell] of merged) if (number <= cell.end) fields[i] ??= cell.text
+        if (rows.length === 1 && !rows[0].includes('\t') && tableHeaders(fields).named) rows.pop()
+        size += fields.reduce((sum, text) => sum + text.length, 0)
+        if (size > maxTableLength || rows.length > 500) throw new Error(tooBig)
+        rows.push(fields.map(text => /["\t\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text).join('\t'))
       }
       if (!rows.length) throw new Error('工作表没有可见数据。')
       return rows.join('\n')

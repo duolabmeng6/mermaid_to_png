@@ -151,7 +151,8 @@ onMounted(() => read(props.file))
       <span>试试左侧的报销示例，或直接粘贴两到三列。</span>
     </template>
     <template #actions>
-      <span>支持 .xlsx、UTF-8 CSV、TSV 和 Markdown。只读已保存的值。</span>
+      <span v-if="workbook">仅读取可见行列。纵向合并的单元格按行展开。</span>
+      <span v-else>支持 .xlsx、UTF-8 CSV、TSV 和 Markdown。只读已保存的值。</span>
       <button type="button" class="button button--secondary" @click="$emit('close')">取消</button>
     </template>
   </DiagramIntake>

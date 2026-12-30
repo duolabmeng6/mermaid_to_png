@@ -51,6 +51,15 @@ function markdownRows(raw: string) {
   })
 }
 
+export function tableHeaders(row: string[]) {
+  const headers = row.map(headerName)
+  const start = headers.findIndex(h => fromNames.test(h))
+  const end = headers.findIndex(h => toNames.test(h))
+  const label = headers.findIndex(h => conditionNames.test(h))
+  const named = start >= 0 && end >= 0
+  return { headers, start, end, label, named }
+}
+
 export function readFlowTable(input: string): FlowTable {
   if (input.length > maxTableLength) throw new Error('表格过大，请只复制流程相关的行和列。')
   const raw = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '')
@@ -67,11 +76,7 @@ export function readFlowTable(input: string): FlowTable {
   if (rows.length > 501) throw new Error('请将表格拆成不超过 500 行的片段。')
   const width = Math.max(...rows.map(row => row.length))
   if (width < 2 || width > 64) throw new Error('请选择 2 至 64 列。')
-  const headers = rows[0].map(headerName)
-  const start = headers.findIndex(h => fromNames.test(h))
-  const end = headers.findIndex(h => toNames.test(h))
-  const label = headers.findIndex(h => conditionNames.test(h))
-  const named = start >= 0 && end >= 0
+  const { headers, start, end, label, named } = tableHeaders(rows[0])
   const header = !!markdown || named || headers.some(h => serialName.test(h)) || label >= 0 && (start >= 0 || end >= 0)
   const from = start >= 0 && header ? start : end === 0 && header ? 1 : 0
   const to = end >= 0 && header ? end : from === 1 ? 0 : 1
