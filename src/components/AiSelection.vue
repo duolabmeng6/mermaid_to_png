@@ -77,7 +77,7 @@ async function accept() {
           </label>
         </div>
         <div class="chips"><span v-for="id in ids" :key="id">{{ graph.labels.get(id) || id }}</span></div>
-        <textarea v-model="prompt" :disabled="pending" aria-label="选区修改要求" autofocus maxlength="4000"
+        <textarea v-model="prompt" :disabled="pending" aria-label="选区修改要求" autofocus data-step-focus maxlength="4000"
           placeholder="例如，在这里加财务复核，超过一万元再请老板审批。" @keydown.ctrl.enter.prevent="generate" @keydown.meta.enter.prevent="generate" />
         <div class="ideas">
           <button v-for="[name, text] in ideas" :key="name" type="button" :disabled="pending" @click="prompt = text">{{ name }}</button>
@@ -95,12 +95,12 @@ async function accept() {
       <p v-if="stale || payload.error || error" role="alert">{{ stale ? '原稿已变化，请关闭后重新选择节点。' : payload.error || error }}</p>
     </main>
     <footer>
-      <button type="button" class="button button--secondary" :disabled="applied"
+      <button type="button" class="button button--secondary" :data-step-focus="proposal ? '' : null" :disabled="applied"
         @click="proposal ? proposal = '' : dialog?.close()">{{ proposal ? '修改要求' : '取消' }}</button>
       <button v-if="proposal" type="button" class="button button--primary" :disabled="applied || stale" @click="accept">
         <Check :size="16" />应用选区修改
       </button>
-      <button v-else-if="pending" type="button" class="button button--secondary" @click="stop"><LoaderCircle :size="15" class="spinning"/>停止生成</button>
+      <button v-else-if="pending" data-step-focus type="button" class="button button--secondary" @click="stop"><LoaderCircle :size="15" class="spinning"/>停止生成</button>
       <button v-else-if="ready" type="button" class="button button--primary" :disabled="stale || !!payload.error || !prompt.trim()" @click="generate">
         <Sparkles :size="15" />生成修改预览
       </button>

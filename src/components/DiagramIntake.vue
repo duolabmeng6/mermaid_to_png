@@ -90,12 +90,12 @@ async function save(copy: boolean) {
     <div v-if="error || renderError || saveError" role="alert">{{ error || renderError || saveError }}</div>
     <footer v-if="confirming">
       <span>只替换当前图，可用一次撤销恢复。</span>
-      <button type="button" class="button button--secondary" :disabled="saving" @click="confirming = false">返回</button>
+      <button type="button" data-step-focus class="button button--secondary" :disabled="saving" @click="confirming = false">返回</button>
       <button type="button" class="button button--primary" :disabled="invalid || stale" @click="save(false)">确认替换当前图</button>
     </footer>
     <footer v-else>
       <template v-if="source">
-        <label>新文档名称<input v-model="name" :placeholder="title" :maxlength="MAX_TITLE_LENGTH" :disabled="saving"></label>
+        <label>新文档名称<input v-model="name" data-step-focus :placeholder="title" :maxlength="MAX_TITLE_LENGTH" :disabled="saving"></label>
         <button type="button" class="button button--secondary" :disabled="invalid || stale || !!sop" :title="sop ? '本机 SOP 草稿仅随新建文档保存' : undefined" @click="save(false)">
           {{ stale ? '原稿已变化' : original ? '替换当前图…' : '插入当前文档' }}
         </button>

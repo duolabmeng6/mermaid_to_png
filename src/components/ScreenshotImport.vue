@@ -78,7 +78,7 @@ onMounted(() => choose(props.file))
     :error="error" :busy="loading || pending" @close="$emit('close')" @created="$emit('created', $event)"
     @paste.stop="choose(pastedImage($event))" @drop="choose($event.dataTransfer?.files[0])">
     <template #icon><ScanLine :size="21" /></template>
-    <template #default="{ saving }">
+    <template #default="{ saving, confirming }">
       <input ref="input" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="select" />
       <template v-if="image">
         <div class="meta">
@@ -93,7 +93,7 @@ onMounted(() => choose(props.file))
             <strong v-if="flow" role="status">{{ flow.steps }} 个步骤 · {{ flow.connections }} 条连线</strong>
             <span v-else>请核对图中文字和连接关系。</span>
             <button v-if="recognized !== result" type="button" :disabled="saving" @click="preview(recognized)">撤销修正</button>
-            <button type="button" :disabled="saving" @click="adjusting = true">调整识别要求</button>
+            <button type="button" :data-step-focus="confirming ? null : ''" :disabled="saving" @click="adjusting = true">调整识别要求</button>
           </div>
           <div v-if="flow" class="conditions">箭头文字　{{ flow.conditions.join('、') || '暂无，请核对分支条件' }}</div>
           <div v-if="flow?.options.length" class="suggestion">
@@ -114,10 +114,10 @@ onMounted(() => choose(props.file))
             <label for="picture-hint">补充要求（选填）</label>
             <button v-if="result" type="button" :disabled="pending" @click="preview(result)">返回上次结果</button>
           </div>
-          <textarea id="picture-hint" v-model="prompt" :disabled="pending" maxlength="1000" rows="2" placeholder="例如，只画左边的流程，保留驳回路径"></textarea>
+          <textarea id="picture-hint" data-step-focus v-model="prompt" :disabled="pending" maxlength="1000" rows="2" placeholder="例如，只画左边的流程，保留驳回路径"></textarea>
         </template>
       </template>
-      <button v-else type="button" class="drop" :disabled="loading" @click="input?.click()">
+      <button v-else type="button" class="drop" autofocus data-step-focus :disabled="loading" @click="input?.click()">
         <ImagePlus :size="32" /><strong>{{ loading ? '正在读取图片…' : '点击选择、拖入或粘贴图片' }}</strong>
         <span>PNG、JPEG、WebP · 最多 31 MiB</span>
       </button>
@@ -126,7 +126,7 @@ onMounted(() => choose(props.file))
       <template v-if="pending"><LoaderCircle class="spin" :size="27" />正在识别图中文字和连接关系…</template>
       <template v-else-if="original || (result && !adjusting)">可查看源码或换一张图片。</template>
       <template v-else>
-        <ShieldCheck :size="30" color="#168663" /><strong>先在本地检查图片</strong>
+        <ShieldCheck :size="30" color="#168663" /><strong>{{ image ? '请核对图片和补充要求' : '先在本地检查图片' }}</strong>
         <div>有工坊源码的 PNG 会直接还原。<br />普通截图需要支持图片的 AI 模型。</div>
         <span>点「发送并识别」才发送预览图片和补充要求。<br />不附带当前文档和聊天记录，请先遮盖敏感内容。</span>
       </template>
@@ -134,7 +134,7 @@ onMounted(() => choose(props.file))
     <template #actions>
       <div v-if="ready" class="service"><Globe :size="16" /><span>发送至 {{ host }} · {{ ready.model }}</span></div>
       <div v-else class="service">识别普通图片需要先配置支持图片的模型。</div>
-      <button v-if="pending" type="button" class="button button--secondary" @click="stop">停止识别</button>
+      <button v-if="pending" data-step-focus type="button" class="button button--secondary" @click="stop">停止识别</button>
       <template v-else>
         <button type="button" class="button button--secondary" @click="configure">{{ ready ? '更换模型' : '配置 AI 助手' }}</button>
         <button type="button" class="button button--primary" :disabled="!ready || !image || loading" @click="generate"><Sparkles :size="16" />发送并识别</button>
