@@ -75,6 +75,7 @@ const syncAction = ref<'bind' | 'compare' | 'unlink' | 'tabs'>()
 defineExpose({ importFile: () => chooseFile(false), navigate, askAiCopy })
 const picker = ref<InstanceType<typeof DocumentPicker>>()
 const manager = ref<HTMLDialogElement>()
+const searchField = ref<HTMLInputElement>()
 const managerOpen = ref(false)
 const { dialog: prompt, mounted: promptMounted, show: showPrompt, closed: promptClosed } = useLazyDialog(resetPrompt)
 const nameInput = ref<HTMLInputElement>()
@@ -106,8 +107,7 @@ const results = computed(() => {
   const list = searchDocuments(ordered.value, query.value)
   return filter.value === 'all' ? list : list.filter(doc => !!doc.sync === (filter.value === 'linked'))
 })
-const { list, rows, start, padding, reset, visible } = useListWindow(() => results.value, 70)
-watch([query, sort, descending, scope, filter], reset)
+const { list, rows, start, padding, reset, reveal, visible } = useListWindow(() => results.value, 70)
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
   sequence: MessagesSquare, class: Box, gantt: ChartGantt }
@@ -136,7 +136,12 @@ const actionError = ref('')
 const incoming = shallowRef<{ file: WorkDocument; sourceOnly: boolean }>()
 const transfer = shallowRef<'export' | { file: LibraryFile; name: string }>()
 const transferError = ref('')
-const transferNotice = ref('')
+const transferNotice = ref<string | { renamed: string }>('')
+const feedback = computed(() => normalStatus.value && transferNotice.value || status.value)
+watch([query, sort, descending, scope, filter], () => {
+  reset()
+  transferNotice.value = ''
+}, { flush: 'sync' })
 let pickingLibrary = false
 
 // CDNs may append analytics scripts to .html responses. Extract the original
@@ -394,6 +399,23 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   nameInput.value?.select()
 }
 
+async function locateRename(id: string, clear = false) {
+  if (clear) {
+    query.value = ''
+    await nextTick()
+  }
+  const index = results.value.findIndex(doc => doc.id === id)
+  if (index < 0) {
+    transferNotice.value = clear ? '文档已不在当前列表' : { renamed: id }
+    searchField.value?.focus()
+    return
+  }
+  transferNotice.value = '已重命名'
+  reveal(index, list.value?.querySelector('thead')?.offsetHeight)
+  await nextTick()
+  list.value?.querySelector<HTMLButtonElement>(`tr[aria-rowindex="${index + 2}"] .doc-name button`)?.focus()
+}
+
 async function submitAction() {
   if (busy.value) return
   if (needsName.value && !title.value.trim()) {
@@ -433,8 +455,14 @@ async function submitAction() {
     actionError.value = status.value
     return
   }
-  if (action.value === 'rename') query.value = ''
   prompt.value?.close()
+  transferError.value = ''
+  if (action.value === 'rename' && id) return locateRename(id)
+  if (action.value === 'remove' || action.value === 'purge' || action.value === 'empty') {
+    transferNotice.value = action.value === 'remove' ? '已移到回收站' : action.value === 'purge' ? '已永久删除' : '已清空回收站'
+    searchField.value?.focus()
+    return
+  }
   if (action.value === 'clear') emit('cleared', count)
   if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
   if (action.value !== 'create') return
@@ -515,7 +543,7 @@ async function submitAction() {
             <div v-if="items.length || showTrash" class="filters">
               <label class="search">
                 <Search :size="16" aria-hidden="true" />
-                <input v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
+                <input ref="searchField" v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
               </label>
               <label class="thumbnail-toggle" title="预览每份文档的第一张图">
                 <input v-model="thumbnails" type="checkbox" />显示缩略图
@@ -617,7 +645,10 @@ async function submitAction() {
               </div>
               <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}共 {{ items.length }} 份</span>
               <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
-              <span v-else role="status" :title="normalStatus ? transferNotice : status">{{ normalStatus && transferNotice ? transferNotice : status }}</span>
+              <span v-else-if="typeof feedback === 'string'" role="status" :title="feedback">{{ feedback }}</span>
+              <span v-else role="status" class="locate">已改名，不再匹配搜索
+                <button type="button" @click="locateRename(feedback.renamed, true)">定位文档</button>
+              </span>
               <span class="visually-hidden">按{{ headers[sort] }}{{ descending ? '降序' : '升序' }}</span>
             </footer>
           </template>
@@ -799,7 +830,7 @@ button.destructive:hover:not(:disabled) { color: white; background: #981431; }
 .search { position: relative; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }
 .search input { width: 275px; height: 36px; padding-left: 34px; font-size: 13px; }
-.document-list { overflow-anchor: none; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: var(--line); }
+.document-list { scroll-padding-top: 36px; overflow-anchor: none; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-block: var(--line); }
 table { height: calc(36px + var(--list-height)); table-layout: fixed; width: 100%; border-spacing: 0; text-align: left; }
 thead { position: sticky; top: 0; background: var(--surface-soft); }
 th { height: 36px; color: var(--text-faint); font-size: 12px; font-weight: 600; }
@@ -818,6 +849,7 @@ tbody::after { height: var(--after); }
 td { height: var(--row-height); padding-block: 0; padding-right: 14px; }
 tr + tr td { border-top: var(--line); }
 tbody tr:hover { background: #fafaff; }
+tbody tr:has(.doc-name button:focus) { background: #eeedff; }
 .doc-info .thumbnail { flex: none; width: 68px; height: 46px; padding: 0; border: 0; border-radius: 10px; cursor: zoom-in; }
 .thumbnail .mini { padding: 2px; font-size: 11px; overflow: hidden; }
 .thumbnail:hover .mini, .thumbnail:focus-visible .mini { border-color: var(--primary-strong); background: #635bff09; }
@@ -853,6 +885,8 @@ time, footer { color: var(--text-faint); font-size: 12px; }
 .cloud-choice svg { color: var(--primary-strong); flex: none; }
 .empty-list { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 204px; color: var(--text-faint); }
 footer { padding-block: 13px; font-size: 11.5px; gap: 6px; }
+.locate { display: flex; align-items: center; gap: 8px; }
+.locate button { color: var(--primary-strong); }
 footer :is([role=status], [role=alert]) { white-space: normal; overflow-wrap: anywhere; }
 .clear-all { border-color: transparent; padding-inline: 3px; }
 .transfers { display: flex; align-items: center; gap: 4px; margin-right: auto; border-left: var(--line); padding-left: 10px; }

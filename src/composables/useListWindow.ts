@@ -23,12 +23,13 @@ export function useListWindow<T>(items: () => T[], height: number) {
     if (list.value) list.value.scrollTop = 0
     offset.value = 0
   }
-  function reveal(index: number) {
+  function reveal(index: number, stickyHeader = 0) {
     const el = list.value
     if (!el || index < 0 || index >= items().length) return
     const top = index * height
+    const bottom = top + height + stickyHeader
     if (top < el.scrollTop) el.scrollTop = top
-    else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight
+    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight
     update()
   }
   watch(list, (el, _, cleanup) => {
