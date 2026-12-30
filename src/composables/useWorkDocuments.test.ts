@@ -347,6 +347,49 @@ describe('WebDAV 与本地写入的交错', () => {
       expect(output).not.toMatch(/周女士|本周五/)
   })
 
+  it.each(['WebDAV', '标签页'])('%s 冲突保留两份，副本带本机工作记录，篇内跳转指向副本', async kind => {
+    const code = ['# 申请', '```mermaid', 'flowchart TD', 'A[申请] --> B[复核]', '```',
+      '# 补交', '```mermaid', 'flowchart TD', 'C[补交] --> D[重审]', '```'].join('\n')
+    const local = createWorkDocument({ ...initial, code }, '报销')
+    const rules = createWorkDocument(initial, '细则')
+    const blocks = extractMermaidBlocks(code)
+    const diagram = diagramRef(blocks, 0)
+    local.links = [
+      { id:'a', diagram, label:'申请', key:'f:A', target:rules.id, page:diagramRef(extractMermaidBlocks(initial.code), 0) },
+      { id:'b', diagram, label:'复核', key:'f:B', target:local.id, page:diagramRef(blocks, 1) },
+    ]
+    local.sopDrafts = [{ id:'draft', diagram, purpose:'本机报销分工', rows:[] }]
+    local.scenarios = [{ id:'run', name:'常规报销', diagram:0, start:'A', path:['步骤'] }]
+    const link = { account:'1'.repeat(64), name:'报销.md', digest:'a'.repeat(64),
+      syncedAt:new Date().toISOString(), auto:true, dirty:false }
+    local.sync = link
+    const library = { version:1, documents:[local, rules], activeId:local.id }
+    const { controls, content, data, events } = await setup(JSON.stringify(library))
+    content.value.code = code.replace('申请]', '本机申请]')
+    await nextTick()
+    const incoming = createWorkDocument({ ...initial, code:'flowchart TD\nE[异地新稿]' }, '异地版')
+    if (kind === 'WebDAV') {
+      const sent = serializeWorkDocument(controls.active.value!)
+      expect(await controls.applySync(local.id, { ...link, dirty:true },
+        { kind:'pull', link, expected:sent, incoming, keepBoth:true })).toBe(true)
+    } else {
+      const source = JSON.stringify({ ...library, documents:[{ ...incoming, id:local.id }, rules] })
+      data.set(LIBRARY_KEY, source)
+      events.storage({ key:LIBRARY_KEY, newValue:source })
+      expect(await controls.keepBothTabs(controls.tabConflict.value!)).toBe(true)
+    }
+    const saved = parseLibrary(data.get(LIBRARY_KEY)!)
+    const [updated, , copy] = saved.documents
+    expect(updated.code).toBe(incoming.code)
+    expect(copy.id).toBe(saved.activeId)
+    expect(copy.sync).toBeUndefined()
+    expect(copy.code).toContain('本机申请')
+    expect(copy.sopDrafts?.[0].purpose).toBe('本机报销分工')
+    expect(copy.scenarios?.[0].name).toBe('常规报销')
+    expect(copy.links?.map(l => l.target)).toEqual([rules.id, copy.id])
+    expect(serializeWorkDocument(copy)).not.toMatch(/本机报销分工|常规报销|links/)
+  })
+
   it('SOP 草稿只在本机保存，拒绝过期写入，不随上传、复制或迁移导出', async () => {
     const { controls, data, id, sent } = await linked()
     const diagram = diagramRef(extractMermaidBlocks(initial.code), 0)

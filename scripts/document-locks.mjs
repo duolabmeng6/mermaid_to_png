@@ -8,12 +8,20 @@ try {
   const key = 'mermaid-image-studio:documents:v1'
   const context = await browser.newContext()
   await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }))
+  const click = (page, name) => page.getByRole('button', { name, exact: true }).click()
   const tabs = [await context.newPage(), await context.newPage()]
   for (const tab of tabs) {
     await tab.goto(process.env.STUDIO_URL || 'http://localhost:5173')
     await saveSample(tab)
     await tab.locator('.save-status').filter({ hasText: '已保存' }).waitFor()
     await tab.locator('.diagram svg').first().waitFor()
+    if (tab === tabs[0]) {
+      await click(tab, '分享与交付')
+      await click(tab, 'SOP 文档')
+      await tab.getByLabel('适用范围与目的').fill('驳回后重新提交')
+      await click(tab, '关闭分享与交付')
+      await tab.getByRole('dialog', { name:'分享与交付' }).waitFor({ state:'hidden' })
+    }
   }
   const read = tab => tab.evaluate(k => JSON.parse(localStorage.getItem(k)), key)
   const original = await read(tabs[0])
@@ -53,7 +61,6 @@ try {
     assert.deepEqual(await tab.evaluate(k => JSON.parse(localStorage.getItem(k + ':backup')), key), original)
   }
   const localTab = tabs[1 - winner]
-  const click = (page, name) => page.getByRole('button', { name, exact: true }).click()
   await click(localTab, '对比版本')
   await localTab.locator('.sync-dialog[open] .versions').waitFor()
   if (process.env.SHOTS) await localTab.locator('.sync-dialog[open]').screenshot({ path: process.env.SHOTS + '/local-compare.png' })
@@ -68,6 +75,7 @@ try {
   assert.equal(both.documents.length, 2)
   assert.deepEqual(both.documents.map(doc => doc.code).sort(), codes.slice().sort())
   assert.equal(both.documents[1].sync, undefined)
+  assert.equal(both.documents[1].sopDrafts[0].purpose, '驳回后重新提交')
   assert.equal(await localTab.locator('.code-input').inputValue(), codes[1 - winner])
   console.log('IndexedDB contention and preserve both OK')
   await context.close()

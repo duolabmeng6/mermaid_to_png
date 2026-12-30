@@ -9,7 +9,7 @@ import { renderMermaidDiagram } from './useMermaidRenderer'
 import { readRecovery, type DiagramRecovery } from '../utils/diagramIssue'
 import { sharingOptions, type SharingOptions } from '../utils/documentSharing'
 import { copyTitle, isSourceFile, matchingDocument, readDocumentFile, sameDocumentContent } from '../utils/documentImport'
-import { mergeNotice } from '../utils/libraryWorkflow'
+import { mergeNotice, mergeWorkflow } from '../utils/libraryWorkflow'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink, type UploadReceipt } from '../utils/davSyncState'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
@@ -36,6 +36,16 @@ type SyncEdit =
 function unlinked(doc: WorkDocument) {
   const { sync: _, restoreHint: _hint, pendingUpload: _upload, uploadReceipt: _receipt, ...local } = toRaw(doc)
   return local
+}
+
+// Only conflict recovery carries local workflows. Remap links to another
+// diagram in this draft so they never open the other side of the conflict.
+function conflictCopy(doc: WorkDocument, documents: WorkDocument[], suffix: string, content: DocumentContent = doc) {
+  const local = toRaw(doc)
+  const copy = createWorkDocument(content, availableTitle(documents, local.title, suffix))
+  const ids = new Map(local.links?.map(({ target }) => [target, target]))
+  ids.set(local.id, copy.id)
+  return mergeWorkflow(copy, local, ids)
 }
 
 function trashed(doc: WorkDocument) {
@@ -259,9 +269,7 @@ export function useWorkDocuments(
       }
     } else if (update.kind === 'pull') {
       if (!doc.sync || serializeWorkDocument(doc) !== update.expected) return false
-      if (update.keepBoth) {
-        copy = createWorkDocument(doc, availableTitle(all, doc.title, ' 本地副本'))
-      }
+      if (update.keepBoth) copy = conflictCopy(doc, all, ' 本地副本')
       const local = toRaw(doc)
       const revisions = doc.code !== update.incoming.code && doc.code.trim() && local.revisions?.[0]?.code !== doc.code
         ? withRevision(local, '同步更新前').revisions : local.revisions
@@ -269,10 +277,6 @@ export function useWorkDocuments(
       const metadata = { ...local }
       followLinkEdits(metadata,update.incoming.code)
       next = { ...update.incoming, id, sync: update.link, revisions, links: metadata.links, scenarios: local.scenarios, sopDrafts: metadata.sopDrafts }
-      if (copy) {
-        copy.links = local.links
-        copy.scenarios = local.scenarios
-      }
     }
     const documents = all.map(item => item.id === id ? next : item)
     const current = library.value.activeId === id
@@ -672,7 +676,7 @@ export function useWorkDocuments(
           return false
         }
         const latest = parseLibrary(source)
-        const copy = createWorkDocument(content.value, availableTitle(latest.documents, local.title, ' 本页副本'))
+        const copy = conflictCopy(local, latest.documents, ' 本页副本', content.value)
         latest.documents.push(copy)
         latest.activeId = copy.id
         expectedStored = saveLibrary(localStorage, latest, { source, valid: true })
