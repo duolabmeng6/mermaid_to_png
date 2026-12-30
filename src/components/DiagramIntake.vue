@@ -5,6 +5,7 @@ import { renderMermaidDiagram, type RenderedMermaidDiagram } from '../composable
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { aiToolsKey } from '../composables/useAiGeneration'
 import { MAX_TITLE_LENGTH, type DocumentSettings } from '../utils/workDocuments'
+import { isSmallEdit } from '../utils/editorInteraction'
 import FlowCanvas from './FlowCanvas.vue'
 
 const props = defineProps<{
@@ -26,22 +27,23 @@ const confirming = ref(false)
 const showSource = ref(false)
 const invalid = computed(() => saving.value || props.busy || !image.value || !!props.error)
 watch(() => props.title, (next, previous) => { if (name.value === previous) name.value = next })
-watch([() => props.source, () => props.settings], ([code], _, cleanup) => {
+watch([() => props.source, () => props.settings], async ([code], [previous], cleanup) => {
   confirming.value = false
   renderError.value = saveError.value = ''
   image.value = undefined
   if (!code) { showSource.value = false; return }
   const controller = new AbortController()
   const { theme, layout, nodeSizing } = props.settings ?? settings
-  const task = window.setTimeout(async () => {
-    try {
-      const result = await renderMermaidDiagram(code, theme, layout, nodeSizing, { signal: controller.signal })
-      if (!controller.signal.aborted) image.value = result
-    } catch {
-      if (!controller.signal.aborted) renderError.value = '图表无法预览，请检查输入或重新生成。原文档已保留。'
-    }
-  }, 100)
-  cleanup(() => { clearTimeout(task); controller.abort() })
+  const { signal } = controller
+  cleanup(() => controller.abort())
+  if (isSmallEdit(previous, code)) await new Promise(resolve => setTimeout(resolve, 100))
+  if (signal.aborted) return
+  try {
+    const result = await renderMermaidDiagram(code, theme, layout, nodeSizing, { signal })
+    if (!signal.aborted) image.value = result
+  } catch {
+    if (!signal.aborted) renderError.value = '图表无法预览，请检查输入或重新生成。原文档已保留。'
+  }
 }, { immediate: true })
 async function save(copy: boolean) {
   if (invalid.value || (!copy && stale.value)) return

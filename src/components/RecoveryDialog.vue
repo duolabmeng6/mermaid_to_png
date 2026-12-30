@@ -1,29 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { History } from '@lucide/vue'
-import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
-import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
+import { usePreviewImages } from '../composables/usePreviewImages'
 import type { DocumentSettings } from '../utils/workDocuments'
 
 const props = defineProps<{ source: string; settings: DocumentSettings }>()
 const emit = defineEmits<{ close: []; restore: [] }>()
 const modal = ref<HTMLDialogElement>()
-const image = ref('')
-const error = ref(false)
-const controller = new AbortController()
-onMounted(async () => {
-  modal.value?.showModal()
-  const { theme, layout, nodeSizing, background } = props.settings
-  const { signal } = controller
-  try {
-    const result = await renderMermaidDiagram(props.source, theme, layout, nodeSizing, { signal })
-    if (!signal.aborted) image.value = URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme)))
-  } catch { error.value = true }
-})
-onBeforeUnmount(() => {
-  controller.abort()
-  if (image.value) URL.revokeObjectURL(image.value)
-})
+const { image, error } = usePreviewImages(() => props.source, () => props.settings)
+onMounted(() => modal.value?.showModal())
 </script>
 
 <template>

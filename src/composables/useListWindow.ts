@@ -46,5 +46,6 @@ export function useListWindow<T>(items: () => T[], height: number) {
       el.removeEventListener('scroll', update)
     })
   }, { flush: 'post' })
-  return { list, rows, padding, start, reset, reveal }
+  const visible = (index: number) => index >= offset.value && index <= offset.value + capacity.value
+  return { list, rows, padding, start, reset, reveal, visible }
 }

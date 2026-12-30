@@ -1,45 +1,18 @@
 <script setup lang="ts">
 import { plainDiagram } from '../utils/plainDiagram'
-import { ref, watch } from 'vue'
+import { usePreviewImages } from '../composables/usePreviewImages'
 import type { DocumentSettings } from '../utils/workDocuments'
-import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
-import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import { scanMermaid } from '../utils/extractMermaidBlocks'
 
 const props = defineProps<{ compact?: boolean; code: string; settings: DocumentSettings; label: string; empty: string }>()
 const emit = defineEmits<{ rendered: [] }>()
-const images = ref<string[]>([])
-const error = ref('')
-watch(() => props.code, (code, _, cleanup) => {
-  images.value = []
-  error.value = ''
-  if (!code.trim()) return
-  const controller = new AbortController()
-  const { signal } = controller
-  const urls: string[] = []
-  const timer = window.setTimeout(async () => {
-    try {
-      const { theme, layout, nodeSizing, background } = props.settings
-      const { blocks, open } = scanMermaid(props.compact ? plainDiagram(code)?.code ?? code : code)
-      if (open && !props.compact) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
-      if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
-      for (const block of props.compact ? blocks.slice(0, 1) : blocks) {
-        const result = await renderMermaidDiagram(block.code, theme, layout, nodeSizing, { signal })
-        if (signal.aborted) return
-        urls.push(URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme))))
-      }
-      images.value = urls
-      emit('rendered')
-    } catch (e) {
-      if (!signal.aborted) error.value = (e as Error).message || '暂时无法预览'
-    }
-  }, props.compact ? 280 : 120)
-  cleanup(() => {
-    window.clearTimeout(timer)
-    controller.abort()
-    urls.forEach(url => URL.revokeObjectURL(url))
-  })
-}, { immediate: true })
+const { images, error } = usePreviewImages(() => props.code, () => props.settings, code => {
+  if (!code.trim()) return []
+  const { blocks, open } = scanMermaid(props.compact ? plainDiagram(code)?.code ?? code : code)
+  if (open && !props.compact) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
+  if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
+  return props.compact ? [blocks[0].code] : blocks.map(block => block.code)
+}, valid => { if (valid) emit('rendered') })
 </script>
 
 <template>

@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { Check, Code2, Copy, Expand, Image, LoaderCircle, X } from '@lucide/vue'
 import { withoutPrivateMarkers } from '../utils/aiPrivacy'
 import { prepareProposal } from '../utils/aiComparison'
 import AiComparison from './AiComparison.vue'
-import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
-import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
+import { usePreviewImages } from '../composables/usePreviewImages'
 import { checkGeneratedSource, type ApplyDiagram, type AssistantTarget } from '../utils/aiDiagram'
 
 const props = defineProps<{
@@ -20,8 +19,6 @@ const props = defineProps<{
   older: boolean
 }>()
 const emit = defineEmits<{ repair: []; rendered: [valid: boolean] }>()
-const image = ref('')
-const error = ref('')
 const notice = ref('')
 const copied = ref(false)
 const showCode = ref(false)
@@ -38,29 +35,14 @@ const preferNew = computed(() => stale.value || (!applied.value && props.replace
 let copiedTimer: number | undefined
 
 const previewSource = computed(() => !stale.value && restored.value ? withoutPrivateMarkers(restored.value.source) : props.source)
-watch([previewSource, () => props.target.settings.theme, () => props.target.settings.layout,
-  () => props.target.settings.nodeSizing, () => props.target.settings.background], async ([source, theme, layout, sizing, background], _, cleanup) => {
-  const controller = new AbortController()
-  const { signal } = controller
-  let url = ''
-  cleanup(() => {
-    controller.abort()
-    if (url) URL.revokeObjectURL(url)
-  })
-  image.value = error.value = ''
-  try {
-    checkGeneratedSource(source)
-    const result = await renderMermaidDiagram(source, theme, layout, sizing, { priority: 'thumbnail', signal })
-    if (signal.aborted) return
-    url = URL.createObjectURL(createSvgBlob(result.svg, resolveBackgroundColor(background, theme)))
-    image.value = url
-  } catch (e) {
-    if (!signal.aborted) {
-      error.value = (e instanceof Error && e.message.split('\n')[0].slice(0, 140)) || 'Mermaid 语法无效。'
-      showCode.value = true
-    }
-  } finally { if (!signal.aborted) emit('rendered', !!image.value) }
-}, { immediate: true })
+const { image, error: problem } = usePreviewImages(() => previewSource.value, () => props.target.settings, source => {
+  checkGeneratedSource(source)
+  return [source]
+}, valid => {
+  if (!valid) showCode.value = true
+  emit('rendered', valid)
+})
+const error = computed(() => problem.value.split('\n')[0].slice(0, 140))
 
 async function copy() {
   try {

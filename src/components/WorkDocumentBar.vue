@@ -101,7 +101,7 @@ const results = computed(() => {
   const list = searchDocuments(items.value, query.value, sort.value, descending.value)
   return filter.value === 'all' ? list : list.filter(doc => !!doc.sync === (filter.value === 'linked'))
 })
-const { list, rows, start, padding, reset } = useListWindow(() => results.value, 70)
+const { list, rows, start, padding, reset, visible } = useListWindow(() => results.value, 70)
 watch([query, sort, descending, scope, filter], reset)
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
 
@@ -540,7 +540,7 @@ async function submitAction() {
                       <div class="doc-info">
                         <button v-if="thumbnails" type="button" class="thumbnail" :aria-label="'预览图表 · ' + doc.title"
                           title="预览图表" @click="ask('preview', doc)">
-                          <SourceCanvas class="mini" compact :code="doc.code" :settings="doc.settings" :label="doc.title + '缩略图'" empty="空白" />
+                          <SourceCanvas v-if="visible(start + index)" class="mini" compact :code="doc.code" :settings="doc.settings" :label="doc.title + '缩略图'" empty="空白" />
                         </button>
                         <span v-else class="document-icon"><FileText :size="17" aria-hidden="true" /></span>
                         <div>
