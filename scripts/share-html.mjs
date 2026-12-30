@@ -61,6 +61,7 @@ await studio(async ({ page, button, load, shot, editor }) => {
     assert.notEqual(await reader.locator('#percent').innerText(), scale)
     await click('查看全图')
     await click('流程演练')
+    assert.equal((await reader.locator('#walk').innerText()).match(/下一步/g)?.length, 1)
     await reader.keyboard.press('ArrowRight')
     await reader.keyboard.press('ArrowRight')
     if (process.env.SHOTS) await reader.screenshot({ path: process.env.SHOTS + '/offline-rehearsal.png' })
@@ -83,8 +84,20 @@ await studio(async ({ page, button, load, shot, editor }) => {
         return rect.left >= view.left && rect.right <= view.right && rect.top >= view.top && rect.bottom < tools.top
       })
     })
+    await click('查看全图')
+    const overview = await reader.locator('#paper').evaluate(el => el.style.transform)
     await reader.getByRole('button', { name: /驳回.*补充材料/ }).click()
     assert.equal(await reader.locator('h2').textContent(), '补充材料')
+    assert.equal(await reader.locator('#paper').evaluate(el => el.style.transform), overview)
+    assert.ok(await reader.locator('#choices button').evaluate(el => el === document.activeElement))
+    assert.ok(await reader.locator('#paper').evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return box.top >= el.parentElement.getBoundingClientRect().top && box.left >= 0 &&
+        box.right <= innerWidth && box.bottom < document.querySelector('#tools').getBoundingClientRect().top
+    }))
+    if (process.env.SHOTS) await reader.screenshot({ path: process.env.SHOTS + '/retry-overview.png' })
+    await click('跟随步骤')
+    assert.notEqual(await reader.locator('#paper').evaluate(el => el.style.transform), overview)
     await reader.setViewportSize({ width: 1280, height: 720 })
     await reader.keyboard.press('ArrowRight')
     await reader.keyboard.press('ArrowRight')

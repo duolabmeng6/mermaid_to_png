@@ -19,11 +19,16 @@ export function mountViewer(document) {
     }
   }
 
-  let scale = 1, x = 0, y = 0, drag, moved = false
+  let scale = 1, x = 0, y = 0, drag, moved = false, overview = false
   function transform() {
     sheet.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'
     sheet.style.setProperty('--ring', 2.5 / scale + 'px')
     $('percent').textContent = Math.round(scale * 100) + '%'
+  }
+  function setOverview(on) {
+    if (overview === on) return
+    overview = on
+    $('fit').textContent = on ? '跟随步骤' : '查看全图'
   }
   function fit() {
     scale = Math.max(.002, Math.min(1.5, (view.clientWidth-32)/width, (view.clientHeight-88)/height))
@@ -32,6 +37,7 @@ export function mountViewer(document) {
     transform()
   }
   function zoom(ratio, cx = view.clientWidth/2, cy = view.clientHeight/2) {
+    setOverview(false)
     const next = Math.max(.002, Math.min(8, scale*ratio))
     x = cx + (x-cx)*next/scale
     y = cy + (y-cy)*next/scale
@@ -69,8 +75,9 @@ export function mountViewer(document) {
   $('minus').onclick = () => zoom(.8)
   $('plus').onclick = () => zoom(1.25)
   $('percent').onclick = () => zoom(1/scale)
-  $('fit').onclick = fit
-  const size = new ResizeObserver(() => walking && selected >= 0 ? locate(nodes[selected]) : fit())
+  const frame = () => walking && !overview && selected >= 0 ? locate(nodes[selected]) : fit()
+  $('fit').onclick = () => { setOverview(walking && !overview); frame() }
+  const size = new ResizeObserver(frame)
   size.observe(view)
   view.onwheel = e => {
     e.preventDefault()
@@ -86,6 +93,7 @@ export function mountViewer(document) {
     if (!drag || e.pointerId !== drag.id) return
     const dx = e.clientX-drag.x, dy = e.clientY-drag.y
     if (!moved && Math.abs(dx)+Math.abs(dy) < 4) return
+    setOverview(false)
     moved = true
     view.setPointerCapture(e.pointerId)
     x += dx; y += dy; drag.x = e.clientX; drag.y = e.clientY
@@ -124,11 +132,14 @@ export function mountViewer(document) {
   })
 
   // The SVG stays in image mode. It can never add active elements to this page.
+  let previousStyle
   function paintImage() {
     let style = ''
     if (hidden.size) style += [...hidden].map(i => '[data-item="' + i + '"]').join(',') + '{display:none!important}'
     if (walking && path.length) style += [...new Set(path)].map(i => '[data-route="' + i + '"] path:not(.marker)').join(',') +
       '{stroke:#15956f!important;stroke-width:3px!important}'
+    if (previousStyle === style) return
+    previousStyle = style
     const markup = chart.svg.replace(/<\/svg>\s*$/, () => '<style>' + style + '</style></svg>')
     const previous = graphicUrl
     graphicUrl = URL.createObjectURL(new Blob([markup],{ type:'image/svg+xml' }))
@@ -196,7 +207,7 @@ export function mountViewer(document) {
       el.setAttribute('aria-disabled',String(walking && !next.has(index)))
     })
     if (!walking) search()
-    if (center && node) locate(node)
+    if (center && node && !overview) locate(node)
   }
   $('query').oninput = search
   $('query').onkeydown = e => { if (e.key === 'Enter') $('results').firstChild?.click() }
@@ -211,6 +222,7 @@ export function mountViewer(document) {
     choose(current,true)
     paintImage()
     const options = $('choices')
+    const refocus = options.contains(document.activeElement)
     options.replaceChildren()
     if (current < 0) {
       $('progress').textContent = '请选择起点'
@@ -218,7 +230,7 @@ export function mountViewer(document) {
     } else {
       const branches = children[current]
       $('progress').textContent = !branches.length ? '演练完成 · 共 ' + steps.length + ' 步'
-        : branches.length === 1 ? '下一步' : '请选择分支'
+        : branches.length === 1 ? '' : '请选择分支'
       branches.forEach((edge,i) => {
         const item = button(nodes[edge.to].label, () => advance(edge.to,edge.index),
           (branches.length === 1 ? '' : (i + 1) + ' · ') + (edge.label || '下一步'))
@@ -226,6 +238,7 @@ export function mountViewer(document) {
         options.append(item)
       })
     }
+    if (refocus) (options.firstChild ?? $('restart')).focus()
     $('trail').textContent = steps.map(n => nodes[n].label).join(' → ')
     $('trail').scrollTop = $('trail').scrollHeight
     $('back').disabled = steps.length < (starts.length > 1 ? 1 : 2)
@@ -251,6 +264,7 @@ export function mountViewer(document) {
     else $('restart').click()
   }
   function leave() {
+    setOverview(false)
     setWalking(false)
     const paused = steps.length > 0
     $('run').textContent = paused ? '从上次继续' : '流程演练'
