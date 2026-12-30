@@ -1,25 +1,12 @@
 <script setup lang="ts">
-import { computed, shallowRef, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, LoaderCircle, Sparkles } from '@lucide/vue'
+import { lazyTool } from '../composables/useLazyDialog'
 import { whenIdle } from '../utils/editorInteraction'
 import type { AiSettings } from '../utils/aiConnection'
 import type { ApplyDiagram, AssistantTarget } from '../utils/aiDiagram'
 
-const AiChat = shallowRef<typeof import('./AiChat.vue')['default']>()
-const failed = ref(false)
-let loading = false
-async function prepareChat() {
-  if (AiChat.value || loading) return
-  loading = true
-  failed.value = false
-  try {
-    AiChat.value = (await import('./AiChat.vue')).default
-  } catch {
-    failed.value = true
-  } finally {
-    loading = false
-  }
-}
+const { tool: AiChat, failed, open: loadChat, prepare } = lazyTool(() => import('./AiChat.vue'))
 const props = defineProps<{
   target: AssistantTarget; apply: ApplyDiagram; busy: boolean; fullscreen: boolean; settings: AiSettings | null
 }>()
@@ -34,7 +21,7 @@ const hidden = computed(() => props.fullscreen || browserFullscreen.value)
 function syncScreen() { browserFullscreen.value = fullWindow.matches || !!document.fullscreenElement }
 
 function toggle() {
-  if (!open.value) void prepareChat()
+  if (!open.value) void loadChat()
   started.value = true
   open.value = !open.value
 }
@@ -51,7 +38,7 @@ function show() {
   else toggle()
 }
 defineExpose({ focusChat, show })
-onBeforeUnmount(whenIdle(prepareChat))
+onBeforeUnmount(whenIdle(loadChat))
 onMounted(() => {
   document.addEventListener('fullscreenchange', syncScreen)
   fullWindow.addEventListener('change', syncScreen)
@@ -66,13 +53,13 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <button v-show="!hidden" ref="launcher" type="button" class="ai-launcher" aria-label="AI 助手"
       :title="open ? '收起 AI 助手' : 'AI 助手'" aria-haspopup="dialog" aria-controls="ai-chat"
-      :aria-expanded="open && !hidden" @pointerenter="prepareChat" @focus="prepareChat" @click="toggle" @keydown.esc="close">
+      :aria-expanded="open && !hidden" @pointerenter="prepare" @focus="prepare" @click="toggle" @keydown.esc="close">
       <ChevronDown v-if="open" :size="19" aria-hidden="true" />
       <LoaderCircle v-else-if="pending" :size="18" class="spinning" aria-hidden="true" />
       <Sparkles v-else :size="19" :stroke-width="2.1" aria-hidden="true" />
     </button>
     <div v-if="open && !hidden && !AiChat" class="ai-loading" role="status">
-      <button v-if="failed" type="button" @click="prepareChat">加载失败，点击重试</button>
+      <button v-if="failed" type="button" @click="loadChat">加载失败，点击重试</button>
       <template v-else><LoaderCircle :size="16" class="spinning" />正在打开 AI 助手…</template>
     </div>
     <AiChat v-if="started && AiChat" :visible="open && !hidden" :target="target" :settings="settings" :busy="busy" :apply="apply"

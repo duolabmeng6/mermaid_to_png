@@ -29,7 +29,7 @@ await studio(async ({ page, button, editor, shot }) => {
     await route.continue()
   })
   // Install the slow route before the browser gets a chance to warm the tool.
-  await page.reload()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   await button('表格转流程图').click()
   const pending = page.locator('dialog[open].opening')
   try {
@@ -61,24 +61,37 @@ await studio(async ({ page, button, editor, shot }) => {
   console.log('Delayed tool can be cancelled and reopened without stacking over the document manager')
 })
 
-await studio(async ({ page, button }) => {
+{
   const requests = []
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } })
+  await studio(async ({ page, button }) => {
+    const ai = button('AI 助手')
+    for (const tool of [button('快速示例'), button('流程演练'), ai]) {
+      await tool.hover()
+      await tool.focus()
+    }
+    await page.waitForLoadState('networkidle')
+    assert.deepEqual(requests, [])
+    await button('流程演练').click()
+    await page.getByRole('dialog', { name: '流程演练', exact: true }).waitFor()
+    assert.ok(requests.includes('FlowRun'))
+    await page.keyboard.press('Escape')
+    await ai.click()
+    await page.locator('#ai-chat').waitFor()
+    assert.equal(requests.filter(name => name === 'AiChat').length, 1)
+    console.log('Data saver · idle, hover and focus stay local, rehearsal and chat open on demand')
+  }, async page => {
+    // Install before navigation. A previous page could still start its own
+    // idle preloads between adding the request listener and reloading.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } })
+    })
+    page.on('request', request => {
+      const url = new URL(request.url())
+      const match = url.pathname.match(/\/(DeliveryDialog|FlowRun|TableImport|ExampleGallery|AiChat)(?:-[\w-]+\.js|\.vue)$/)
+      if (match) requests.push(url.searchParams.get('type') === 'style' ? match[1] + '.css' : match[1])
+    })
   })
-  page.on('request', request => {
-    const match = new URL(request.url()).pathname.match(/\/(DeliveryDialog|FlowRun|TableImport|ExampleGallery|AiChat)(?:-[\w-]+\.js|\.vue)$/)
-    if (match) requests.push(match[1])
-  })
-  await page.reload()
-  await button('快速示例').hover()
-  await page.waitForLoadState('networkidle')
-  assert.deepEqual(requests, [])
-  await button('流程演练').click()
-  await page.getByRole('dialog', { name: '流程演练', exact: true }).waitFor()
-  assert.ok(requests.includes('FlowRun'))
-  console.log('Data saver · no automatic tool downloads, rehearsal opens on demand')
-})
+}
 
 // Production extracts styles. Preload and opening the same tool must wait for
 // the same stylesheet, even when script delivery has already completed.
@@ -95,7 +108,9 @@ await studio(async ({ page, button }) => {
   const table = page.getByRole('dialog', { name: '表格转流程图' })
   try {
     const requested = page.waitForRequest(css)
-    await page.reload()
+    // Firefox includes dynamically requested styles in the window load
+    // event. Wait for the editable UI while the stylesheet is held back.
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await tool.hover()
     await requested
     await tool.click()

@@ -2,26 +2,35 @@ import { defineComponent, h, nextTick, ref, shallowRef, type Component } from 'v
 import { canPrepare } from '../utils/editorInteraction'
 import OpeningDialog from '../components/OpeningDialog.vue'
 
-// Acquire the modal immediately so Esc can dismiss a tool even on a slow first
-// load. A late response fills only its own instance and caches the component.
+// Keep the first request through stylesheet load. A second import can resolve
+// before the original stylesheet, causing an unstyled first frame.
+export function lazyTool<T extends Component>(load: () => Promise<{ default: T }>) {
+  const tool = shallowRef<T>()
+  const failed = ref(false)
+  let pending = false
+  async function open() {
+    if (tool.value || pending) return
+    pending = true
+    failed.value = false
+    try { tool.value = (await load()).default }
+    catch { failed.value = true }
+    finally { pending = false }
+  }
+  function prepare() {
+    if (canPrepare()) void open()
+  }
+  return { tool, failed, open, prepare }
+}
+
+// Esc dismisses the placeholder even while a slow import is in flight.
 export function lazyDialog<T extends Component>(load: () => Promise<{ default: T }>) {
-  let cached: T | undefined
-  // The original preload waits for the stylesheet too. A second import can
-  // resolve earlier and open an unstyled dialog while that link is pending.
-  let pending: Promise<T> | undefined
-  const resolve = () => pending ??= load().then(module => cached = module.default).finally(() => { pending = undefined })
+  const { tool, failed, open, prepare } = lazyTool(load)
   const view = defineComponent((_, { attrs, slots }) => {
-    const tool = shallowRef<T | undefined>(cached)
-    const failed = ref(false)
-    if (!cached) resolve().then(component => { tool.value = component }, () => { failed.value = true })
+    void open()
     return () => tool.value ? h(tool.value, attrs, slots)
       : h(OpeningDialog, { failed: failed.value, onClose: (attrs.onClose ?? attrs.onCancel) as () => void })
   }, { inheritAttrs: false }) as unknown as T
-  return Object.assign(view, {
-    prepare() {
-      if (!cached && canPrepare()) resolve().catch(() => {})
-    },
-  })
+  return Object.assign(view, { prepare })
 }
 
 /** Mount controls before showModal so native focus and Escape work on first use. */

@@ -15,12 +15,13 @@ export async function downloadFrom(control) {
 }
 
 /** One disposable PC profile per scenario. Never open the user's normal Chrome profile. */
-export async function studio(test) {
+export async function studio(test, beforeOpen) {
   const browser = await launch()
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
+    await beforeOpen?.(page)
     await openStudio(page)
     const editor = page.locator('.code-input')
     const nodes = page.locator('.diagram .is-node-editable')
