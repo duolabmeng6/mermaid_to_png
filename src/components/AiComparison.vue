@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import FlowComparison from './FlowComparison.vue'
 import type { DocumentSettings } from '../utils/workDocuments'
 import { pairedFlows } from '../utils/flowChanges'
@@ -13,11 +13,10 @@ const emit = defineEmits<{ close: []; apply: [newDocument: boolean] }>()
 const dialog = ref<HTMLDialogElement>()
 const diff = computed(() => compareDiagrams(props.current, props.proposal.source))
 const pairs = computed(() => pairedFlows(diff.value.before, diff.value.after))
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="comparison" :class="{ graphic: pairs.length }" aria-label="对比当前图" @close="emit('close')">
+  <dialog v-modal ref="dialog" class="comparison" :class="{ graphic: pairs.length }" aria-label="对比当前图" @close="emit('close')">
     <header><Diff :size="18" />对比当前图
       <button type="button" aria-label="关闭方案对比" @click="dialog?.close()"><X :size="18" /></button>
     </header>

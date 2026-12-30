@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertCircle, LoaderCircle } from '@lucide/vue'
 
 defineProps<{ failed: boolean }>()
 defineEmits<{ close: [] }>()
-const modal = ref<HTMLDialogElement>()
-onMounted(() => modal.value?.showModal())
-onBeforeUnmount(() => modal.value?.close())
 </script>
 
 <template>
-  <dialog ref="modal" class="opening" aria-labelledby="opening-state" @cancel.prevent="$emit('close')" @keydown.stop>
+  <dialog v-modal class="opening" aria-labelledby="opening-state" @cancel.prevent="$emit('close')" @keydown.stop>
     <span id="opening-state" role="status">
       <template v-if="failed"><AlertCircle :size="18" />未能打开，请检查网络后重试。</template>
       <template v-else><LoaderCircle :size="18" />正在打开…</template>

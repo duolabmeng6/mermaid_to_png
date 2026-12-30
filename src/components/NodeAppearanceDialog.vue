@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useModal } from '../composables/useLazyDialog'
 import { Palette, RotateCcw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { hasNodeAppearance, nodeSizeLimits, type NodeStyle } from '../utils/nodeAppearance'
@@ -7,7 +6,7 @@ import type { NodeColors } from '../utils/nodeColors'
 
 const props = defineProps<{ source: string; target: { ids: string[]; label: string; initial: NodeStyle; original: string } }>()
 const emit = defineEmits<{ apply: [change: NodeStyle | null]; close: [] }>()
-const dialog = useModal()
+const dialog = ref<HTMLDialogElement>()
 const colors = { fill: '填充色', stroke: '边框色', color: '文字色' } as const
 const numbers = { strokeWidth: '边框粗细', fontSize: '字号' } as const
 const { ids, label, initial, original } = props.target
@@ -47,7 +46,7 @@ function apply(reset = false) {
 </script>
 
 <template>
-  <dialog ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="emit('close')">
+  <dialog v-modal ref="dialog" class="appearance-dialog" aria-labelledby="node-appearance-title" @close="emit('close')">
     <form class="node-options" @submit.prevent="apply()" @input="error = ''">
       <h3 id="node-appearance-title"><Palette :size="19" aria-hidden="true" />节点外观</h3>
       <div class="sample-stage">

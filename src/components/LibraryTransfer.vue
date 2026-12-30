@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { modifiedAt } from '../utils/documentTime'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Download, FileJson, Upload, X } from '@lucide/vue'
 import { workflowDescription, workflowSummary } from '../utils/libraryWorkflow'
 import { planLibraryImport, type ImportMode, type LibraryFile } from '../utils/libraryFile'
@@ -24,11 +24,10 @@ const workflow = computed(() => workflowSummary(props.incoming?.file.library ?? 
 const description = computed(() => workflowDescription(workflow.value.links, workflow.value.scenarios, !props.incoming))
 const plan = computed(() => props.incoming && planLibraryImport(props.library, props.incoming.file.library, mode.value))
 const disabled = computed(() => props.busy || (mode.value === 'replace' && !confirmed.value))
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="library-transfer" aria-labelledby="transfer-title" @cancel="busy && $event.preventDefault()" @close="emit('close')">
+  <dialog v-modal ref="dialog" class="library-transfer" aria-labelledby="transfer-title" @cancel="busy && $event.preventDefault()" @close="emit('close')">
     <header>
       <span class="symbol"><Upload v-if="incoming" :size="19" /><Download v-else :size="19" /></span>
       <h3 id="transfer-title">{{ incoming ? '导入全部文档' : '导出全部文档' }}</h3>

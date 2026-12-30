@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { ArrowLeft, ArrowRight, BookmarkPlus, CornerDownRight, ChevronRight, CirclePlay, Flag, Maximize2, Minimize2, RotateCcw, X } from '@lucide/vue'
 import { useSubflowRun, type RunPage } from '../composables/useSubflowRun'
 import { flowchartStructure } from '../utils/editFlowchartNode'
@@ -116,7 +116,6 @@ function cancel(event: Event) {
   event.preventDefault()
   expanded.value = false
 }
-onMounted(() => dialog.value?.showModal())
 watch(steps, () => nextTick(() => {
   // A decision replaces the Next button. Keep number and arrow keys inside
   // this modal even after the browser drops focus from the removed button.
@@ -125,7 +124,7 @@ watch(steps, () => nextTick(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" :class="{ expanded }" :aria-label="nested ? '子流程演练' : '流程演练'" @keydown.stop="key" @cancel="cancel" @close="$emit('close',!!complete && !error)">
+  <dialog v-modal ref="dialog" :class="{ expanded }" :aria-label="nested ? '子流程演练' : '流程演练'" @keydown.stop="key" @cancel="cancel" @close="$emit('close',!!complete && !error)">
     <header>
       <span class="icon"><CirclePlay :size="20" /></span>
       <h2>{{ nested ? '子流程演练' : '流程演练' }}</h2><span class="title">{{ title }}</span>

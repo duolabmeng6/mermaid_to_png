@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { revisionTime } from '../utils/documentTime'
 import { plainDiagram } from '../utils/plainDiagram'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ArrowLeft, History, ShieldCheck, X } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
@@ -47,7 +47,6 @@ const busy = ref(false)
 const warning = ref('')
 const title = computed(() => mode === 'clear' ? '清空文档内容' : confirming.value ?
   (example ? '替换整份文档' : '恢复此版本') : example ? converted ? '转换预览 · ' + example.name : '试用示例 · ' + example.name : '版本历史')
-onMounted(() => dialog.value?.showModal())
 async function finish(kind: 'copy' | 'pin' | 'replace') {
   if (busy.value) return
   busy.value = true
@@ -77,7 +76,7 @@ function back() {
 </script>
 
 <template>
-  <dialog class="source-dialog" :class="{ compact: confirming, comparing: mode === 'history' && history.length && !confirming }" ref="dialog" aria-labelledby="source-title"
+  <dialog v-modal class="source-dialog" :class="{ compact: confirming, comparing: mode === 'history' && history.length && !confirming }" ref="dialog" aria-labelledby="source-title"
     @cancel.prevent="!busy && back()" @close="emit('close')">
     <header>
       <h2 id="source-title">{{ title }}</h2>

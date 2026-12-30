@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, ref, shallowRef, watch } from 'vue'
 import { CodeXml, Eye, FilePlus2, LoaderCircle, X } from '@lucide/vue'
 import { renderMermaidDiagram, type RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
@@ -65,11 +65,10 @@ async function save(copy: boolean) {
     saveError.value = e instanceof Error ? e.message : '无法保存，请检查原文档后重试。'
   } finally { saving.value = false }
 }
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" :aria-label="heading" @keydown.stop @paste.capture="saving && $event.stopImmediatePropagation()"
+  <dialog v-modal ref="dialog" :aria-label="heading" @keydown.stop @paste.capture="saving && $event.stopImmediatePropagation()"
     @drop.capture.prevent="saving && $event.stopImmediatePropagation()" @dragover.prevent @close="$emit('close')" @cancel="saving && $event.preventDefault()">
     <header><slot name="icon" /><h2>{{ heading }}</h2><span>{{ instruction }}</span>
       <button type="button" aria-label="关闭" class="close" :disabled="saving" @click="dialog?.close()"><X :size="19" /></button>

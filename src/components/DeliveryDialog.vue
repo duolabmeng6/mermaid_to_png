@@ -59,14 +59,13 @@ function download() {
 }
 watch(() => [props.source, props.svg], () => void close())
 onMounted(async () => {
-  dialog.value?.showModal()
   try { chart.value = await officeDiagram(props.source, props.svg, props.background) }
   catch (e) { failure.value = (e as Error).message }
 })
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="分享与交付" @cancel.prevent="close" @close="$emit('close')" @keydown.stop>
+  <dialog v-modal ref="dialog" aria-label="分享与交付" @cancel.prevent="close" @close="$emit('close')" @keydown.stop>
     <header><FileOutput :size="21" /><h2>分享与交付</h2>
       <nav aria-label="交付格式">
         <button type="button" :aria-pressed="format === 'html'" @click="format = 'html'"><Globe :size="16" />交互 HTML</button>

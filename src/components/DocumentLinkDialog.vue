@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { Check, ChevronRight, FileText, Link2, Link2Off, Plus, Search, X } from '@lucide/vue'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { diagramRef, linkAnchor, linkTarget, type DocumentLink } from '../utils/documentLinks'
@@ -82,11 +82,10 @@ async function save(remove = false) {
   else if (ok) emit('saved', remove ? '已解除关联，目标文档保留。' : '已关联「' + title + '」，选中节点即可打开。')
   else error.value = '保存失败，请检查文档或图表是否已变更，再重新打开。'
 }
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="document-link-title" @keydown.stop @close="emit('close')" @cancel="busy && $event.preventDefault()">
+  <dialog v-modal ref="dialog" aria-labelledby="document-link-title" @keydown.stop @close="emit('close')" @cancel="busy && $event.preventDefault()">
     <header>
       <Link2 :size="20" /><h2 id="document-link-title">{{ previous ? '管理文档关联' : '子流程与关联文档' }}</h2>
       <button type="button" aria-label="关闭文档关联" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>

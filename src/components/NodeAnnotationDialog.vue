@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { useModal } from '../composables/useLazyDialog'
 import { StickyNote } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { normalizeNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 const props = defineProps<{ source: string; target: { id: string; label: string; value: NodeAnnotation | null; original: string } }>()
 const emit = defineEmits<{ apply: [id: string, value: NodeAnnotation]; close: [] }>()
-const dialog = useModal()
+const dialog = ref<HTMLDialogElement>()
 const { id, label, value, original } = props.target
 const annotation = ref<NodeAnnotation>({ ...(value ?? { note: '', url: '' }) })
 const error = ref('')
@@ -20,7 +19,7 @@ function save() {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="node-note-title" @close="emit('close')">
+  <dialog v-modal ref="dialog" aria-labelledby="node-note-title" @close="emit('close')">
     <form class="node-options" @submit.prevent="save">
       <h3 id="node-note-title"><StickyNote :size="19" aria-hidden="true" />备注与链接</h3>
       <p class="node-title">{{ label }}</p>

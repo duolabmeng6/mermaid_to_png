@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Check, Globe, LoaderCircle, Sparkles, X } from '@lucide/vue'
 import { useAiGeneration } from '../composables/useAiGeneration'
 import { renderMermaidDiagram } from '../composables/useMermaidRenderer'
@@ -60,11 +60,10 @@ async function accept() {
     error.value = '无法安全应用修改，请重新选择节点后再试。'
   }
 }
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="AI 修改选中内容" :class="{ comparing: proposal }" @close="stop(); $emit('close')" @keydown.stop>
+  <dialog v-modal ref="dialog" aria-label="AI 修改选中内容" :class="{ comparing: proposal }" @close="stop(); $emit('close')" @keydown.stop>
     <header>
       <Sparkles :size="19" /><h2>AI 修改选中内容</h2>
       <button type="button" class="button close" aria-label="关闭选区修改" @click="dialog?.close()"><X :size="18" /></button>

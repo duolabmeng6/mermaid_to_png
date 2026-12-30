@@ -1,22 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { FileArchive, Download, X } from '@lucide/vue'
 import type { BatchItem } from '../utils/batchScope'
 
 const props = defineProps<{ items: BatchItem[]; fenceLine?: number }>()
 const emit = defineEmits<{ confirm: [sources: string[]]; cancel: []; locate: [] }>()
-const modal = ref<HTMLDialogElement>()
 const expanded = ref(props.items.map(item => item.expanded))
 const revealed = computed(() => props.items.reduce((sum, item, i) =>
   sum + (expanded.value[i] ? (item.total ?? 0) - (item.count ?? 0) : 0), 0))
 function download() {
   emit('confirm', props.items.map((item, i) => expanded.value[i] && item.full ? item.full : item.visible))
 }
-onMounted(() => modal.value?.showModal())
 </script>
 
 <template>
-  <dialog class="batch-scope" ref="modal" aria-labelledby="zip-title" @cancel.prevent="emit('cancel')">
+  <dialog v-modal class="batch-scope" aria-labelledby="zip-title" @cancel.prevent="emit('cancel')">
     <header>
       <FileArchive :size="21" />
       <h2 id="zip-title">确认 ZIP 导出范围</h2>

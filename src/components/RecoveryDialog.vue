@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
 import { History } from '@lucide/vue'
 import { usePreviewImages } from '../composables/usePreviewImages'
 import type { DocumentSettings } from '../utils/workDocuments'
 
 const props = defineProps<{ source: string; settings: DocumentSettings }>()
 const emit = defineEmits<{ close: []; restore: [] }>()
-const modal = ref<HTMLDialogElement>()
 const { image, error } = usePreviewImages(() => props.source, () => props.settings)
-onMounted(() => modal.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="modal" aria-labelledby="recovery-title" @close="emit('close')">
+  <dialog v-modal aria-labelledby="recovery-title" @close="emit('close')">
     <h3 id="recovery-title"><History :size="19" />上次可用版</h3>
     <p>恢复时只替换出错的这张图，可撤销。关联的文档会按原设置同步。</p>
     <section>

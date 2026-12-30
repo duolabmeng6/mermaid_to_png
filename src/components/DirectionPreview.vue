@@ -16,7 +16,6 @@ const images = ref<Partial<Record<Direction,string>>>({})
 const cancel = new AbortController()
 watch(() => [props.source, props.theme, props.sizing, props.background], () => dialog.value?.close())
 onMounted(async () => {
-  dialog.value?.showModal()
   const signal = cancel.signal
   for (const {id} of directions) {
     if (signal.aborted) return
@@ -36,7 +35,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="比较排版方向" @close="emit('close')" @keydown.stop>
+  <dialog v-modal ref="dialog" aria-label="比较排版方向" @close="emit('close')" @keydown.stop>
     <h3>比较排版方向</h3>
     <p>预览当前流程图。应用后会更新本文档的排版设置，源码保持不变。</p>
     <div class="directions">

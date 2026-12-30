@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Eye, ShieldCheck, X } from '@lucide/vue'
 import { buildChatMessages, type ChatTurn, type DiagramReference } from '../utils/aiDiagram'
 import { DEFAULT_SYSTEM_PROMPT } from '../utils/aiPrompt'
@@ -21,7 +21,6 @@ const preview = computed(() => {
     return { messages, data, canInclude }
   } catch (error) { return { error: (error as Error).message } }
 })
-onMounted(() => dialog.value?.showModal())
 // Consent is valid for this preview of this graph and endpoint only.
 watch([() => props.reference, () => props.host, () => props.model, () => props.systemPrompt], () => { include.value = false })
 function confirm() {
@@ -32,7 +31,7 @@ function confirm() {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="payload-title" class="payload" @close="emit('close')">
+  <dialog v-modal ref="dialog" aria-labelledby="payload-title" class="payload" @close="emit('close')">
     <header><Eye :size="17"/><strong id="payload-title">预览发送内容</strong>
       <button type="button" aria-label="关闭发送预览" @click="dialog?.close()"><X :size="18"/></button>
     </header>

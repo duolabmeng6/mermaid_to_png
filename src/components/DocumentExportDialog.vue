@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
 import { ArrowDownToLine, FileJson, ShieldCheck, X } from '@lucide/vue'
 import type { SharingOptions } from '../utils/documentSharing'
 
 defineProps<{ title: string; options: SharingOptions }>()
 const emit = defineEmits<{ cancel: []; download: [share: boolean] }>()
-const dialog = ref<HTMLDialogElement>()
-onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="dialog" class="export-review" aria-labelledby="document-export" @cancel.prevent="emit('cancel')">
+  <dialog v-modal class="export-review" aria-labelledby="document-export" @cancel.prevent="emit('cancel')">
     <header>
       <h3 id="document-export">导出可编辑文档</h3>
       <button type="button" aria-label="取消导出" @click="emit('cancel')"><X :size="18" /></button>

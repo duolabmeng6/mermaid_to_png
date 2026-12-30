@@ -58,7 +58,6 @@ const images = import.meta.glob<string>('../assets/examples/*.webp', {
   eager: true, import: 'default', query: '?url',
 })
 onMounted(() => {
-  dialog.value?.showModal()
   if (!resume || !samples.value) return
   samples.value.scrollTop = resume.scroll
   const card = samples.value.querySelector<HTMLButtonElement>('[aria-current="true"]')
@@ -77,7 +76,7 @@ function choose(item: DiagramExample) {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="gallery-heading" @close="emit('close')">
+  <dialog v-modal ref="dialog" aria-labelledby="gallery-heading" @close="emit('close')">
     <header>
       <LayoutGrid :size="20" /><h2 id="gallery-heading">快速示例</h2>
       <small role="status">{{ group === '全部' && !query ? '' : filtered.length + ' / ' }}{{ gallery.length }} 个示例</small>

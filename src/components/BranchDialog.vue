@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowRight, GitBranch, Plus, Waypoints } from '@lucide/vue'
 import { flowchartStructure } from '../utils/editFlowchartNode'
 import { connectionChoices } from '../utils/flowReview'
@@ -27,7 +27,6 @@ const end = computed(() => linking.value ? choices.value.find(item => item.value
 const valid = computed(() => condition.value.trim() && end.value && !busy.value)
 const repeated = computed(() => condition.value.trim() && graph.value.edges.some(edge =>
   edge.from === props.from && edge.label.trim() === condition.value.trim()))
-onMounted(() => dialog.value?.showModal())
 watch(() => props.source, () => dialog.value?.close())
 async function submit() {
   if (!valid.value) return
@@ -49,7 +48,7 @@ function enter(event: KeyboardEvent) {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="自定义分支" @close="emit('close')" @keydown.stop @cancel="busy && $event.preventDefault()">
+  <dialog v-modal ref="dialog" aria-label="自定义分支" @close="emit('close')" @keydown.stop @cancel="busy && $event.preventDefault()">
     <form class="node-options" @submit.prevent="submit">
       <h3><GitBranch :size="20" />自定义分支</h3>
       <div class="route">

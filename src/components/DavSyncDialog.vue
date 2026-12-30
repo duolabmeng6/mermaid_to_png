@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import { Cloud, CloudUpload, Download, FileText, Link2Off, Monitor, Split, X } from '@lucide/vue'
 import type { DavSync, Resolution, RestoreCheck } from '../composables/useDavSync'
@@ -49,7 +49,6 @@ function download(doc: WorkDocument, label: string) {
   const title = doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
   saveBlob(new Blob([serializeWorkDocument(doc)], { type: 'application/json' }), title + '-' + label + DOCUMENT_EXTENSION)
 }
-onMounted(() => dialog.value?.showModal())
 watch(decision, value => {
   if (tabs && value) warning.value = '其他标签页又保存了修改，已更新比较内容，请重新核对。'
 })
@@ -91,7 +90,7 @@ async function submit() {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="sync-title" :class="{ compare: action === 'compare' || tabs || review }" class="sync-dialog"
+  <dialog v-modal ref="dialog" aria-labelledby="sync-title" :class="{ compare: action === 'compare' || tabs || review }" class="sync-dialog"
     @close="emit('close')" @cancel="busy && $event.preventDefault()">
     <form @submit.prevent="submit">
       <header>
