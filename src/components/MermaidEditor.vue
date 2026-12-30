@@ -59,8 +59,11 @@ function locateLine(number: number, keepFocus = false) {
   if (!keepFocus) target.focus({ preventScroll: true })
   else start = end - value.slice(start, end).trimStart().length
   target.setSelectionRange(start, end)
-  target.scrollTop = Math.max(0, (number - 1) * lineHeight - target.clientHeight / 3)
-  target.scrollLeft = 0
+  const top = (number - 1) * lineHeight + 17
+  const { scrollTop, clientHeight } = target
+  if (top < scrollTop || top + lineHeight > scrollTop + clientHeight)
+    target.scrollTop = Math.max(0, top - clientHeight / 3)
+  if (target.scrollLeft) target.scrollLeft = 0
 }
 // Remote text starts a new local editing session. A normal undo must never
 // turn a received revision into an outgoing edit on this computer.

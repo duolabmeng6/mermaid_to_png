@@ -776,7 +776,9 @@ function handlePreviewPointerDown(event: PointerEvent) {
   event.preventDefault()
 }
 
+let clickRevision = 0
 function handlePreviewClick(event: MouseEvent) {
+  const revision = ++clickRevision
   if (connectionMode.value || !isDiagramInteractionCurrent() || !(event.target instanceof Element)) return
   if (suppressNextDragClick) {
     suppressNextDragClick = false
@@ -810,7 +812,13 @@ function handlePreviewClick(event: MouseEvent) {
   } else {
     setNodeSelection(nodeId)
   }
-  node.focus({ preventScroll: true })
+  // Pointerdown already focused the node. For click-only input, focus just
+  // the final selection, without stealing focus from a newly opened editor.
+  const active = document.activeElement
+  if (node !== active) queueMicrotask(() => {
+    if (revision === clickRevision && active === document.activeElement && node.isConnected)
+      node.focus({ preventScroll: true })
+  })
 }
 
 function toggleMode(mode: DragMode) {

@@ -186,5 +186,22 @@ await studio(async ({ page, editor, node, ready, button, shot }) => {
       assert.ok((await gutter(5005)).includes(5004))
     }
   }
+  // Changing the selection between visible lines must not recenter the editor.
+  await editor.fill('说明\n'.repeat(55) + '~~~mermaid\nflowchart TD\nA[收件]\nB[分拣]\nC[签收]\nA --> B --> C\n~~~\n' + '附录\n'.repeat(60))
+  await node('A').filter({ hasText: '收件' }).click()
+  const top = await editor.evaluate(el => el.scrollTop)
+  assert.ok(top > 0)
+  for (const id of ['B', 'C']) {
+    await node(id).click()
+    assert.equal(await editor.evaluate(el => el.scrollTop), top)
+    assert.ok(await node(id).evaluate(el => el === document.activeElement))
+  }
+  await page.locator('.diagram').evaluate(el => {
+    for (const id of ['B', 'C', 'A']) el.querySelector('g.is-node-editable[data-id="' + id + '"]').dispatchEvent(
+      new MouseEvent('click', { bubbles: true, button: 0 }))
+  })
+  assert.ok(await node('A').evaluate(el => el === document.activeElement))
+  assert.equal(await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'A[收件]')
+  await shot('source-selection')
   console.log('Source editing, multiline Tab, large input, undo/redo and line numbers OK')
 })
