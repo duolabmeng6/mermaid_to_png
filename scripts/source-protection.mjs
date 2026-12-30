@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { launch } from './launch.mjs'
+import { checkActionContrast } from './studio.mjs'
 import { app, base, calls, password, server, username, storedDoc } from './dav-fixture.mjs'
 
 const browser = await launch()
@@ -123,6 +124,8 @@ try {
   assert.match(await modal.innerText(), /2 张图和正文/)
   assert.match(await modal.innerText(), /自动同步/)
   await shot('clear')
+  await checkActionContrast(modal.getByRole('button', { name: '取消' }))
+  await checkActionContrast(modal.getByRole('button', { name: '确认清空' }))
   await page.keyboard.press('Escape')
   await idle()
   assert.equal(await editor.inputValue(), source)

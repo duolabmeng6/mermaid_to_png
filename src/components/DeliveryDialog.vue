@@ -65,7 +65,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" aria-label="分享与交付" @cancel.prevent="close" @close="$emit('close')" @keydown.stop>
+  <dialog v-modal class="tool-dialog" ref="dialog" aria-label="分享与交付" @cancel.prevent="close" @close="$emit('close')" @keydown.stop>
     <header><FileOutput :size="21" /><h2>分享与交付</h2>
       <nav aria-label="交付格式">
         <button type="button" :aria-pressed="format === 'html'" @click="format = 'html'"><Globe :size="16" />交互 HTML</button>
@@ -78,7 +78,7 @@ onMounted(async () => {
         </button>
       </nav>
       <span>只导出当前图 · 文件保存在本机</span>
-      <button type="button" class="close" aria-label="关闭分享与交付" @click="close"><X :size="19" /></button>
+      <button type="button" class="dialog-close" aria-label="关闭分享与交付" @click="close"><X :size="19" /></button>
     </header>
     <div v-if="unsaved" role="alert" class="unsaved">
       未能保存 SOP 草稿，请先下载或重试。
@@ -126,23 +126,17 @@ onMounted(async () => {
 .unsaved { background: #fff2e4; color: #8c4112; padding: 9px 20px; }
 .unsaved button { background: white; border: var(--line); color: inherit; border-radius: 7px; padding: 5px 10px; }
 aside p.scope { background: #f1f4ff; color: #3d4da7; padding: 10px 12px; border-radius: 9px; }
-dialog { padding: 0; width: min(1170px, 95vw); height: min(780px, 94dvh); border: var(--line); border-radius: 18px;
-  box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; white-space: normal; }
+dialog { width: min(1170px, 95vw); height: min(780px, 94dvh); font-size: 13px; }
 dialog[open] { display: flex; flex-direction: column; }
-header, footer, .format, .caption, .safe, .working, label, .filename span, .close { display: flex; align-items: center; gap: 9px; }
-header, footer { padding: 14px 20px; }
-header { border-bottom: var(--line); color: var(--primary-strong); }
-h2 { margin: 0 8px 0 0; font-size: 18px; color: var(--text-primary); }
+.format, .caption, .safe, .working, label, .filename span { display: flex; align-items: center; gap: 9px; }
 header span, footer span, p, .caption span, .filename b { color: var(--text-secondary); }
-.close { margin-left: auto; padding: 6px; border: none; background: transparent; color: var(--text-secondary); border-radius: 8px; }
-.close:hover { background: var(--surface-hover); }
 nav, nav button { display: flex; align-items: center; gap: 6px; }
 nav { background: #f1f4fa; border-radius: 10px; padding: 4px; margin-right: auto; }
 nav button { font: 600 13px var(--font-sans); border: 0; border-radius: 8px; padding: 7px 14px; color: var(--text-secondary); background: transparent; }
 nav button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 2px 6px #222d5012; }
 nav button:hover:enabled { color: var(--primary-strong); }
 nav button:disabled { opacity: .55; cursor: default; }
-header .close { margin-left: 12px; }
+.dialog-close { margin-left: 12px; }
 main { flex: 1; min-height: 0; display: flex; }
 aside { flex: none; width: 276px; border-right: var(--line); padding: 20px; overflow: auto; }
 .format { color: var(--primary-strong); font-size: 15px; }
@@ -160,7 +154,6 @@ input[type=checkbox] { margin: 0; accent-color: var(--primary-strong); width: 16
 .caption span { font-weight: 400; font-size: 12px; }
 iframe, .working { flex: 1; width: 100%; border: var(--line); border-radius: 11px; background: white; }
 .working { justify-content: center; }
-footer { border-top: var(--line); }
 footer span { flex: 1; }
 [role=alert] { color: #ad4218; }
 </style>

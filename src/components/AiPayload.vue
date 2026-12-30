@@ -31,14 +31,14 @@ function confirm() {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" aria-labelledby="payload-title" class="payload" @close="emit('close')">
-    <header><Eye :size="17"/><strong id="payload-title">预览发送内容</strong>
-      <button type="button" aria-label="关闭发送预览" @click="dialog?.close()"><X :size="18"/></button>
+  <dialog v-modal ref="dialog" aria-labelledby="payload-title" class="tool-dialog payload" @close="emit('close')">
+    <header><Eye :size="17"/><h2 id="payload-title">预览发送内容</h2>
+      <button class="dialog-close push-end" type="button" aria-label="关闭发送预览" @click="dialog?.close()"><X :size="18"/></button>
     </header>
     <section>
       <p class="destination">{{ host }} · {{ model }}</p>
       <div v-if="preview.error" role="alert">{{ preview.error }}
-        <button v-if="include" type="button" @click="include = false">取消附带资料</button>
+        <button class="button button--secondary" v-if="include" type="button" @click="include = false">取消附带资料</button>
       </div>
       <template v-else-if="preview.messages">
         <div class="scope" :class="{ included: include }">
@@ -59,7 +59,7 @@ function confirm() {
         </details>
       </template>
     </section>
-    <footer>
+    <footer class="dialog-actions">
       <button type="button" @click="dialog?.close()">返回编辑</button>
       <button type="button" class="primary" :disabled="!prompt.trim() || !!preview.error" @click="confirm">{{ include ? '附带资料并发送' : '确认发送' }}</button>
     </footer>
@@ -67,16 +67,8 @@ function confirm() {
 </template>
 
 <style scoped>
-.payload { width: min(590px, 90vw); padding: 0; font: 13px/1.6 var(--font-sans); overflow-wrap: anywhere; }
-header, footer, .scope p, label { display: flex; gap: 8px; align-items: center; }
-header, footer { padding: 14px 20px; }
-header { font-size: 16px; border-bottom: var(--line); }
-header button { border: none; margin-left: auto; display: grid; padding: 4px; }
-footer { justify-content: flex-end; border-top: var(--line); }
-button { background: white; color: var(--text-secondary); font: inherit; font-weight: 600; border: var(--line-strong); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
-button:hover { background: var(--surface-hover); }
-.primary { background: var(--primary-strong); color: white; }
-.primary:disabled { opacity: .55; cursor: default; }
+.payload { width: min(590px, 90vw); font: 13px/1.6 var(--font-sans); overflow-wrap: anywhere; }
+.scope p, label { display: flex; gap: 8px; align-items: center; }
 section { max-height: min(58vh, 540px); overflow: auto; padding: 16px 20px; }
 p, pre { margin: 0; }
 .destination { font-weight: 600; }

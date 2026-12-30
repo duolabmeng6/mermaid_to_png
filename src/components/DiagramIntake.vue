@@ -71,10 +71,10 @@ async function save(copy: boolean) {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" :aria-label="heading" @keydown.stop @paste.capture="saving && $event.stopImmediatePropagation()"
+  <dialog v-modal class="tool-dialog" ref="dialog" :aria-label="heading" @keydown.stop @paste.capture="saving && $event.stopImmediatePropagation()"
     @drop.capture.prevent="saving && $event.stopImmediatePropagation()" @dragover.prevent @close="$emit('close')" @cancel="saving && $event.preventDefault()">
     <header><slot name="icon" /><h2>{{ heading }}</h2><span>{{ instruction }}</span>
-      <button type="button" aria-label="关闭" class="close" :disabled="saving" @click="dialog?.close()"><X :size="19" /></button>
+      <button type="button" aria-label="关闭" class="dialog-close push-end" :disabled="saving" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <div class="panes">
       <section class="input"><slot :saving="saving" :confirming="confirming" /></section>
@@ -112,16 +112,12 @@ async function save(copy: boolean) {
 </template>
 
 <style scoped>
-dialog { padding: 0; width: min(1010px, 94vw); height: min(676px, 93dvh); border: var(--line); border-radius: 18px;
-  box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; }
+dialog { width: min(1010px, 94vw); height: min(676px, 93dvh); font-size: 13px; }
 dialog[open] { display: flex; flex-direction: column; }
-header, footer, .bar, label, .toggle, .close { display: flex; align-items: center; gap: 9px; }
-header, footer { padding: 16px 22px; }
-header { border-bottom: var(--line); color: var(--primary-strong); }
-h2 { margin: 0 6px 0 0; font-size: 18px; color: var(--text-primary); }
+.bar, label, .toggle { display: flex; align-items: center; gap: 9px; }
 header span, footer span, label, .empty { color: var(--text-secondary); }
-.close, .toggle { margin-left: auto; padding: 6px; border: none; background: transparent; color: var(--text-secondary); border-radius: 8px; }
-.close:hover, .toggle:hover { background: var(--surface-hover); color: var(--primary-strong); }
+.toggle { margin-left: auto; padding: 6px; border: none; background: transparent; color: var(--text-secondary); border-radius: 8px; }
+.toggle:hover { background: var(--surface-hover); color: var(--primary-strong); }
 .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; padding: 18px 22px; gap: 18px; }
 section { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .input { gap: 12px; overflow-y: auto; }
@@ -130,7 +126,6 @@ section { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 pre { white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; flex: 1; margin: 0; padding: 14px; font: 13px/1.6 ui-monospace, monospace; }
 .empty, .canvas { flex: 1; }
 .empty { display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; gap: 12px; padding: 26px; line-height: 1.8; }
-footer { border-top: var(--line); justify-content: flex-end; }
 footer span, label { margin-right: auto; }
 label input { width: 258px; height: 34px; border: var(--line-strong); border-radius: 9px; padding: 6px 10px; color: var(--text-primary); }
 [role="alert"] { margin: 0 22px 14px; padding: 9px 12px; color: #ad4218; background: #fff4e9; border-radius: 9px; }

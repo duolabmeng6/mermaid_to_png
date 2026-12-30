@@ -78,13 +78,13 @@ function choose(item: DiagramExample) {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" aria-labelledby="gallery-heading" @close="emit('close')">
+  <dialog v-modal class="tool-dialog" ref="dialog" aria-labelledby="gallery-heading" @close="emit('close')">
     <header>
       <LayoutGrid :size="20" /><h2 id="gallery-heading">快速示例</h2>
       <small role="status">{{ group === '全部' && !query ? '' : filtered.length + ' / ' }}{{ gallery.length }} 个示例</small>
       <div v-if="group === '中文案例'" class="kind"><StudioSelect v-model="kind" :options="kindsMenu" label="案例图表类型" /></div>
       <label><Search :size="16"/><input v-model="query" type="search" aria-label="搜索示例" placeholder="搜索图表或语法" autofocus /></label>
-      <button aria-label="关闭示例库" type="button" @click="dialog?.close()"><X :size="19" /></button>
+      <button class="dialog-close" aria-label="关闭示例库" type="button" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <nav aria-label="示例分类">
       <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="selectGroup(name)">{{ name }}<span>{{ items.length }}</span></button>
@@ -102,16 +102,14 @@ function choose(item: DiagramExample) {
 </template>
 
 <style scoped>
-dialog { width: min(1020px, 92vw); padding: 0; border: var(--line); border-radius: 18px; color: var(--text-primary); box-shadow: 0 24px 80px #18204936; }
-header, nav, label, strong, button { display: flex; align-items: center; gap: 9px; }
-header { padding: 20px 24px 14px; color: var(--primary-strong); }
-h2 { font-size: 18px; color: var(--text-primary); margin: 0; }
+dialog { width: min(1020px, 92vw); }
+nav, label, strong, button:where(:not(.dialog-close)) { display: flex; align-items: center; gap: 9px; }
 .kind { width: 180px; margin-left: 12px; }
 label { margin-left: auto; border: var(--line); padding: 8px 12px; border-radius: 9px; color: var(--text-muted); }
 label:focus-within { border-color: var(--primary); }
 input { border: none; outline: none; font: inherit; }
-button { background: transparent; font: 550 13px var(--font-sans); border: none; color: var(--text-secondary); cursor: pointer; padding: 8px 12px; border-radius: 8px; }
-button:hover, button[aria-pressed=true] { color: var(--primary-strong); background: #eeefff; }
+button:where(:not(.dialog-close)) { background: transparent; font: 550 13px var(--font-sans); border: none; color: var(--text-secondary); cursor: pointer; padding: 8px 12px; border-radius: 8px; }
+nav button:hover, button[aria-pressed=true] { color: var(--primary-strong); background: #eeefff; }
 nav button { gap: 5px; padding-inline: 9px; }
 nav span { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
 nav { padding: 0 24px 14px; gap: 4px; flex-wrap: wrap; }
@@ -123,7 +121,7 @@ img { display: block; width: 100%; height: 144px; object-fit: contain; padding: 
 strong { padding: 11px 12px; text-align: left; min-height: 56px; justify-content: space-between; border-top: var(--line); }
 small { flex: none; }
 small, footer { color: var(--text-muted); font: 400 12px var(--font-sans); }
-footer { padding: 12px 24px; }
+footer { padding-block: 12px; justify-content: flex-start; }
 p { grid-column: 1/-1; margin: 60px auto; text-align: center; }
 p button { margin: 10px auto; color: var(--primary-strong); }
 </style>

@@ -55,28 +55,45 @@ dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(18 25 50 / 48%); overflow: hidden; }
 button, select, textarea { font-family: inherit; }
 
+/* Shared dialog frame. Only direct children participate, embedded previews keep their controls. */
+dialog.tool-dialog { padding: 0; white-space: normal; }
+:where(.tool-dialog) > :is(header, footer) { display: flex; align-items: center; gap: 9px; padding: 14px 20px; }
+.tool-dialog > header { border-bottom: var(--line); }
+.tool-dialog > header > svg { color: var(--primary-strong); }
+.tool-dialog > header > h2 { margin: 0; font-size: 17px; color: var(--text-primary); }
+:where(.tool-dialog) > footer { justify-content: flex-end; border-top: var(--line); }
+.dialog-close.push-end { margin-left: auto; }
+button.dialog-close {
+  display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0;
+  background: transparent; border: 0; border-radius: 9px; padding: 0; color: var(--text-secondary); cursor: pointer;
+}
+button.dialog-close:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
+
 /* The preview toolbar and its native dialogs share the same control states. */
-button.button {
+button.button, .dialog-actions > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px;
   padding: 0 10px; border: 1px solid transparent; border-radius: 9px; font: 550 13px/1 var(--font-sans);
   cursor: pointer;
   transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
-button.button:disabled { opacity: .46; cursor: not-allowed; }
-button.button--secondary {
+button.button:disabled, .dialog-actions > button:disabled, button.dialog-close:disabled { opacity: .46; cursor: not-allowed; }
+button.button--secondary, .dialog-actions > button:where(:not(.primary, .danger)) {
   color: var(--text-secondary); border-color: var(--border-strong); background: var(--surface);
   box-shadow: 0 1px 2px rgb(25 31 58 / 4%);
 }
-button.button--secondary:hover:enabled {
+button.button--secondary:hover:enabled, .dialog-actions > button:where(:not(.primary, .danger)):hover:enabled {
   color: var(--text-primary); border-color: #c8c4ee; background: var(--surface-hover);
 }
-button.button--primary {
-  color: white; border-color: #5253db; background: linear-gradient(135deg, #6769ee, #5553d8);
+button.button--primary, .dialog-actions > button.primary {
+  color: white; border-color: #5253db; background: linear-gradient(135deg, var(--primary), #5553d8);
   box-shadow: 0 5px 13px rgb(86 84 218 / 20%);
 }
-button.button--primary:hover:enabled {
+button.button--primary:hover:enabled, .dialog-actions > button.primary:hover:enabled {
   background: linear-gradient(135deg, #5c5ee5, #4b49cf); box-shadow: 0 7px 16px rgb(86 84 218 / 27%);
 }
+.dialog-actions > button.danger { color: white; background: #b82942; }
+.dialog-actions > button.danger:hover:enabled { background: #a11d34; }
+
 .node-options { display: grid; gap: 14px; }
 .node-options h3 { display: flex; align-items: center; gap: 9px; font-size: 18px; margin: 0; }
 .node-options h3 svg { color: var(--primary-strong); }

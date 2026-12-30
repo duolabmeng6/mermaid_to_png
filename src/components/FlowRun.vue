@@ -124,7 +124,7 @@ watch(steps, () => nextTick(() => {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" :class="{ expanded }" :aria-label="nested ? '子流程演练' : '流程演练'" @keydown.stop="key" @cancel="cancel" @close="$emit('close',!!complete && !error)">
+  <dialog v-modal class="tool-dialog" ref="dialog" :class="{ expanded }" :aria-label="nested ? '子流程演练' : '流程演练'" @keydown.stop="key" @cancel="cancel" @close="$emit('close',!!complete && !error)">
     <header>
       <span class="icon"><CirclePlay :size="20" /></span>
       <h2>{{ nested ? '子流程演练' : '流程演练' }}</h2><span class="title">{{ title }}</span>
@@ -135,7 +135,7 @@ watch(steps, () => nextTick(() => {
       <button type="button" class="button button--secondary" @click="expanded = !expanded">
         <Minimize2 v-if="expanded" :size="15" /><Maximize2 v-else :size="15" />{{ expanded ? '退出全屏' : '全屏演练' }}
       </button>
-      <button type="button" class="button close" :aria-label="nested ? '退出子流程' : '退出演练'" :title="nested ? '返回上级演练（Esc）' : '退出演练（Esc）'" @click="dialog?.close()"><X :size="19" /></button>
+      <button type="button" class="dialog-close" :aria-label="nested ? '退出子流程' : '退出演练'" :title="nested ? '返回上级演练（Esc）' : '退出演练（Esc）'" @click="dialog?.close()"><X :size="19" /></button>
     </header>
     <div v-if="error" class="error" role="alert">
       {{ error }}
@@ -210,20 +210,14 @@ watch(steps, () => nextTick(() => {
 </template>
 
 <style scoped>
-dialog { width: min(1320px, 94vw); height: min(860px, 91dvh); max-width: 100vw; max-height: 100dvh; padding: 0;
-  color: var(--text-primary); background: var(--surface); border: var(--line); border-radius: 18px;
-  box-shadow: 0 22px 90px #17254c40; font: 14px/1.5 var(--font-sans); overflow: hidden; }
+dialog { width: min(1320px, 94vw); height: min(860px, 91dvh); max-width: 100vw; max-height: 100dvh; font: 14px/1.5 var(--font-sans); overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
 .expanded { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
-header, footer, .legend, .legend span, .choice, .counter { display: flex; align-items: center; gap: 9px; }
-header { padding: 14px 20px; border-bottom: var(--line); }
-h2, h3, p { margin: 0; }
-h2 { font-size: 17px; }
+footer, .legend, .legend span, .choice, .counter { display: flex; align-items: center; gap: 9px; }
+h3, p { margin: 0; }
 .icon { color: var(--primary-strong); background: #eeefff; border-radius: 11px; width: 36px; height: 36px; display: grid; place-items: center; }
 .title { margin: 0 auto 0 6px; border-left: var(--line-strong); padding-left: 14px; color: var(--text-muted);
   min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.close { background: transparent; color: var(--text-secondary); padding: 0 6px; }
-.close:hover { background: var(--surface-hover); }
 .main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr clamp(330px, 29vw, 420px); }
 .left { display: grid; grid-template-rows: 1fr 46px; min-height: 0; min-width: 0; }
 .legend { padding: 0 20px; font-size: 12px; gap: 18px; color: var(--text-secondary); border-top: var(--line); }

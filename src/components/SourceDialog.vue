@@ -64,11 +64,11 @@ function back() {
 </script>
 
 <template>
-  <dialog v-modal class="source-dialog" :class="{ compact: confirming, comparing: mode === 'history' && history.length && !confirming }" ref="dialog" aria-labelledby="source-title"
+  <dialog v-modal class="tool-dialog source-dialog" :class="{ compact: confirming, comparing: mode === 'history' && history.length && !confirming }" ref="dialog" aria-labelledby="source-title"
     @cancel.prevent="!busy && back()" @close="emit('close')">
     <header>
       <h2 id="source-title">{{ title }}</h2>
-      <button type="button" class="close" aria-label="关闭窗口" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>
+      <button type="button" class="dialog-close push-end" aria-label="关闭窗口" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>
     </header>
     <main v-if="confirming">
       <p>将{{ mode === 'clear' ? '清空' : '替换' }}「<strong>{{ doc.title }}</strong>」的全部源码<span v-if="count > 1">，包括 {{ count }} 张图和正文</span>。</p>
@@ -86,7 +86,7 @@ function back() {
       <p class="hint">「{{ doc.title }}」的最近 {{ REVISION_LIMIT }} 份不同源码，仅保留在{{ documents.temporary.value ? '当前页面' : '此浏览器' }}。不含排版设置，不随文档导出或同步。</p>
       <div v-if="history.length" class="columns versions">
         <div class="entries">
-          <button v-for="(item, i) in history" :key="i" :aria-pressed="selected === i" @click="selected = i">
+          <button class="button button--secondary" v-for="(item, i) in history" :key="i" :aria-pressed="selected === i" @click="selected = i">
             <strong>{{ item.reason }}</strong><span>{{ revisionTime(item.at) }}</span>
           </button>
         </div>
@@ -107,7 +107,7 @@ function back() {
       <div v-else class="empty"><History :size="32"/>还没有保存的版本。清空或替换前会自动保留一份。</div>
     </main>
     <p v-if="warning" class="warning" role="alert">{{ warning }}</p>
-    <footer>
+    <footer class="dialog-actions">
       <button v-if="example && !converted && !confirming" class="browse" type="button" :disabled="busy"
         @click="dialog?.close(); emit('gallery')"><ArrowLeft :size="15" />{{ draft === example.code ? '返回示例库' : '放弃试改并返回示例库' }}</button>
       <button ref="cancel" type="button" :disabled="busy" @click="back">{{ example && !confirming ? '回到原稿' : confirming ? '取消' : '关闭' }}</button>
@@ -123,35 +123,24 @@ function back() {
 </template>
 
 <style scoped>
-.source-dialog { width: min(910px, 92vw); padding: 0; font-size: 14px; }
+.source-dialog { width: min(910px, 92vw); font-size: 14px; }
 .compact { width: min(470px, 92vw); }
-header, footer, .safe, button { display: flex; align-items: center; gap: 8px; }
-header, footer { padding: 16px 22px; }
-h2 { margin: 0; font-size: 17px; }
-header { border-bottom: var(--line); justify-content: space-between; }
 main { padding: 20px 22px; line-height: 1.7; color: var(--text-secondary); overflow-wrap: anywhere; }
 p { margin: 0; }
 p + p { margin-top: 14px; }
-.safe { font-size: 13px; color: #067456; background: #edf9f4; padding: 10px; border-radius: 8px; }
+.safe { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #067456; background: #edf9f4; padding: 10px; border-radius: 8px; }
 .hint, .entries span { color: var(--text-muted); font-size: 13px; }
 .cloud, .warning { color: #b44325; }
 .warning { padding: 0 22px 16px; }
-footer { flex-wrap: wrap; border-top: var(--line); justify-content: flex-end; }
-button { border: var(--line-strong); font: inherit; font-size: 13px; font-weight: 600; padding: 8px 13px; color: var(--text-secondary); border-radius: 8px; background: white; cursor: pointer; }
+footer { flex-wrap: wrap; }
 .browse { margin-right: auto; color: var(--primary-strong); }
-button:first-child, .close { border-color: transparent; }
-.close { padding: 6px; }
-button:hover:enabled { background: var(--surface-hover); }
-.primary, .primary:hover:enabled { background: var(--primary-strong); color: white; }
-.danger, .danger:hover:enabled { background: #be3148; color: white; }
-button:disabled { opacity: .5; cursor: default; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); height: min(380px, 53vh); margin-top: 14px; gap: 14px; }
 .comparing { width: min(1130px, 94vw); }
 .versions { grid-template-columns: 192px minmax(0, 1fr); }
 .versions:has(.visual) { height: min(640px, calc(94dvh - 204px)); }
 textarea { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: var(--line); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
 .entries { overflow: auto; padding-right: 6px; }
-.entries button { display: grid; width: 100%; justify-items: start; border-color: transparent; gap: 3px; margin-bottom: 4px; }
+.entries button { display: grid; justify-content: start; box-shadow: none; padding-block: 8px; width: 100%; justify-items: start; border-color: transparent; gap: 3px; margin-bottom: 4px; }
 .entries span { font-size: 12px; font-weight: 400; }
 .entries [aria-pressed=true] { background: #f0f0ff; color: var(--primary-strong); }
 .empty { display: grid; gap: 14px; justify-items: center; padding: 42px 0; color: var(--text-muted); }

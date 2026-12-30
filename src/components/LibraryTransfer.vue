@@ -31,7 +31,7 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
     <header>
       <span class="symbol"><Upload v-if="incoming" :size="19" /><Download v-else :size="19" /></span>
       <h3 id="transfer-title">{{ incoming ? '导入全部文档' : '导出全部文档' }}</h3>
-      <button type="button" class="icon" aria-label="关闭" :disabled="busy" @click="dialog?.close()"><X :size="18" /></button>
+      <button type="button" class="dialog-close" aria-label="关闭" :disabled="busy" @click="dialog?.close()"><X :size="18" /></button>
     </header>
     <template v-if="incoming && plan">
       <div class="summary">
@@ -57,7 +57,7 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
       <div v-else class="warning">
         <p>本地 {{ library.documents.length }} 份文档将被替换，不会移入回收站。
           <template v-if="localDrafts">请先备份 SOP 草稿。</template>
-          <button type="button" class="link" :disabled="busy" @click="emit('download', true, true, !!localDrafts)">先导出本地副本{{ localDrafts ? '（含 SOP 草稿）' : '' }}</button>
+          <button type="button" class="button link" :disabled="busy" @click="emit('download', true, true, !!localDrafts)">先导出本地副本{{ localDrafts ? '（含 SOP 草稿）' : '' }}</button>
         </p>
         <label><input v-model="confirmed" type="checkbox" :disabled="busy" />我确认替换本地文档</label>
       </div>
@@ -78,7 +78,7 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
       <p>文件不包含 AI 设置、聊天记录或 WebDAV 连接信息。</p>
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <footer>
+    <footer class="dialog-actions">
       <button type="button" autofocus :disabled="busy" @click="dialog?.close()">取消</button>
       <button v-if="incoming" type="button" :class="mode === 'merge' ? 'primary' : 'danger'" :disabled="disabled" @click="emit('apply', mode)">
         {{ mode === 'merge' ? '合并导入' : '确认替换' }}
@@ -91,7 +91,7 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
 <style scoped>
 .library-transfer { width: min(468px, 92vw); max-height: 92dvh; overflow-y: auto; padding: 22px; }
 .workflow { background: #f2f5ff; padding: 12px; border-radius: 10px; color: var(--primary-strong); }
-header, .summary, label, footer, button { display: flex; align-items: center; gap: 10px; }
+header, .summary, label, footer { display: flex; align-items: center; gap: 10px; }
 h3 { font-size: 17px; margin: 0 auto 0 0; }
 header { margin-bottom: 16px; }
 .symbol { display: grid; place-content: center; width: 34px; height: 34px; border-radius: 10px; color: var(--primary-strong); background: #eeefff; }
@@ -111,11 +111,5 @@ input { margin: 0; accent-color: var(--primary-strong); }
 .warning p { margin: 0; color: #914326; }
 .error { color: #b82942; }
 footer { justify-content: flex-end; margin-top: 18px; }
-button { border-radius: 8px; background: white; border: var(--line-strong); padding: 8px 14px; cursor: pointer; font: 550 13px var(--font-sans); color: var(--text-secondary); }
-.icon { padding: 6px; border: 0; }
-.link { display: inline; padding: 0; border: 0; color: var(--primary-strong); background: transparent; }
-.primary, .danger { background: var(--primary-strong); color: white; border-color: transparent; }
-.danger { background: #b82942; }
-button:hover:enabled { filter: brightness(.93); }
-button:disabled { opacity: .5; cursor: not-allowed; }
+.link { display: inline; padding: 0; border: 0; color: var(--primary-strong); background: transparent; min-height: 0; }
 </style>

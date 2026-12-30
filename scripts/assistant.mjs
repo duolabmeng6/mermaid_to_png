@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { studio } from './studio.mjs'
+import { checkActionContrast, studio } from './studio.mjs'
 
 const stored = 'mermaid-image-studio:assistant:v1'
 const promptStore = 'mermaid-image-studio:assistant-prompt:v1'
@@ -182,6 +182,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   assert.ok(!JSON.stringify(await read()).includes(testKey))
   await click('预览发送内容')
   assert.equal(await previewRules(), customPrompt)
+  await checkActionContrast(payload.getByRole('button', { name: '确认发送' }))
   // Opening, typing, editing settings and inspecting the payload need no parser.
   const markdown = /\/AiMarkdown(?:-[\w-]+\.js|\.vue)(?:\?.*)?$/
   assert.ok(!await page.evaluate(pattern => performance.getEntriesByType('resource')
@@ -354,6 +355,12 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await editor.fill(annotated)
   await ready()
   await choose('引用当前图')
+  await draft.fill('')
+  await click('预览发送内容')
+  const disabled = payload.getByRole('button', { name: '确认发送' })
+  assert.ok(await disabled.isDisabled())
+  assert.equal(await disabled.evaluate(el => getComputedStyle(el).cursor), 'not-allowed')
+  await click('返回编辑')
   await draft.fill('新增节点')
   await click('预览发送内容')
   const defaultPrompt = await previewRules()

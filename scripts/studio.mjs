@@ -60,3 +60,26 @@ export async function reloadSaved(page, code, look) {
   }, { code, look })
   await page.reload()
 }
+
+// These actions have solid sRGB backgrounds or two-stop gradients. Check both ends.
+export async function checkActionContrast(button) {
+  await button.hover()
+  const ratios = await button.evaluate(async element => {
+    const luminance = rgb => {
+      const [r, g, b] = rgb.match(/\d+/g).map(value => {
+        const x = Number(value) / 255
+        return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4
+      })
+      return .05 + .2126 * r + .7152 * g + .0722 * b
+    }
+    await Promise.all(element.getAnimations().map(animation => animation.finished))
+    const { color, backgroundColor, backgroundImage } = getComputedStyle(element)
+    const text = luminance(color)
+    const fill = backgroundImage === 'none' ? backgroundColor : backgroundImage
+    return (fill.match(/rgb\([^)]+\)/g) ?? []).map(rgb => {
+      const ratio = luminance(rgb) / text
+      return Math.max(ratio, 1 / ratio)
+    })
+  })
+  assert.ok(ratios.length && Math.min(...ratios) >= 4.5, 'hover contrast ' + ratios)
+}

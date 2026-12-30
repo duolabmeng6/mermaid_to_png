@@ -89,7 +89,7 @@ async function submit() {
         <span class="symbol"><CloudUpload v-if="action === 'bind'" :size="19" />
           <Link2Off v-else-if="action === 'unlink'" :size="19" /><Split v-else :size="19" /></span>
         <h3 id="sync-title">{{ title[action] }}</h3>
-        <button type="button" class="quiet" :disabled="busy" aria-label="关闭" @click="dialog?.close()"><X :size="17" /></button>
+        <button type="button" class="dialog-close" :disabled="busy" aria-label="关闭" @click="dialog?.close()"><X :size="17" /></button>
       </header>
       <template v-if="action === 'bind'">
         <p v-if="cloud">「{{ cloud.title }}」会保留在本地，后续修改自动同步。</p>
@@ -125,7 +125,7 @@ async function submit() {
           </template>
           <template #heading="{ doc, other, title: label, index }">
             <h4><component :is="index && !tabs ? Cloud : Monitor" :size="15" />{{ label }}
-              <button type="button" class="quiet download" :aria-label="'下载' + label" :title="'下载完整' + label" @click="download(doc, label)">
+              <button type="button" class="button download" :aria-label="'下载' + label" :title="'下载完整' + label" @click="download(doc, label)">
                 <Download :size="14" />下载
               </button>
             </h4>
@@ -148,7 +148,7 @@ async function submit() {
         <p v-else class="hint">保留两份会让原文档继续关联远端版本，并打开一份独立的本地副本。</p>
       </template>
       <p v-if="warning" role="alert" class="warning">{{ warning }}</p>
-      <footer>
+      <footer class="dialog-actions">
         <template v-if="review">
           <button type="button" :disabled="busy" @click="dialog?.close()">返回</button>
           <button type="button" :disabled="busy" @click="keepLocal">仅保留本地</button>
@@ -182,16 +182,13 @@ async function submit() {
 </template>
 
 <style scoped>
-dialog {
-  width: min(458px, 90vw); padding: 22px 24px; border: var(--line); border-radius: 18px;
-  font: 400 13px/1.65 var(--font-sans); color: var(--text-primary); box-shadow: 0 30px 90px #181f4636;
-  white-space: normal; max-height: 90dvh; overflow: auto;
-}
-header, h4, footer, .name, .check, button, .symbol { display: flex; gap: 9px; align-items: center; }
+dialog { width: min(458px, 90vw); padding: 22px 24px; font: 400 13px/1.65 var(--font-sans); white-space: normal; max-height: 90dvh; overflow: auto; }
+header, h4, footer, .name, .check, .symbol { display: flex; gap: 9px; align-items: center; }
 h3, h4 { margin: 0; }
 h3 { font-size: 17px; flex: 1; }
 h4 { font-size: 13px; color: var(--primary-strong); margin-bottom: 9px; }
-.download { margin-left: auto; gap: 5px; font-size: 12px; padding: 3px 6px; min-height: 26px; color: var(--text-muted); }
+.download { margin-left: auto; gap: 5px; font-size: 12px; padding: 3px 6px; min-height: 26px; color: var(--text-muted); background: transparent; }
+.download:hover:enabled { background: var(--surface-hover); }
 .symbol { padding: 8px; background: #f0efff; color: var(--primary-strong); border-radius: 11px; }
 p { margin: 14px 0 18px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .field, .check { font-weight: 550; }
@@ -207,14 +204,6 @@ small, .hint, .folder { color: var(--text-muted); font-weight: 400; font-size: 1
 .hint { margin: 6px 0 0; }
 .warning { color: #995318; background: #fff4e3; border-radius: 9px; padding: 10px 12px; }
 footer { justify-content: flex-end; margin-top: 22px; }
-button { min-height: 34px; border-radius: 8px; padding: 5px 13px; font: 550 13px var(--font-sans); background: white; color: var(--text-secondary); border: var(--line-strong); cursor: pointer; }
-.quiet { border: none; padding: 6px; }
-button:hover:enabled { background: var(--surface-hover); }
-button:disabled { opacity: .6; cursor: default; }
-.primary, .danger { color: white; border-color: transparent; background: var(--primary-strong); }
-.primary:hover:enabled { background: #433fc3; }
-.danger { background: #b82942; }
-.danger:hover:enabled { background: #a11d34; }
 .compare { width: min(770px, 92vw); }
 .versions { margin: 14px 0; }
 .compare:has(.showing) { width: min(1050px, 92vw); }

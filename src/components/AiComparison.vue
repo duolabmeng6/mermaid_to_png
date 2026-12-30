@@ -16,9 +16,9 @@ const pairs = computed(() => pairedFlows(diff.value.before, diff.value.after))
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" class="comparison" :class="{ graphic: pairs.length }" aria-label="对比当前图" @close="emit('close')">
-    <header><Diff :size="18" />对比当前图
-      <button type="button" aria-label="关闭方案对比" @click="dialog?.close()"><X :size="18" /></button>
+  <dialog v-modal ref="dialog" class="tool-dialog comparison" :class="{ graphic: pairs.length }" aria-label="对比当前图" @close="emit('close')">
+    <header><Diff :size="18" /><h2>对比当前图</h2>
+      <button class="dialog-close push-end" type="button" aria-label="关闭方案对比" @click="dialog?.close()"><X :size="18" /></button>
     </header>
     <section>
       <div v-if="proposal.total || proposal.styleCount || proposal.custom.length" class="assets" :class="{ risk: proposal.loss }">
@@ -43,7 +43,7 @@ const pairs = computed(() => pairedFlows(diff.value.before, diff.value.after))
         </div>
       </details>
     </section>
-    <footer>
+    <footer class="dialog-actions">
       <span v-if="stale">原稿已变化，请另存或重新生成。</span>
       <button type="button" @click="dialog?.close()">返回</button>
       <button type="button" :disabled="busy" :class="{ primary: proposal.loss || stale }" @click="emit('apply', true)">另存为新文档</button>
@@ -55,17 +55,11 @@ const pairs = computed(() => pairedFlows(diff.value.before, diff.value.after))
 </template>
 
 <style scoped>
-.comparison { padding: 0; width: min(740px, 92vw); color: var(--text-primary); font: 13px/1.6 var(--font-sans); }
+.comparison { width: min(740px, 92vw); font: 13px/1.6 var(--font-sans); }
 .comparison.graphic { width: min(1080px, 92vw); }
 .visual { height: clamp(290px, 49dvh, 490px); margin: 8px 0; }
 .comparison[open] { display: flex; flex-direction: column; max-height: min(760px, 86dvh); }
-header, footer { display: flex; align-items: center; gap: 9px; padding: 14px 20px; }
-header { border-bottom: var(--line); font-size: 16px; font-weight: 650; }
-header button { margin-left: auto; border: 0; display: grid; padding: 5px; }
 section { overflow: auto; overscroll-behavior: contain; padding: 8px 22px; overflow-wrap: anywhere; }
-button { cursor: pointer; background: white; color: var(--text-secondary); border: var(--line-strong); border-radius: 8px; padding: 7px 14px; font: inherit; font-weight: 600; }
-button:disabled { opacity: .6; }
-button:hover:enabled { background: var(--surface-soft); }
 .assets { padding: 11px 15px; margin: 10px 0; border-radius: 10px; color: #08745c; background: #eefaf5; }
 .assets.risk { background: #fff7ed; color: #97430f; }
 p { margin: 4px 0; }
@@ -74,7 +68,7 @@ p { margin: 4px 0; }
 .group { display: grid; grid-template-columns: 114px minmax(0, 1fr); padding: 11px 0; border-bottom: var(--line); }
 .group strong { color: var(--primary-strong); }
 .added strong { color: #08745c; }
-.removed strong, .danger { color: #ae3045; }
+.removed strong { color: #ae3045; }
 b { margin-left: 5px; font-variant-numeric: tabular-nums; }
 small { grid-column: 2; }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -82,8 +76,5 @@ li + li { margin-top: 5px; }
 summary { padding: 12px 0; cursor: pointer; color: var(--primary-strong); }
 .sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 pre { background: var(--surface-soft); padding: 10px; border-radius: 8px; font: 12px/1.7 monospace; max-height: 250px; overflow: auto; white-space: pre-wrap; }
-footer { justify-content: flex-end; border-top: var(--line); }
 footer span { margin-right: auto; color: #97430f; }
-.primary { color: white; background: var(--primary-strong); border-color: transparent; }
-.primary:hover:enabled { background: #413fc5; }
 </style>

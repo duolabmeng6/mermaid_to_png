@@ -63,10 +63,10 @@ async function accept() {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" aria-label="AI 修改选中内容" :class="{ comparing: proposal }" @close="stop(); $emit('close')" @keydown.stop>
+  <dialog v-modal class="tool-dialog" ref="dialog" aria-label="AI 修改选中内容" :class="{ comparing: proposal }" @close="stop(); $emit('close')" @keydown.stop>
     <header>
       <Sparkles :size="19" /><h2>AI 修改选中内容</h2>
-      <button type="button" class="button close" aria-label="关闭选区修改" @click="dialog?.close()"><X :size="18" /></button>
+      <button type="button" class="dialog-close push-end" aria-label="关闭选区修改" @click="dialog?.close()"><X :size="18" /></button>
     </header>
     <main>
       <template v-if="!proposal">
@@ -110,16 +110,10 @@ async function accept() {
 </template>
 
 <style scoped>
-dialog { width: min(610px, 92vw); max-height: 92dvh; padding: 0; border: var(--line); border-radius: 17px; background: white;
-  color: var(--text-primary); box-shadow: 0 20px 68px #17254c35; font: 14px/1.6 var(--font-sans); }
+dialog { width: min(610px, 92vw); max-height: 92dvh; font: 14px/1.6 var(--font-sans); }
 dialog[open] { display: flex; flex-direction: column; }
 .comparing { width: min(1150px, 94vw); }
-header, footer, .scope, label, .ideas, .chips { display: flex; align-items: center; gap: 8px; }
-header, footer { padding: 14px 21px; }
-header { border-bottom: var(--line); color: var(--primary-strong); }
-h2 { font-size: 17px; color: var(--text-primary); margin: 0; }
-.close { margin-left: auto; color: var(--text-secondary); background: transparent; }
-.close:hover { background: var(--surface-hover); }
+.scope, label, .ideas, .chips { display: flex; align-items: center; gap: 8px; }
 main { padding: 18px 22px; overflow: auto; }
 .scope { justify-content: space-between; }
 label, .ideas button { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
@@ -139,5 +133,4 @@ pre { font-size: 12px; padding: 12px; max-height: 180px; overflow: auto; white-s
 p { color: var(--text-muted); font-size: 12px; margin: 8px 0 0; }
 [role=alert] { color: #be123c; font-size: 13px; }
 .visual { height: min(590px, 92dvh - 205px); }
-footer { border-top: var(--line); justify-content: flex-end; }
 </style>

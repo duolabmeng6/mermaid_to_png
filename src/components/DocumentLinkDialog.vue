@@ -85,10 +85,10 @@ async function save(remove = false) {
 </script>
 
 <template>
-  <dialog v-modal ref="dialog" aria-labelledby="document-link-title" @keydown.stop @close="emit('close')" @cancel="busy && $event.preventDefault()">
+  <dialog v-modal class="tool-dialog" ref="dialog" aria-labelledby="document-link-title" @keydown.stop @close="emit('close')" @cancel="busy && $event.preventDefault()">
     <header>
       <Link2 :size="20" /><h2 id="document-link-title">{{ previous ? '管理文档关联' : '子流程与关联文档' }}</h2>
-      <button type="button" aria-label="关闭文档关联" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>
+      <button class="dialog-close push-end" type="button" aria-label="关闭文档关联" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>
     </header>
     <p class="summary">从 <strong>{{ anchor?.label || node }}</strong> 打开一张子流程图。关联保存在本机。换电脑用「导出全部文档」保留关联，单图分享和 WebDAV 不含关联。</p>
     <p v-if="note" class="notice">{{ note }}</p>
@@ -139,12 +139,8 @@ async function save(remove = false) {
 </template>
 
 <style scoped>
-dialog { width: min(720px,92vw); max-height: 92dvh; border-radius: 17px; padding: 0; color: var(--text-primary); border: var(--line);
-  box-shadow: 0 14px 60px #14244c35; font-size: 14px; white-space: normal; }
-header, footer, .picker, label, .list button { display: flex; gap: 9px; align-items: center; }
-header { padding: 20px 24px 0; color: var(--primary-strong); }
-h2 { margin: 0 auto 0 0; font-size: 18px; color: var(--text-primary); }
-header button { border: 0; background: none; color: var(--text-secondary); border-radius: 8px; padding: 6px; }
+dialog { width: min(720px,92vw); max-height: 92dvh; font-size: 14px; }
+.picker, label, .list button { display: flex; gap: 9px; align-items: center; }
 p { margin: 10px 24px 17px; color: var(--text-secondary); line-height: 1.65; overflow-wrap: anywhere; }
 strong { color: var(--text-primary); }
 .notice { color: #9f4316; background: #fff7ed; padding: 8px 12px; border-radius: 9px; }
@@ -164,7 +160,6 @@ input { border: none; background: none; font: inherit; font-weight: 400; outline
 span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--text-secondary);
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-footer { justify-content: end; padding: 14px 24px; border-top: var(--line); }
 .unlink { color: #b53e40; margin-right: auto; background: transparent; border: none; }
 .list .new { color: var(--primary-strong); }
 .create label { display: block; height: auto; border: none; padding: 0 8px; margin: 0 0 8px; line-height: 1.5; background: transparent; }
