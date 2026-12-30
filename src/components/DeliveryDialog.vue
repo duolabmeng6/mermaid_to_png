@@ -130,7 +130,6 @@ aside p.scope { background: #f1f4ff; color: #3d4da7; padding: 10px 12px; border-
 dialog { padding: 0; width: min(1170px, 95vw); height: min(780px, 94dvh); border: var(--line); border-radius: 18px;
   box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; white-space: normal; }
 dialog[open] { display: flex; flex-direction: column; }
-dialog::backdrop { background: #13214c5c; }
 header, footer, .format, .caption, .safe, .working, label, .filename span, .close { display: flex; align-items: center; gap: 9px; }
 header, footer { padding: 14px 20px; }
 header { border-bottom: var(--line); color: var(--primary-strong); }

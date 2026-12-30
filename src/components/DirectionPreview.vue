@@ -57,7 +57,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 dialog { width:min(980px,90vw); padding:24px; background:var(--surface); color:var(--text-primary); border:var(--line); border-radius:18px; box-shadow:0 20px 70px #19285938 }
-dialog::backdrop { background:#17244a63; backdrop-filter:blur(3px) }
 h3 { margin:0; font-size:18px }
 p { margin:8px 0 20px; color:var(--text-secondary); font-size:13px }
 .directions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }

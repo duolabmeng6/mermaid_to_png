@@ -2998,7 +2998,6 @@ onBeforeUnmount(() => {
   border: var(--line-strong); border-radius: 14px; background: var(--surface);
   box-shadow: 0 24px 70px rgb(25 31 58 / 28%);
 }
-.node-edit-dialog::backdrop { background: rgb(28 32 55 / 45%); backdrop-filter: blur(2px); }
 :is(.node-edit-form, .flow-check-form) { display: grid; gap: 16px; padding: 20px; }
 :is(.node-edit-form, .flow-check-form) h3, :is(.node-edit-form, .flow-check-form) p { margin: 0; }
 :is(.node-edit-form, .flow-check-form) h3 { font-size: 18px; }

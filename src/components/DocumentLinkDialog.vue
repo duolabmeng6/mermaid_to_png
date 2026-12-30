@@ -142,7 +142,6 @@ onMounted(() => dialog.value?.showModal())
 <style scoped>
 dialog { width: min(720px,92vw); max-height: 92dvh; border-radius: 17px; padding: 0; color: var(--text-primary); border: var(--line);
   box-shadow: 0 14px 60px #14244c35; font-size: 14px; white-space: normal; }
-dialog::backdrop { background: #111f435c; }
 header, footer, .picker, label, .list button { display: flex; gap: 9px; align-items: center; }
 header { padding: 20px 24px 0; color: var(--primary-strong); }
 h2 { margin: 0 auto 0 0; font-size: 18px; color: var(--text-primary); }

@@ -29,7 +29,6 @@ onMounted(() => modal.value?.showModal())
 
 <style scoped>
 dialog { width: min(850px, 90vw); padding: 24px; border: var(--line); border-radius: 18px; color: var(--text-primary); }
-dialog::backdrop { background: #14234766; }
 h3, footer { display: flex; gap: 10px; align-items: center; margin: 0; }
 p { color: var(--text-muted); font-size: 13px; }
 section { display: grid; grid-template-columns: 1fr 1fr; height: min(48vh, 470px); overflow: hidden; border: var(--line); border-radius: 10px; }

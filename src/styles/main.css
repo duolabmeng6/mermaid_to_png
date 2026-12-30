@@ -52,7 +52,7 @@ dialog :is(input, textarea, select):focus-visible {
   outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a;
 }
 dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
-dialog::backdrop { background: rgb(20 30 54 / 40%); overflow: hidden; backdrop-filter: blur(3px); }
+dialog::backdrop { background: rgb(18 25 50 / 48%); overflow: hidden; }
 button, select, textarea { font-family: inherit; }
 
 /* The preview toolbar and its native dialogs share the same control states. */

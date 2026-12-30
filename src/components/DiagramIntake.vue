@@ -113,7 +113,6 @@ onMounted(() => dialog.value?.showModal())
 dialog { padding: 0; width: min(1010px, 94vw); height: min(676px, 93dvh); border: var(--line); border-radius: 18px;
   box-shadow: 0 16px 64px #15234e2b; color: var(--text-primary); font-size: 13px; }
 dialog[open] { display: flex; flex-direction: column; }
-dialog::backdrop { background: #15234e57; }
 header, footer, .bar, label, .toggle, .close { display: flex; align-items: center; gap: 9px; }
 header, footer { padding: 16px 22px; }
 header { border-bottom: var(--line); color: var(--primary-strong); }

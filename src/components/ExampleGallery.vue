@@ -91,7 +91,6 @@ function choose(item: DiagramExample) {
 
 <style scoped>
 dialog { width: min(1020px, 92vw); padding: 0; border: var(--line); border-radius: 18px; color: var(--text-primary); box-shadow: 0 24px 80px #18204936; }
-dialog::backdrop { background: #151a365e; backdrop-filter: blur(3px); }
 header, nav, label, strong, button { display: flex; align-items: center; gap: 9px; }
 header { padding: 20px 24px 14px; color: var(--primary-strong); }
 h2 { font-size: 18px; color: var(--text-primary); margin: 0; }

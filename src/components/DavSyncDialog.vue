@@ -195,7 +195,6 @@ dialog {
   font: 400 13px/1.65 var(--font-sans); color: var(--text-primary); box-shadow: 0 30px 90px #181f4636;
   white-space: normal; max-height: 90dvh; overflow: auto;
 }
-dialog::backdrop { background: rgb(19 24 49 / 44%); }
 header, h4, footer, .name, .check, button, .symbol { display: flex; gap: 9px; align-items: center; }
 h3, h4 { margin: 0; }
 h3 { font-size: 17px; flex: 1; }

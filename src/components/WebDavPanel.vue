@@ -421,7 +421,6 @@ small { margin-top: 4px; display: block; font-size: 11.5px; }
 .error { color: #ae263f; background: #fff2f4; }
 .notice { background: #edfaf5; }
 .dav-dialog { width: min(484px, 92vw); padding: 20px 22px; max-height: 92dvh; overflow: auto; color: var(--text-primary); border-radius: 15px; border: var(--line); }
-.dav-dialog::backdrop { background: rgb(19 24 49 / 42%); }
 .dav-dialog .error { margin: 0; }
 .dav-dialog header button { width: 30px; min-height: 30px; }
 .dav-dialog footer { justify-content: flex-end; gap: 9px; margin-top: 3px; }

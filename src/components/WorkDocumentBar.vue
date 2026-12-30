@@ -746,7 +746,6 @@ dialog {
   box-shadow: 0 24px 80px #161c4230;
   font-size: 13px;
 }
-dialog::backdrop { background: rgb(19 24 49 / 44%); }
 .manager { width: min(1032px, 94vw); height: min(610px, 100dvh - 76px); }
 .manager[open] { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
 .manager-content, aside { display: flex; flex-direction: column; min-height: 0; }
