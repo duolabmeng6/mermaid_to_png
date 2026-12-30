@@ -8,8 +8,8 @@ import { MARKDOWN_EXTENSION } from '../utils/davMarkdown'
 import { DOCUMENT_EXTENSION } from '../utils/libraryFile'
 import { getThemePreset } from '../data/themePresets'
 import DavDocumentFiles from './DavDocumentFiles.vue'
-import SourcePreview from './SourcePreview.vue'
-import { changedSettings, syncPreview } from '../utils/syncPreview'
+import VersionComparison from './VersionComparison.vue'
+import { changedSettings } from '../utils/syncPreview'
 import { serializeWorkDocument, type WorkDocument } from '../utils/workDocuments'
 import { saveBlob } from '../utils/exportDiagram'
 
@@ -31,17 +31,9 @@ const name = ref(props.cloud?.suggestion ?? cloudTitle(props.cloud?.title ?? act
 const warning = ref(props.cloud?.suggestion ? '云端已有同名文件，请确认新文件名。' : '')
 const confirm = ref<Resolution>()
 const title = { relink: '核对原云端文件', tabs: '其他标签页也修改了文档', bind: props.cloud ? '保存至云端' : '关联当前文档', unlink: '解除 WebDAV 关联', compare: '选择要保留的版本' }
-const versions = computed(() => {
-  const local = active.value
+const versions = computed<[WorkDocument, WorkDocument] | undefined>(() => {
   const remote = props.review?.remote ?? (tabs ? decision.value?.other : conflict.value?.remote)
-  if (!local || !remote) return []
-  return [local, remote].map((doc, index) => {
-    const other = index ? local : remote
-    return {
-      doc, other, text: tabs ? (index ? '其他标签页' : '本页草稿') : (index ? '远端版本' : '本机版本'), icon: index && !tabs ? Cloud : Monitor,
-      preview: syncPreview(doc.code, other.code), changes: changedSettings(doc.settings, other.settings),
-    }
-  })
+  if (active.value && remote) return [active.value, remote]
 })
 const destination = computed(() => confirm.value === 'local' ? '远端' : '本机')
 
@@ -123,29 +115,30 @@ async function submit() {
           <p v-if="review.identical">名称、源码和出图设置完全一致，可以继续同步。</p>
           <p v-else class="warning">{{ review.digest !== review.hint.digest ? '原云端文件已变化。' : '本地有未同步的修改。' }}两份内容不同，继续时将保留两份，不会覆盖云端。</p>
         </template>
-        <p v-else-if="tabs && !versions.length">原文档已被移除。你可以将本页草稿存成独立的本地副本。</p>
-        <p v-else-if="versions[0]?.preview.line">同步已暂停。已标出源码第 {{ versions[0].preview.line }} 行的首处差异。</p>
-        <p v-else>两份源码相同，请核对文档名称和出图设置。</p>
-        <div class="versions">
-          <section v-for="version in versions" :key="version.text">
-              <h4><component :is="version.icon" :size="15" />{{ version.text }}
-                <button type="button" class="quiet download" :aria-label="'下载' + version.text"
-                  :title="'下载完整' + version.text" @click="download(version.doc, version.text)">
-                  <Download :size="14" />下载
-                </button>
-              </h4>
-              <strong :title="version.doc.title" :class="{ highlight: version.doc.title !== version.other.title }">{{ version.doc.title }}</strong>
-              <small>
-                <span :class="{ highlight: version.doc.settings.theme !== version.other.settings.theme }">{{ getThemePreset(version.doc.settings.theme).name }}</span>
-                · {{ version.doc.code.length }} 个字符 ·
-                <span :class="{ highlight: version.doc.settings.pngScale !== version.other.settings.pngScale }">PNG {{ version.doc.settings.pngScale }}×</span>
-                · <span :class="{ highlight: version.doc.settings.pngPadding !== version.other.settings.pngPadding }">留白 {{ version.doc.settings.pngPadding }}px</span>
-              </small>
-              <small v-if="version.changes" class="changed">{{ version.changes }}</small>
-              <SourcePreview :preview="version.preview" :aria-label="version.text + '源码'" />
-              <small v-if="version.preview.clipped">仅展示节选，可下载完整文档。</small>
-          </section>
-        </div>
+        <p v-else-if="tabs && !versions">原文档已被移除。你可以将本页草稿存成独立的本地副本。</p>
+        <VersionComparison v-if="versions" :docs="versions"
+          :titles="tabs ? ['本页草稿', '其他标签页'] : ['本机版本', '远端版本']">
+          <template #note="{ visual, line }">
+            <span v-if="visual">{{ tabs ? '本页草稿 → 其他标签页' : '本机版本 → 远端版本' }} · 预览不会修改文档</span>
+            <span v-else-if="line">{{ action === 'compare' ? '同步已暂停。' : '' }}已标出源码第 {{ line }} 行的首处差异。</span>
+            <span v-else>两份源码相同，请核对文档名称和出图设置。</span>
+          </template>
+          <template #heading="{ doc, other, title: label, index }">
+            <h4><component :is="index && !tabs ? Cloud : Monitor" :size="15" />{{ label }}
+              <button type="button" class="quiet download" :aria-label="'下载' + label" :title="'下载完整' + label" @click="download(doc, label)">
+                <Download :size="14" />下载
+              </button>
+            </h4>
+            <strong :title="doc.title" :class="{ highlight: doc.title !== other.title }">{{ doc.title }}</strong>
+            <small>
+              <span :class="{ highlight: doc.settings.theme !== other.settings.theme }">{{ getThemePreset(doc.settings.theme).name }}</span>
+              · {{ doc.code.length }} 个字符 ·
+              <span :class="{ highlight: doc.settings.pngScale !== other.settings.pngScale }">PNG {{ doc.settings.pngScale }}×</span>
+              · <span :class="{ highlight: doc.settings.pngPadding !== other.settings.pngPadding }">留白 {{ doc.settings.pngPadding }}px</span>
+            </small>
+            <small v-if="changedSettings(doc.settings, other.settings)" class="changed">{{ changedSettings(doc.settings, other.settings) }}</small>
+          </template>
+        </VersionComparison>
         <p v-if="review" class="hint">
           {{ review.identical ? '沿用原来的同步偏好。' : '本地稿将作为独立副本保留。打开云端版本后，只有云端版本继续同步。' }}
           {{ review.hint.auto ? '后续修改会自动上传。' : '已关闭自动上传，请手动同步。' }}
@@ -165,7 +158,7 @@ async function submit() {
         </template>
         <template v-else-if="tabs">
           <button type="button" :disabled="busy" @click="dialog?.close()">稍后处理</button>
-          <button type="submit" class="primary" :disabled="busy">{{ versions.length ? '保留两个版本' : '另存本页草稿' }}</button>
+          <button type="submit" class="primary" :disabled="busy">{{ versions ? '保留两个版本' : '另存本页草稿' }}</button>
         </template>
         <template v-else-if="action === 'compare'">
           <button v-if="confirm" type="button" :disabled="busy" @click="confirm = undefined">返回比较</button>
@@ -223,12 +216,9 @@ button:disabled { opacity: .6; cursor: default; }
 .danger { background: #b82942; }
 .danger:hover:enabled { background: #a11d34; }
 .compare { width: min(770px, 92vw); }
-.versions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 14px; }
-section { display: flex; flex-direction: column; padding: 14px; border-radius: 12px; border: var(--line); }
-pre {
-  background: var(--surface-soft); border-radius: 7px; margin: 10px 0 0; padding: 10px; font-size: 12px;
-  white-space: pre-wrap; overflow-wrap: anywhere; flex: auto; min-height: 72px; max-height: clamp(120px, 29dvh, 265px); overflow: auto; color: var(--text-secondary);
-}
+.versions { margin: 14px 0; }
+.compare:has(.showing) { width: min(1050px, 92vw); }
+.versions.showing { height: clamp(290px, 90dvh - 254px, 540px); }
 .highlight, .changed { background: #fff0c7; color: #754506; border-radius: 3px; }
 .changed { display: block; padding: 2px 6px; margin-top: 4px; }
 .compare .primary { margin-left: auto; }

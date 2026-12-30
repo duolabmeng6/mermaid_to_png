@@ -8,8 +8,10 @@ import FlowCanvas from './FlowCanvas.vue'
 import StudioSelect from './StudioSelect.vue'
 
 const props = defineProps<{
-  pairs: ReturnType<typeof pairedFlows>; settings: DocumentSettings; afterTitle: string
+  pairs: ReturnType<typeof pairedFlows>; settings: DocumentSettings; afterSettings?: DocumentSettings
+  beforeTitle?: string; afterTitle: string
 }>()
+const titles = computed(() => ({ before: props.beforeTitle ?? '当前图', after: props.afterTitle }))
 const index = ref(0)
 const pair = computed(() => props.pairs[index.value] ?? props.pairs[0])
 const diff = computed(() => compareFlows(pair.value.before, pair.value.after))
@@ -64,9 +66,11 @@ watch(pair, async (value, _, cleanup) => {
   images.value = {}
   pointer.value = -1
   error.value = ''
-  const { theme, layout, nodeSizing } = props.settings
   try {
-    const result = await Promise.all(sides.map(key => renderMermaidDiagram(value[key], theme, layout, nodeSizing, { signal })))
+    const result = await Promise.all(sides.map(key => {
+      const { theme, layout, nodeSizing } = key === 'after' && props.afterSettings ? props.afterSettings : props.settings
+      return renderMermaidDiagram(value[key], theme, layout, nodeSizing, { signal })
+    }))
     if (!signal.aborted) images.value = { before: result[0], after: result[1] }
   } catch {
     if (!signal.aborted) error.value = '其中一版暂时无法渲染，请对照源码查看变化。'
@@ -95,8 +99,8 @@ watch(pair, async (value, _, cleanup) => {
     <div v-if="error" class="empty">{{ error }}</div>
     <div v-else-if="!images.before" class="empty">正在生成对比图…</div>
     <template v-else>
-      <div v-for="key in sides" :key="key" class="side" :aria-label="key === 'before' ? '当前图' : afterTitle">
-        <strong>{{ key === 'before' ? '当前图' : afterTitle }}</strong>
+      <div v-for="key in sides" :key="key" class="side" :aria-label="titles[key]">
+        <strong>{{ titles[key] }}</strong>
         <FlowCanvas :ref="el => register(key, el)" compact :image="images[key]!" :graph="diff[key].graph"
           :nodes="show ? diff[key].nodes : nodeMarks" :links="show ? diff[key].links : linkMarks"
           @node="locate" @mismatch="error = '这两份图的节点或连线无法全部对应，请对照源码查看。'" />

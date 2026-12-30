@@ -57,6 +57,11 @@ try {
   await click(localTab, '对比版本')
   await localTab.locator('.sync-dialog[open] .versions').waitFor()
   if (process.env.SHOTS) await localTab.locator('.sync-dialog[open]').screenshot({ path: process.env.SHOTS + '/local-compare.png' })
+  await click(localTab, '对比图形')
+  for (const [title, code] of [['本页草稿', codes[1 - winner]], ['其他标签页', codes[winner]]]) {
+    const side = localTab.locator('.sync-dialog .side[aria-label="' + title + '"]')
+    await side.getByText(code.split(' ').at(-1), { exact: true }).waitFor()
+  }
   await click(localTab, '保留两个版本')
   await localTab.locator('.save-status').filter({ hasText: '已保存' }).waitFor()
   const both = await read(localTab)

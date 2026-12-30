@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { revisionTime } from '../utils/documentTime'
-import { plainDiagram } from '../utils/plainDiagram'
 import { computed, nextTick, ref } from 'vue'
 import { ArrowLeft, History, ShieldCheck, X } from '@lucide/vue'
 import type { WorkDocuments } from '../composables/useWorkDocuments'
 import type { DiagramExample } from '../types/diagram'
-import { syncPreview } from '../utils/syncPreview'
-import { pairedFlows } from '../utils/flowChanges'
-import FlowComparison from './FlowComparison.vue'
 import SourceCanvas from './SourceCanvas.vue'
-import SourcePreview from './SourcePreview.vue'
+import VersionComparison from './VersionComparison.vue'
 import { REVISION_LIMIT } from '../utils/workDocuments'
 
 const props = defineProps<{
@@ -31,17 +27,9 @@ const history = doc.revisions ?? []
 const selected = ref(0)
 const draft = ref(example?.code ?? '')
 const candidate = computed(() => mode === 'clear' ? '' : example ? draft.value : history[selected.value]?.code ?? '')
-const visual = ref(mode === 'history' && !!props.canvas)
-const allImages = ref(false)
-const pairs = computed(() => visual.value ? pairedFlows(original, candidate.value) : [])
-const comparison = computed(() => [
-  { label: '当前源码', code: original, other: candidate.value, note: '原文未修改' },
-  { label: '历史源码', code: candidate.value, other: original, note: '恢复后仍为原文' },
-].map(({ label, code, other, note }) => {
-  const draft = visual.value && plainDiagram(code)
-  return { label, code: draft ? draft.code : code, preview: syncPreview(code, other, 'full'),
-    heading: draft ? '文字预览 · ' + note : label + (visual.value ? '预览 · 使用当前排版' : '') }
-}))
+const versions = computed(() => [
+  { code: original, settings: doc.settings }, { code: candidate.value, settings: doc.settings },
+] as const)
 const confirming = ref(mode === 'clear')
 const busy = ref(false)
 const warning = ref('')
@@ -94,7 +82,7 @@ function back() {
         <SourceCanvas :code="draft" :settings="doc.settings" label="示例预览" empty="输入示例源码" />
       </div>
     </main>
-    <main v-else>
+    <main v-if="mode === 'history'" v-show="!confirming">
       <p class="hint">「{{ doc.title }}」的最近 {{ REVISION_LIMIT }} 份不同源码，仅保留在{{ documents.temporary.value ? '当前页面' : '此浏览器' }}。不含排版设置，不随文档导出或同步。</p>
       <div v-if="history.length" class="columns versions">
         <div class="entries">
@@ -102,33 +90,19 @@ function back() {
             <strong>{{ item.reason }}</strong><span>{{ revisionTime(item.at) }}</span>
           </button>
         </div>
-        <div class="comparison">
-          <div class="comparison-note" role="status">
+        <VersionComparison :docs="versions" :canvas="canvas">
+          <template #note="{ visual, line }">
             <template v-if="visual && candidate !== original">
               <strong>当前图 → 恢复后</strong>
               <span>确认恢复将替换整份文档</span>
             </template>
-            <template v-else-if="comparison[0].preview.line">
-              <strong>首处差异在第 {{ comparison[0].preview.line }} 行</strong>
+            <template v-else-if="line">
+              <strong>首处差异在第 {{ line }} 行</strong>
               <span>恢复时会用右侧版本替换当前源码</span>
             </template>
             <span v-else>与当前源码相同</span>
-            <button v-if="pairs.length" type="button" class="compare-mode" @click="allImages = !allImages">
-              {{ allImages ? '标注图形差异' : '查看所有原图' }}
-            </button>
-            <button type="button" class="compare-mode" :aria-pressed="visual" @click="visual = !visual">
-              {{ visual ? '返回源码对比' : '对比图形' }}
-            </button>
-          </div>
-          <FlowComparison v-if="pairs.length && !allImages" :pairs="pairs" :settings="doc.settings" after-title="恢复后" />
-          <template v-else>
-            <section v-for="side in comparison" :key="side.label">
-              <h3>{{ side.heading }}</h3>
-              <SourceCanvas v-if="visual" :code="side.code" :settings="doc.settings" :label="side.label + '预览'" empty="此版本为空" />
-              <SourcePreview v-else :preview="side.preview" :aria-label="side.label" />
-            </section>
           </template>
-        </div>
+        </VersionComparison>
       </div>
       <div v-else class="empty"><History :size="32"/>还没有保存的版本。清空或替换前会自动保留一份。</div>
     </main>
@@ -156,7 +130,7 @@ header, footer { padding: 16px 22px; }
 h2 { margin: 0; font-size: 17px; }
 header { border-bottom: var(--line); justify-content: space-between; }
 main { padding: 20px 22px; line-height: 1.7; color: var(--text-secondary); overflow-wrap: anywhere; }
-p, pre { margin: 0; }
+p { margin: 0; }
 p + p { margin-top: 14px; }
 .safe { font-size: 13px; color: #067456; background: #edf9f4; padding: 10px; border-radius: 8px; }
 .hint, .entries span { color: var(--text-muted); font-size: 13px; }
@@ -174,23 +148,8 @@ button:disabled { opacity: .5; cursor: default; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); height: min(380px, 53vh); margin-top: 14px; gap: 14px; }
 .comparing { width: min(1130px, 94vw); }
 .versions { grid-template-columns: 192px minmax(0, 1fr); }
-.comparison {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.comparison-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
-.compare-mode { margin-left: auto; padding: 5px 10px; color: var(--primary-strong); background: #f2f3ff; }
 .versions:has(.visual) { height: min(640px, calc(94dvh - 204px)); }
-.comparison > .visual { grid-column: 1 / -1; }
-.compare-mode + .compare-mode { margin-left: 0; }
-.comparison-note span { color: var(--text-secondary); font-size: 12px; }
-.comparison section { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
-.comparison h3 { margin: 0; font-size: 13px; font-weight: 600; }
-.comparison pre { tab-size: 2; }
-.comparison section:last-child h3 { color: var(--primary-strong); }
-textarea, pre { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: var(--line); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-soft); }
+textarea { width: 100%; height: 100%; padding: 14px; min-width: 0; min-height: 0; border: var(--line); border-radius: 10px; font: 13px/1.7 monospace; overflow: auto; resize: none; color: var(--text-primary); }
 .entries { overflow: auto; padding-right: 6px; }
 .entries button { display: grid; width: 100%; justify-items: start; border-color: transparent; gap: 3px; margin-bottom: 4px; }
 .entries span { font-size: 12px; font-weight: 400; }
