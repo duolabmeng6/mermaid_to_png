@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useLazyDialog } from '../composables/useLazyDialog'
+import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
 import {
@@ -28,10 +28,10 @@ import {
 } from '../utils/workDocuments'
 
 const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean; diagramInvalid: boolean }>()
-const DocumentExportDialog = defineAsyncComponent(() => import('./DocumentExportDialog.vue'))
-const LibraryTransfer = defineAsyncComponent(() => import('./LibraryTransfer.vue'))
+const DocumentExportDialog = lazyDialog(() => import('./DocumentExportDialog.vue'))
+const LibraryTransfer = lazyDialog(() => import('./LibraryTransfer.vue'))
 const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
-const DavSyncDialog = defineAsyncComponent(() => import('./DavSyncDialog.vue'))
+const DavSyncDialog = lazyDialog(() => import('./DavSyncDialog.vue'))
 const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
 const preparingOffline = ref(false)
@@ -118,7 +118,7 @@ watch(thumbnails, enabled => {
   try { localStorage.setItem(thumbnailKey, String(enabled)) }
   catch { /* The toggle still works for this session. */ }
 })
-const ExampleGallery = defineAsyncComponent(() => import('./ExampleGallery.vue'))
+const ExampleGallery = lazyDialog(() => import('./ExampleGallery.vue'))
 const choosing = ref(false)
 const picked = shallowRef<import('../types/diagram').DiagramExample>()
 const templateId = ref('blank')

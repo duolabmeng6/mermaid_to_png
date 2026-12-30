@@ -2,8 +2,8 @@
 import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
-import { useLazyDialog } from '../composables/useLazyDialog'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   SlidersHorizontal, AlertTriangle, CirclePlay, Link2, ArrowUpRight,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
@@ -218,10 +218,10 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
-const DocumentLinkDialog = defineAsyncComponent(() => import('./DocumentLinkDialog.vue'))
-const DeliveryDialog = defineAsyncComponent(() => import('./DeliveryDialog.vue'))
+const DocumentLinkDialog = lazyDialog(() => import('./DocumentLinkDialog.vue'))
+const DeliveryDialog = lazyDialog(() => import('./DeliveryDialog.vue'))
 const delivering = ref(false)
-const AiSelection = defineAsyncComponent(() => import('./AiSelection.vue'))
+const AiSelection = lazyDialog(() => import('./AiSelection.vue'))
 const selectionTask = shallowRef<string[]>()
 function editSelection() {
   const ids = contextMenu.value?.nodeIds
@@ -231,7 +231,7 @@ function editSelection() {
 }
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => { selectionTask.value = undefined })
 
-const FlowRun = defineAsyncComponent(() => import('./FlowRun.vue'))
+const FlowRun = lazyDialog(() => import('./FlowRun.vue'))
 const running = ref(false)
 watch(() => props.preview, () => { running.value = false })
 function startRun() {
@@ -351,7 +351,7 @@ const zoomOptions = computed<StudioOption<number | 'fit' | 'lock'>[]>(() => [
   ...(isFlowchart.value ? [{ value: 'lock' as const, label: locked.value ? '解除锁定' : '锁定视图' }] : []),
 ])
 
-const DirectionPreview = defineAsyncComponent(() => import('./DirectionPreview.vue'))
+const DirectionPreview = lazyDialog(() => import('./DirectionPreview.vue'))
 const comparing = ref(false)
 const appearancePanelOpen = ref(false)
 const colorBarOpen = ref(false)

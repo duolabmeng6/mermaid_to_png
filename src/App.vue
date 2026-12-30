@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lazyDialog } from './composables/useLazyDialog'
 import { encodeImageDocument } from './utils/editableImage'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
@@ -113,7 +114,7 @@ const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: nu
 const thumbnails = ref<InstanceType<typeof MermaidThumbnailList>>()
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
-const SystemSettings = defineAsyncComponent(() => import('./components/SystemSettings.vue'))
+const SystemSettings = lazyDialog(() => import('./components/SystemSettings.vue'))
 const settingsEntry = ref<SettingsEntry>()
 const aiSettings = shallowRef(readAiSettings())
 const aiReady = computed(() => !!aiSettings.value?.model && (!!aiSettings.value.apiKey || !needsApiKey(aiSettings.value.base)))
@@ -338,7 +339,7 @@ async function undoClear() {
 }
 const lastErrorTarget = ref('')
 const RestoredDocument = defineAsyncComponent(() => import('./components/RestoredDocument.vue'))
-const RecoveryDialog = defineAsyncComponent(() => import('./components/RecoveryDialog.vue'))
+const RecoveryDialog = lazyDialog(() => import('./components/RecoveryDialog.vue'))
 const viewingRecovery = ref(false)
 const storedRecovery = computed(() => matchingRecovery(documents.active.value?.recovery,
   activeDiagram.value, activeDiagramIndex.value, diagrams.value.length))
@@ -439,9 +440,9 @@ const applySuggestion: ApplyDiagram = async (source, version, newDocument) => {
   return true
 }
 
-const TableImport = defineAsyncComponent(() => import('./components/TableImport.vue'))
+const TableImport = lazyDialog(() => import('./components/TableImport.vue'))
 const tableInput = shallowRef<{ file?: File; text?: string }>()
-const ScreenshotImport = defineAsyncComponent(() => import('./components/ScreenshotImport.vue'))
+const ScreenshotImport = lazyDialog(() => import('./components/ScreenshotImport.vue'))
 const screenshot = shallowRef<{ file?: File }>()
 function openScreenshot(file?: File) {
   if (!isExporting.value) screenshot.value = { file }
@@ -502,7 +503,7 @@ async function useTextDiagram(copy: boolean) {
   else showToast(copy ? '已另存副本，原文未修改' : '已生成图表，原文已存入版本历史', 'success', !copy)
 }
 
-const SourceDialog = defineAsyncComponent(() => import('./components/SourceDialog.vue'))
+const SourceDialog = lazyDialog(() => import('./components/SourceDialog.vue'))
 const sourceAction = shallowRef<DiagramExample | 'history' | 'clear'>()
 function openSourceAction(action: NonNullable<typeof sourceAction.value>) {
   if (isExporting.value || mermaidPreview.value?.saveInlineNodeLabel(false) === false) return
@@ -597,7 +598,7 @@ async function exportAsSvg(name: string, editable = false) {
   }
 }
 
-const BatchScopeDialog = defineAsyncComponent(() => import('./components/BatchScopeDialog.vue'))
+const BatchScopeDialog = lazyDialog(() => import('./components/BatchScopeDialog.vue'))
 const batchReview = shallowRef<{ items: BatchItem[]; retry: boolean }>()
 watch([code, loadedRevision], () => { batchReview.value = undefined })
 
