@@ -131,6 +131,34 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
   await load(graph)
   await pick(zoom, '1')
   await frame()
+  // Moving a selected node across the viewport must not remeasure all of its peers.
+  await node('S7').evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }))
+  await node('S7').click()
+  await frame()
+  const pan = await stage.evaluate(el => {
+    const bar = el.querySelector('.node-quick'), peer = el.querySelector('g[data-id="S3"]')
+    const start = el.scrollLeft, rect = peer.getBoundingClientRect.bind(peer)
+    let reads = 0
+    peer.getBoundingClientRect = () => { reads++; return rect() }
+    try {
+      const view = el.getBoundingClientRect()
+      const at = [0, 32, 64, -32, -64, 0].map(offset => {
+        el.scrollLeft = start + offset
+        el.dispatchEvent(new Event('scroll'))
+        const { x, y, right, bottom } = bar.getBoundingClientRect()
+        if (getComputedStyle(bar).visibility !== 'visible' || x < view.left || y < view.top ||
+          right > view.right || bottom > view.bottom) throw Error('Toolbar left the preview')
+        return [x, y]
+      })
+      return { at, reads }
+    } finally { delete peer.getBoundingClientRect }
+  })
+  assert.deepEqual(pan.at.at(-1), pan.at[0])
+  assert.notDeepEqual(pan.at[1], pan.at[0])
+  assert.equal(pan.reads, 0)
+  await page.keyboard.press('Escape')
+  await button('回到左上角').click()
+  await frame()
   const scroll = () => stage.evaluate((s) => [s.scrollLeft, s.scrollTop])
   await stage.focus()
   await page.keyboard.press('Shift+ArrowRight')

@@ -1,15 +1,13 @@
 <script setup lang="ts">
+import { trackStage } from '../composables/useCanvasNotice'
 import { ref, watchEffect } from 'vue'
 import { ArrowUpRight, Link2, CornerDownRight, Diamond, GitBranch, Waypoints, Plus, Shapes, Palette, SlidersHorizontal, Ellipsis } from '@lucide/vue'
-import { toolbarGap } from '../utils/toolbarGap'
+import { toolbarGap, diagramBounds, coveredArea, type Obstacle } from '../utils/toolbarGap'
 import type { decisionTools } from '../utils/flowReview'
 
 const props = defineProps<{ anchor: SVGElement; association?: string; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
 defineEmits<{ link: []; menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
-// Selecting another node doesn't change the SVG. Invalidate on a new
-// rendering or a moved/resized viewport, and always measure the minimap.
-let obstacles: { svg: SVGSVGElement; frame: string; bounds: Map<Element, DOMRect> } | undefined
 watchEffect(cleanup => {
   const element = bar.value
   const stage = element?.parentElement
@@ -47,38 +45,24 @@ watchEffect(cleanup => {
       candidates.push({ left, top: y > h - y - box.height ? 4 : Math.max(4, h - height - 4) })
     }
     const spots = candidates.map(pos => ({ ...pos, x: originX + pos.left, y: originY + pos.top, covered: 0, wires: 0 }))
-    function avoid(box: DOMRect, node: Element) {
-      if (node === anchor) return
-      for (const spot of spots) {
-        const dx = Math.min(spot.x + width, box.right) - Math.max(spot.x, box.left)
-        const dy = Math.min(spot.y + height, box.bottom) - Math.max(spot.y, box.top)
-        // A straight wire can have a zero-width or zero-height bounding box.
-        if (node.localName === 'path') {
-          if (dx >= 0 && dy >= 0) spot.wires++
-        } else if (dx > 0 && dy > 0) spot.covered += dx * dy
-      }
-    }
-    const svg = anchor.ownerSVGElement
+    const bounds: Obstacle[] = diagramBounds(anchor.ownerSVGElement, true).filter(r =>
+      r.right >= view.left && r.left <= view.right && r.bottom >= view.top && r.top <= view.bottom)
     const map = stage.parentElement?.querySelector('.map')
-    const mapRect = map?.getBoundingClientRect()
-    if (svg) {
-      const rect = svg.getBoundingClientRect()
-      const frame = [rect.x, rect.y, rect.width, rect.height].join()
-      if (svg !== obstacles?.svg || frame !== obstacles.frame) {
-        const bounds = new Map<Element, DOMRect>()
-        svg.querySelectorAll('g.is-node-editable, g.edgeLabel, path.edge-hit-area')
-          .forEach(node => bounds.set(node, node.getBoundingClientRect()))
-        obstacles = { svg, frame, bounds }
+    if (map) bounds.push(map.getBoundingClientRect())
+    for (const r of bounds) {
+      if (r.node === anchor) continue
+      const wire = r.node?.localName === 'path'
+      for (const spot of spots) {
+        if (!wire) spot.covered += coveredArea(r, spot.x, spot.y, width, height, 0)
+        // Straight wires can have zero width or height.
+        else if (spot.x <= r.right && spot.x + width >= r.left && spot.y <= r.bottom && spot.y + height >= r.top) spot.wires++
       }
-      obstacles.bounds.forEach(avoid)
-      if (map && mapRect) avoid(mapRect, map)
     }
     const best = spots.reduce((a, b) => b.covered < a.covered || (a.covered === b.covered && b.wires < a.wires) ? b : a)
-    if (best.covered && obstacles?.svg === svg) {
-      const bounds = mapRect ? [mapRect] : []
-      obstacles.bounds.forEach((rect, node) => { if (node.localName !== 'path') bounds.push(rect) })
+    if (best.covered) {
+      const labels = bounds.filter(box => box.node?.localName !== 'path')
       const gap = toolbarGap(box, { left: originX, top: originY, right: originX + w, bottom: originY + h },
-        width, height, spots.map(spot => spot.x), bounds)
+        width, height, spots.map(spot => spot.x), labels)
       if (gap) {
         best.left = gap.x - originX
         best.top = gap.y - originY
@@ -87,16 +71,8 @@ watchEffect(cleanup => {
     element.style.left = stage.scrollLeft + best.left + 'px'
     element.style.top = stage.scrollTop + best.top + 'px'
   }
-  const observer = new ResizeObserver(place)
-  observer.observe(stage)
-  observer.observe(element)
-  observer.observe(anchor.ownerSVGElement ?? anchor)
-  stage.addEventListener('scroll', place, { passive: true })
+  cleanup(trackStage(stage, place, element, anchor.ownerSVGElement ?? anchor))
   place()
-  cleanup(() => {
-    observer.disconnect()
-    stage.removeEventListener('scroll', place)
-  })
 }, { flush: 'post' })
 </script>
 

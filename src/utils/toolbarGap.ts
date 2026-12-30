@@ -1,4 +1,31 @@
-type Rect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
+export type Rect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
+export type Obstacle = Rect & { node?: Element }
+const layouts = new WeakMap<SVGSVGElement, { frame: DOMRect; boxes: Obstacle[] }>()
+
+// A render replaces the SVG. Scrolling translates every shape equally,
+// so only a new SVG or zoom level needs fresh node and edge measurements.
+export function diagramBounds(svg: SVGSVGElement | null, wires = false) {
+  if (!svg) return []
+  const frame = svg.getBoundingClientRect()
+  let layout = layouts.get(svg)
+  if (!layout || frame.width !== layout.frame.width || frame.height !== layout.frame.height) {
+    const boxes = Array.from(svg.querySelectorAll('g.is-node-editable, g.edgeLabel, path.edge-hit-area'), node => {
+      const { left, top, right, bottom } = node.getBoundingClientRect()
+      return { node, left, top, right, bottom }
+    })
+    layout = { frame, boxes }
+    if (svg.querySelector('g.is-node-editable')) layouts.set(svg, layout)
+  }
+  const dx = frame.x - layout.frame.x, dy = frame.y - layout.frame.y
+  const boxes = wires ? layout.boxes : layout.boxes.filter(box => box.node?.localName !== 'path')
+  return dx || dy ? boxes.map(({ node, left, top, right, bottom }) =>
+    ({ node, left: left + dx, top: top + dy, right: right + dx, bottom: bottom + dy })) : boxes
+}
+
+export function coveredArea(box: Rect, x: number, y: number, width: number, height: number, pad = 6) {
+  return Math.max(0, Math.min(x + width + pad, box.right) - Math.max(x - pad, box.left)) *
+    Math.max(0, Math.min(y + height + pad, box.bottom) - Math.max(y - pad, box.top))
+}
 
 // Only needed when all the nearby positions cover text. Sweep the occupied
 // vertical intervals once per distinct column, using cached viewport bounds.

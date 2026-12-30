@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { coveredArea, diagramBounds } from '../utils/toolbarGap'
 import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { getFlowchartEdgeLabel, type FlowchartEdge } from '../utils/editFlowchartNode'
 import { isComposingKey } from '../utils/editorInteraction'
@@ -30,8 +31,7 @@ function track() {
   const height = panel.value?.offsetHeight || 134
   const x = middle?.x ?? rect.x + rect.width / 2
   const y = middle?.y ?? rect.y + rect.height / 2
-  const objects = [...(anchor.ownerSVGElement?.querySelectorAll('g.is-node-editable, g.edgeLabel') ?? [])]
-    .map(el => el.getBoundingClientRect())
+  const objects = diagramBounds(anchor.ownerSVGElement)
   // Keep the two ends readable even when the line between them is shorter
   // than the editor. Try beside the endpoints as well as beside the line.
   let left = x, right = x
@@ -53,9 +53,7 @@ function track() {
     const top = Math.max(10, Math.min(innerHeight - height - 10, t))
     const coversWire = pathBox && pathBox.right > left && pathBox.left < left + width &&
       pathBox.bottom > top && pathBox.top < top + height
-    const cost = objects.reduce((sum, r) =>
-      sum + Math.max(0, Math.min(r.right, left + width + 6) - Math.max(r.left, left - 6)) *
-        Math.max(0, Math.min(r.bottom, top + height + 6) - Math.max(r.top, top - 6)), coversWire ? 1 : 0)
+    const cost = objects.reduce((sum, r) => sum + coveredArea(r, left, top, width, height), coversWire ? 1 : 0)
     return { left, top, cost }
   }).reduce((a, b) => b.cost < a.cost ? b : a)
   position.value = {

@@ -1,4 +1,12 @@
+import { coveredArea, diagramBounds, type Rect } from '../utils/toolbarGap'
 import { watch, type Ref, type WatchSource } from 'vue'
+
+export function trackStage(stage: HTMLElement, measure: () => void, ...overlays: (Element | null)[]) {
+  const observer = new ResizeObserver(measure)
+  for (const el of [stage, ...overlays]) if (el) observer.observe(el)
+  stage.addEventListener('scroll', measure, { passive: true })
+  return () => { observer.disconnect(); stage.removeEventListener('scroll', measure) }
+}
 
 // The keys live inside the canvas. A toast can also use the space over the
 // source pane and must stay in the top layer in fullscreen.
@@ -18,12 +26,11 @@ export function useCanvasNotice(target: Ref<HTMLElement | undefined>, scene: Wat
       const bottom = (fixed ? innerHeight - 20 : view.top + stage.clientHeight - 10) - h
       const controls = [...panel.querySelectorAll('.inline-node-editor, .edge-inline-editor, .node-quick, .map, #inline-keys')]
         .filter(el => el !== notice).map(el => el.getBoundingClientRect())
-      const nodes = [...stage.querySelectorAll('g.is-node-editable, g.edgeLabel')].map(el => el.getBoundingClientRect())
+      const nodes = diagramBounds(stage.querySelector('.diagram > svg'))
       const corners = fixed ? [[right, bottom], [left, bottom], [right, top], [left, top]]
         : [[left, top], [right, top], [left, bottom], [right, bottom]]
       const best = corners.map(([x, y]) => {
-        const cover = (r: DOMRect) => Math.max(0, Math.min(x+w+6, r.right) - Math.max(x-6, r.left)) *
-          Math.max(0, Math.min(y+h+6, r.bottom) - Math.max(y-6, r.top))
+        const cover = (r: Rect) => coveredArea(r, x, y, w, h)
         const cost = nodes.reduce((sum, r) => sum + cover(r), 0) +
           controls.reduce((sum, r) => sum + cover(r) * 1000, 0)
         return { x, y, cost }
@@ -31,11 +38,7 @@ export function useCanvasNotice(target: Ref<HTMLElement | undefined>, scene: Wat
       const origin = fixed ? null : notice.offsetParent?.getBoundingClientRect()
       notice.style.inset = (best.y - (origin?.top ?? 0)) + 'px auto auto ' + (best.x - (origin?.left ?? 0)) + 'px'
     }
-    const observer = new ResizeObserver(place)
-    observer.observe(notice)
-    observer.observe(stage)
-    const diagram = stage.querySelector('.diagram')
-    if (diagram) observer.observe(diagram)
+    const stop = trackStage(stage, place, notice, stage.querySelector('.diagram'))
     // A new selection, inline editor or minimap can appear while undo is visible.
     const changes = new MutationObserver(place)
     if (fixed) {
@@ -43,11 +46,6 @@ export function useCanvasNotice(target: Ref<HTMLElement | undefined>, scene: Wat
         if (owner) changes.observe(owner, { childList: true })
       }
     }
-    stage.addEventListener('scroll', place, { passive: true })
-    cleanup(() => {
-      changes.disconnect()
-      observer.disconnect()
-      stage.removeEventListener('scroll', place)
-    })
+    cleanup(() => { changes.disconnect(); stop() })
   }, { flush: 'post' })
 }
