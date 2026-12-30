@@ -31,12 +31,7 @@ import {
 } from '../data/themePresets'
 import { useCanvasNotice } from '../composables/useCanvasNotice'
 import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
-import type {
-  ExportBackground,
-  MermaidTheme,
-  PngPadding,
-  PngScale,
-} from '../types/diagram'
+import type { ExportBackground } from '../types/diagram'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
 import { previewSourceLine } from '../utils/previewSource'
@@ -64,7 +59,8 @@ import {
   isMindmapSource,
 } from '../utils/editMindmapNode'
 import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
-import type { NodeSizing } from '../utils/diagramAppearance'
+import type { ToRefs } from 'vue'
+import type { DocumentSettings } from '../utils/workDocuments'
 import FlowPaths from './FlowPaths.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
@@ -161,6 +157,7 @@ const props = defineProps<{
   downloadTitle: string
   deliveryTitle: string
   activeDiagramIndex: number
+  controls: ToRefs<DocumentSettings>
   commands: DiagramCommands
   draftNode?: DraftNode
   errorMessage: string
@@ -174,12 +171,7 @@ const props = defineProps<{
 }>()
 
 const exportScope = defineModel<'full' | 'visible'>('exportScope', { required: true })
-const theme = defineModel<MermaidTheme>('theme', { required: true })
-const layout = defineModel<DiagramLayout>('layout', { required: true })
-const nodeSizing = defineModel<NodeSizing>('nodeSizing', { required: true })
-const background = defineModel<ExportBackground>('background', { required: true })
-const pngScale = defineModel<PngScale>('pngScale', { required: true })
-const pngPadding = defineModel<PngPadding>('pngPadding', { required: true })
+const { theme, layout, nodeSizing, background, pngScale, pngPadding } = props.controls
 
 const emit = defineEmits<{
   openLink: [link: DocumentLink, first?: boolean]

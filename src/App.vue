@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { lazyDialog } from './composables/useLazyDialog'
 import { encodeImageDocument } from './utils/editableImage'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import type { DiagramExample } from './types/diagram'
@@ -57,13 +57,9 @@ const MAX_BATCH_PNG_BYTES = 200 * 1024 * 1024
 const historyFocusTarget = ref<'editor' | 'preview'>('preview')
 const documentId = ref('legacy')
 const code = ref(readStoredCode())
-const storedSettings = readStoredSettings()
-const theme = ref(storedSettings.theme)
-const layout = ref(storedSettings.layout)
-const nodeSizing = ref(storedSettings.nodeSizing)
-const background = ref(storedSettings.background)
-const pngScale = ref(storedSettings.pngScale)
-const pngPadding = ref(storedSettings.pngPadding)
+const appearance = reactive(readStoredSettings())
+const controls = toRefs(appearance)
+const { theme, layout, nodeSizing, background, pngScale, pngPadding } = controls
 const editorCollapsed = ref(false)
 const sourceOnly = ref(false)
 const viewKey = 'mermaid-image-studio:last-view'
@@ -232,11 +228,7 @@ function selectDiagram(index: number, failure?: string) {
   if (error) void locateSource(diagnoseDiagram(error, activeDiagram.value, index, diagrams.value.length)?.line)
 }
 
-const documentContent = computed<DocumentContent>(() => ({
-  code: code.value,
-  settings: { theme: theme.value, layout: layout.value, nodeSizing: nodeSizing.value,
-    background: background.value, pngScale: pngScale.value, pngPadding: pngPadding.value },
-}))
+const documentContent = computed<DocumentContent>(() => ({ code: code.value, settings: { ...appearance } }))
 
 function isFirstVisit() {
   try {
@@ -440,12 +432,7 @@ function loadDocument(document: WorkDocument, external: boolean) {
   documentId.value = document.id
   code.value = document.code
   if (!document.code.trim()) editorCollapsed.value = false
-  theme.value = document.settings.theme
-  layout.value = document.settings.layout
-  nodeSizing.value = { ...document.settings.nodeSizing }
-  background.value = document.settings.background
-  pngScale.value = document.settings.pngScale
-  pngPadding.value = document.settings.pngPadding
+  Object.assign(appearance, document.settings, { nodeSizing: { ...document.settings.nodeSizing } })
   const index = switching ? session?.index ?? 0 : retainedDiagramIndex(previous, diagrams.value, activeDiagramIndex.value)
   activeDiagramIndex.value = index
   if (session) {
@@ -931,12 +918,7 @@ onBeforeUnmount(() => {
         <MermaidPreview v-else
           ref="mermaidPreview" :canvas-only="editorCollapsed" :ai-ready="aiReady"
           :key="`preview-${documentId}`"
-          v-model:theme="theme"
-          v-model:layout="layout"
-          v-model:node-sizing="nodeSizing"
-          v-model:background="background"
-          v-model:png-scale="pngScale"
-          v-model:png-padding="pngPadding"
+          :controls="controls"
           :preview="preview ?? recoveredPreview"
           :active-diagram-code="viewCode"
           :full-code="fullCode"
