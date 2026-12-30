@@ -1,3 +1,4 @@
+import { flowDocumentTitle } from './workDocuments'
 import { encodeLabel } from './mermaidLabel'
 import type { DiagramExample } from '../types/diagram'
 
@@ -146,6 +147,7 @@ export function plainTable(input: string): DiagramExample | undefined {
     if (columnWarning(table)) return
     if (!table.named && !(input.includes('\t') && table.width <= 3 && table.rows.length >= 2
       && table.rows.every(row => row.length >= 2 && row[0]))) return
-    return { id: 'plain-table', name: '表格流程图', code: tableFlow(table).code }
+    const { first, code } = tableFlow(table)
+    return { id: 'plain-table', name: flowDocumentTitle(first), code }
   } catch { return }
 }

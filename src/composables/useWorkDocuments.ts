@@ -1,6 +1,7 @@
 import type { InjectionKey } from 'vue'
 import { followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
+import { plainDiagram } from '../utils/plainDiagram'
 import { mindmapTitle } from '../utils/diagramTitle'
 import { draftForDiagram, validSopDraft, type SopDraft } from '../utils/sopDraft'
 import { validScenario, type FlowScenario } from '../utils/flowScenario'
@@ -75,9 +76,9 @@ export function useWorkDocuments(
     const doc = active.value
     if (doc?.code.trim()) doc.revisions = withRevision(toRaw(doc), '整篇替换前').revisions
   }
-  function followMindmapTitle(doc: WorkDocument, code: string) {
+  function followTitle(doc: WorkDocument, code: string, suggestion?: string) {
     if (doc.titleMode !== 'auto' || doc.sync || doc.pendingUpload || doc.uploadReceipt || doc.restoreHint) return
-    const label = mindmapTitle(code)
+    const label = suggestion && /^(我的图表|未命名文档)(?: \d+)?$/.test(doc.title) ? suggestion : mindmapTitle(code)
     if (!label || label === '中心主题' || label === doc.title || label === mindmapTitle(doc.code)) return
     doc.title = availableTitle(library.value.documents.filter(item => item.id !== doc.id), label)
   }
@@ -85,13 +86,13 @@ export function useWorkDocuments(
     const current = active.value
     if (!current || matchesEditor(current)) return false
     const { code, settings } = content.value
-    if (sampleId === current.id && !current.titleMode && (!code.trim() || code.includes('mindmap'))) current.titleMode = 'auto'
+    if (sampleId === current.id && !current.titleMode && (!code.trim() || code.includes('mindmap') || plainDiagram(code))) current.titleMode = 'auto'
     sampleId = ''
     saved.value = false
     // Vue can wrap settings and nodeSizing separately. Copy only those two levels,
     // never encode the whole source string on each keystroke.
     if (current.code !== code) {
-      followMindmapTitle(current, code)
+      followTitle(current, code)
       followLinkEdits(toRaw(current), code)
       if (!code.trim() && current.code.trim()) {
         current.revisions = withRevision(toRaw(current), '清空前').revisions
@@ -400,13 +401,13 @@ export function useWorkDocuments(
     return addNew(doc, account)
   }
   // Save both versions atomically. A failed write must leave the original in the editor.
-  function revise(id: string, expected: string, reason: string, replacement?: string) {
+  function revise(id: string, expected: string, reason: string, replacement?: string, suggestion?: string) {
     capture()
     const current = active.value
     if (!current || current.id !== id || current.code !== expected) return false
     const next = withRevision(toRaw(current), reason)
     if (replacement !== undefined) {
-      followMindmapTitle(next, replacement)
+      followTitle(next, replacement, suggestion)
       followLinkEdits(next,replacement)
       next.code = replacement
       next.updatedAt = new Date().toISOString()

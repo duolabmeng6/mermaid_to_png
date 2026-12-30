@@ -1,6 +1,24 @@
 import { studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 
+await studio(async ({ page, button, editor, ready }) => {
+  const text = '1. 提交报销\n2. 部门审批\n3. 财务打款'
+  await page.getByLabel('文字绘图', { exact: true }).fill(text)
+  await button('立即生成 · 本地预览').click()
+  await button('使用这张图').click()
+  await ready()
+  await page.reload()
+  await ready()
+  assert.equal(await page.getByLabel('文档名称', { exact: true }).inputValue(), '报销流程图')
+  await button('版本历史').click()
+  assert.equal(await page.getByLabel('历史源码').textContent(), text)
+  await page.keyboard.press('Escape')
+  await editor.fill('提交退款 → 审核')
+  await button('另存副本').click()
+  await ready()
+  assert.equal(await page.getByLabel('文档名称', { exact: true }).inputValue(), '退款流程图')
+})
+
 await studio(async ({ page, button, editor, ready, shot }) => {
   for (const text of ['1. 提交报销申请\n2. 部门主管审批\n3. 财务审核\n4. 出纳打款', '提交申请 --> 主管审批 --> 财务打款', '周末计划\n  周六\n    爬山\n  周日\n    买菜']) {
     await editor.fill(text)

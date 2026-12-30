@@ -153,7 +153,24 @@ describe('首次导入的示例生命周期', () => {
   })
 })
 
-describe('新脑图的名称', () => {
+describe('自动命名', () => {
+  it('本地文字转换与命名一起保存，同名时编号，手动命名和待上传文档保持原名', async () => {
+    const { controls, content } = await setup()
+    const convert = async (account?: string) => {
+      await controls.newDocument('未命名文档', 'blank', account, true)
+      content.value.code = '提交报销 → 核对'
+      await nextTick()
+      const id = controls.active.value!.id
+      expect(await controls.revise(id, content.value.code, '文字转换前', 'flowchart TD\nA --> B', '报销流程图')).toBe(true)
+      return controls.active.value!.title
+    }
+    await controls.rename(controls.active.value!.id, '报销流程图')
+    expect(await convert()).toBe('报销流程图 2')
+    await controls.rename(controls.active.value!.id, '我的图表')
+    expect(await controls.revise(controls.active.value!.id, content.value.code, '文字转换前', 'graph TD\nB --> C', '退款流程图')).toBe(true)
+    expect(controls.active.value!.title).toBe('我的图表')
+    expect(await convert('a'.repeat(64))).toBe('未命名文档')
+  })
   const map = (title: string) => 'mindmap\n  root(("' + title + '"))\n    交通费'
   it('欢迎页临时示例跟随中心文字并记住手动名称，手动改回占位名也不覆盖', async () => {
     const { controls, content, data } = await setup(undefined, undefined, undefined, false, true)

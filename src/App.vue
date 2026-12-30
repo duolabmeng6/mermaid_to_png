@@ -497,7 +497,7 @@ async function useTextDiagram(copy: boolean) {
   const diagram = conversion.value
   if (!diagram || documents.writing.value) return
   const ok = copy ? await documents.createFromDiagram(diagram.code, diagram.name)
-    : await documents.revise(documentId.value, code.value, '文字转换前', diagram.code)
+    : await documents.revise(documentId.value, code.value, '文字转换前', diagram.code, diagram.name)
   if (!ok) showToast('未能保存转换结果，请检查保存状态后重试。', 'error')
   else showToast(copy ? '已另存副本，原文未修改' : '已生成图表，原文已存入版本历史', 'success', !copy)
 }

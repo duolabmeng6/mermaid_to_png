@@ -1,3 +1,4 @@
+import { flowDocumentTitle } from './workDocuments'
 import { isDiagramSource } from './mermaidSourceLines'
 import { plainTable } from './tableFlow'
 import type { DiagramExample } from '../types/diagram'
@@ -23,7 +24,7 @@ export function plainDiagram(input: string): DiagramExample | undefined {
     const steps = items.flatMap(item => item.text.split(arrow).map(part => part.trim()))
     if (steps.length < 2 || steps.length > 100 || steps.some(step => !step || step.includes('>'))) return
     const nodes = steps.map((step, i) => 'N' + i + '["' + step.replaceAll('"', '#quot;') + '"]')
-    return { id: 'plain-flow', name: '文字流程图', code: 'flowchart TD\n  ' + nodes.join(' --> ') }
+    return { id: 'plain-flow', name: flowDocumentTitle(steps[0]), code: 'flowchart TD\n  ' + nodes.join(' --> ') }
   }
   if (items[0].indent !== base) return
   const levels = [base]
@@ -37,5 +38,5 @@ export function plainDiagram(input: string): DiagramExample | undefined {
     if (levels[levels.length - 1] !== indent || levels.length > 12) return
     code.push(prefix + '  '.repeat(levels.length) + 'N' + i + '[' + text + ']')
   }
-  return { id: 'plain-mind', name: '大纲脑图', code: code.join('\n') }
+  return { id: 'plain-mind', name: prefix ? '大纲脑图' : items[0].text, code: code.join('\n') }
 }
