@@ -108,3 +108,23 @@ await studio(async ({ page, editor, load, ready, button }) => {
   assert.ok(![...resources, ...requests].some(url => /adapter-|elk-worker|layout-elk|dagre-d3-es/i.test(url)))
   console.log('Single layered renderer, legacy sources and settings, presets, undo, hand-drawn and reload OK')
 })
+
+// Break a final single-character line without changing explicit line breaks or source.
+await studio(async ({ page, node, editor, load, inline, exportSvg, shot }) => {
+  const code = 'flowchart LR\nA["提交差旅报销申请"] --> B["提交差旅报销申<br/>请"] --> C["申请编号 ABC-123"]\n' +
+    'C --> D["请部门经理审批后由财务进行复核"]'
+  await load(code)
+  const lines = id => node(id).locator('text tspan').allTextContents()
+  assert.deepEqual(await lines('A'), ['提交差旅', '报销申请'])
+  assert.deepEqual(await lines('B'), ['提交差旅报销申', '请'])
+  assert.ok((await lines('C')).includes('ABC-123'))
+  assert.deepEqual(await lines('D'), ['请部门经理审批', '后由财务', '进行复核'])
+  await shot('balanced-han')
+  const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+  const svg = await readFile(await file.path(), 'utf8')
+  assert.match(svg, />提交差旅<\/tspan><tspan[^>]*>报销申请<\/tspan>/)
+  await node('A').dblclick()
+  assert.equal(await inline.inputValue(), '提交差旅报销申请')
+  await inline.press('Escape')
+  assert.equal(await editor.inputValue(), code)
+})

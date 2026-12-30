@@ -84,3 +84,23 @@ index 0721cdb49debd6c80aba66af504ce8d7964c731c..3c19d18f320a25b49920a3ea41fcfa16
          setPositions();
      }
      // The order is final: from here on the neighbour lists are read left to right.
+diff --git a/dist/text/label.js b/dist/text/label.js
+--- a/dist/text/label.js
++++ b/dist/text/label.js
+@@ -663,6 +663,16 @@
+         const coreUnits = table.units(text, i, core, font, style);
+         const coreWidth = spanWidth(coreUnits, size, i, core, width);
+         if (!(line + coreWidth <= max) && line > 0) {
++            // Rebalance a lone last Han character inside this plain source line only.
++            if (options.role === 'node' && i === text.length - 1 && i - start >= 3 &&
++                /^[\u3400-\u9fff]+$/.test(text.slice(start))) {
++                const cut = start + Math.ceil((text.length - start) / 2);
++                if (width(start, cut) <= max && width(cut, text.length) <= max) {
++                    emit(start, cut);
++                    emit(cut, text.length);
++                    return true;
++                }
++            }
+             out(text.slice(start, end), spanWidth(units, size, start, end, width));
+             start = i;
+             line = 0;
