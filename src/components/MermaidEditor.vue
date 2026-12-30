@@ -113,13 +113,14 @@ onBeforeUnmount(() => resize.disconnect())
 
 const status = computed(() => {
   if (props.converting) return { label: '文字预览', className: 'is-idle', icon: Code2 }
-  if (props.isRendering) return { label: '正在渲染', className: 'is-loading', icon: LoaderCircle }
-  if (props.fenceLine && (!props.diagramCount || !props.errorMessage)) {
-    return { label: '已识别 ' + props.diagramCount + ' 张 · 有遗漏', className: 'is-warning', icon: AlertTriangle }
-  }
+  const count = '已识别 ' + props.diagramCount + ' 张'
+  if (props.fenceLine && (props.isRendering || !props.diagramCount || !props.errorMessage))
+    return { label: count + ' · 有遗漏', className: 'is-warning', icon: AlertTriangle }
+  if (props.isRendering)
+    return { label: props.isMarkdownInput ? count + ' · 渲染中' : '正在渲染', className: 'is-loading', icon: LoaderCircle }
   if (props.errorMessage) return { label: '语法有误', className: 'is-error', icon: AlertTriangle }
   if (!props.modelValue.trim()) return { label: '等待输入', className: 'is-idle', icon: Code2 }
-  const label = props.isMarkdownInput ? `已识别 ${props.diagramCount} 张` : '语法有效'
+  const label = props.isMarkdownInput ? count : '语法有效'
   return { label, className: 'is-valid', icon: CheckCircle2 }
 })
 

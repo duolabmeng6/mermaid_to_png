@@ -111,9 +111,19 @@ await studio(async ({ page, editor, button, ready, shot }) => {
     }
     return Object.keys(zip)
   }
+  // Check the first visible count, even if the diagram finishes before Playwright reads it.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.fence-warning')) return
+      window.firstFenceStatus = document.querySelector('.render-status').textContent
+      observer.disconnect()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+  })
   await editor.fill(original)
   const warning = page.locator('.fence-warning')
   await warning.getByText(/第 14 行/).waitFor()
+  assert.match(await page.evaluate(() => window.firstFenceStatus), /2 张/)
   assert.match(await page.locator('.render-status').innerText(), /2 张/)
   await shot('fence-incomplete')
   const zip = button('全部 ZIP')
