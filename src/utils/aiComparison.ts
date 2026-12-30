@@ -1,5 +1,6 @@
 import { expandedSource, restoreAnnotations, withoutPrivateMarkers } from './aiPrivacy'
-import { flowchartStructure, isFlowchartSource } from './editFlowchartNode'
+import { isFlowchartSource } from './editFlowchartNode'
+import { compareFlows, type DiagramGraph } from './flowChanges'
 import { getMindmapNodeStructure, isMindmapSource } from './editMindmapNode'
 import { restoreNodeAppearances } from './nodeAppearance'
 import { scanMermaidSourceLines } from './mermaidSourceLines'
@@ -35,12 +36,9 @@ function difference(left: string[], right: string[]) {
     return false
   })
 }
-type Graph = Omit<ReturnType<typeof flowchartStructure>, 'decisions'>
-function structure(source: string): Graph | undefined {
-  if (isFlowchartSource(source)) return flowchartStructure(source)
-  if (!isMindmapSource(source)) return
+function mindmap(source: string): DiagramGraph {
   const labels = new Map<string, string>()
-  const edges: Graph['edges'] = []
+  const edges: DiagramGraph['edges'] = []
   const ids: string[] = []
   const occurrences = new Map<string, number>()
   let partial = false
@@ -56,36 +54,34 @@ function structure(source: string): Graph | undefined {
   return { labels, edges, partial }
 }
 
-function routes(graph: Graph) {
-  return graph.edges.map(e => JSON.stringify([e.from, e.to, e.arrow, e.label]))
-}
-function describe(route: string, graph: Graph) {
-  const [from, to, arrow, label] = JSON.parse(route)
-  return [graph.labels.get(from), arrow === '-->' ? '→' : arrow, graph.labels.get(to), label && '（' + label + '）'].filter(Boolean).join(' ')
-}
-
 export function compareDiagrams(original: string, proposed: string) {
   const before = withoutPrivateMarkers(expandedSource(original))
   const after = withoutPrivateMarkers(proposed)
-  const a = structure(before)
-  const b = structure(after)
+  const analysis = isFlowchartSource(before) && isFlowchartSource(after) ? compareFlows(before, after)
+    : isMindmapSource(before) && isMindmapSource(after) ? compareFlows(mindmap(before), mindmap(after)) : undefined
   const groups: { title: string; items: string[]; kind: 'added' | 'removed' | 'changed' }[] = []
   function group(title: string, items: string[], kind: typeof groups[number]['kind']) {
     if (items.length) groups.push({ title, items, kind })
   }
-  const comparable = a && b && isFlowchartSource(before) === isFlowchartSource(after)
-  if (comparable) {
-    group('新增节点', [...b.labels].filter(([id]) => !a.labels.has(id)).map(([, v]) => v), 'added')
-    group('移除节点', [...a.labels].filter(([id]) => !b.labels.has(id)).map(([, v]) => v), 'removed')
-    group('改名', [...a.labels].flatMap(([id, label]) => b.labels.has(id) && b.labels.get(id) !== label
-      ? [label + ' → ' + b.labels.get(id)] : []), 'changed')
-    const oldRoutes = routes(a), newRoutes = routes(b)
-    group('新增连线', difference(newRoutes, oldRoutes).map(key => describe(key, b)), 'added')
-    group('移除连线', difference(oldRoutes, newRoutes).map(key => describe(key, a)), 'removed')
+  if (analysis) {
+    // Count each matched edge once, using precisely the same marks as the canvas.
+    const { before: a, after: b, changes } = analysis
+    const kinds = ['added', 'removed', 'changed'] as const
+    const names = { added: '新增', removed: '移除', changed: '修改' }
+    for (const kind of kinds) {
+      const nodes = changes.filter(c => !c.to && c.kind === kind)
+      const renamed = (id: string) => a.graph.labels.get(id) !== b.graph.labels.get(id)
+      if (kind === 'changed') {
+        group('改名', nodes.filter(n => renamed(n.id)).map(n => n.text), kind)
+        group('修改外观', nodes.filter(n => !renamed(n.id)).map(n => n.text), kind)
+      } else group(names[kind] + '节点', nodes.map(n => n.text), kind)
+    }
+    for (const kind of kinds)
+      group(names[kind] + '连线', changes.filter(c => c.to && c.kind === kind).map(c => c.text), kind)
   } else {
     const lines = (s: string) => s.split(/\r\n?|\n/).filter(line => line.trim())
     group('新增源码', difference(lines(after), lines(before)), 'added')
     group('移除源码', difference(lines(before), lines(after)), 'removed')
   }
-  return { before, after, groups, partial: !comparable || a.partial || b.partial }
+  return { before, after, groups, analysis, partial: !analysis || analysis.before.graph.partial || analysis.after.graph.partial }
 }

@@ -24,11 +24,14 @@ export function pairedFlows(left: string, right: string) {
   })
 }
 
-function side(source: string) {
-  const graph = flowchartStructure(source)
-  const forms = flowchartForms(source)
+export type DiagramGraph = Omit<ReturnType<typeof flowchartStructure>, 'decisions'>
+
+function side(input: string | DiagramGraph) {
+  const source = typeof input === 'string' ? input : ''
+  const graph = typeof input === 'string' ? flowchartStructure(input) : input
+  const forms = source ? flowchartForms(source) : new Map<string, string>()
   const paint = new Map<number, string>()
-  for (const line of scanMermaidSourceLines(source)) for (const segment of line.segments) {
+  for (const line of source ? scanMermaidSourceLines(source) : []) for (const segment of line.segments) {
     const rule = segment.trim().match(/^(style|linkStyle|class)\s+(\S+)\s+(.+)$/)
     if (!rule) continue
     for (const id of rule[2].split(',')) {
@@ -44,7 +47,7 @@ function side(source: string) {
   return { graph, forms, edges, nodes: new Map<string, Mark>(), links: new Map<number, Mark>() }
 }
 
-export function compareFlows(original: string, proposed: string) {
+export function compareFlows(original: string | DiagramGraph, proposed: string | DiagramGraph) {
   const before = side(original), after = side(proposed)
   const changes: Change[] = []
   const a = before.graph, b = after.graph
@@ -85,9 +88,15 @@ export function compareFlows(original: string, proposed: string) {
     return j === undefined || !available.delete(j)
   })
   const pairs = buckets('pair')
-  function wire(kind: Mark, graph: typeof a, i: number, old?: number) {
-    const { from, to, label } = graph.edges[i]
-    const text = graph.labels.get(from) + ' → ' + graph.labels.get(to) + (label ? '（' + label + '）' : '')
+  function describe(graph: DiagramGraph, i: number) {
+    const { from, to, label, arrow } = graph.edges[i]
+    return [graph.labels.get(from), arrow === '-->' ? '→' : arrow, graph.labels.get(to), label && '（' + label + '）'].filter(Boolean).join(' ')
+  }
+  function wire(kind: Mark, graph: DiagramGraph, i: number, old?: number) {
+    const { from, to, arrow, label } = graph.edges[i]
+    let text = describe(graph, i)
+    if (old !== undefined) text = arrow === a.edges[old].arrow && label === a.edges[old].label
+      ? text + ' · 外观' : describe(a, old) + ' 改为 ' + text
     changes.push({ id: from, to, kind, text, before: kind === 'removed' ? i : old, after: kind === 'removed' ? undefined : i })
   }
   for (const { pair, i } of left) {

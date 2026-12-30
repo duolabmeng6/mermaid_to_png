@@ -9,12 +9,12 @@ import StudioSelect from './StudioSelect.vue'
 
 const props = defineProps<{
   pairs: ReturnType<typeof pairedFlows>; settings: DocumentSettings; afterSettings?: DocumentSettings
-  beforeTitle?: string; afterTitle: string
+  beforeTitle?: string; afterTitle: string; analysis?: ReturnType<typeof compareFlows>
 }>()
 const titles = computed(() => ({ before: props.beforeTitle ?? '当前图', after: props.afterTitle }))
 const index = ref(0)
 const pair = computed(() => props.pairs[index.value] ?? props.pairs[0])
-const diff = computed(() => compareFlows(pair.value.before, pair.value.after))
+const diff = computed(() => props.analysis ?? compareFlows(pair.value.before, pair.value.after))
 const sides = ['before', 'after'] as const
 type Side = typeof sides[number]
 const panels = new Map<Side, InstanceType<typeof FlowCanvas>>()

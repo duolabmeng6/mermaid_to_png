@@ -27,7 +27,7 @@ const pairs = computed(() => pairedFlows(diff.value.before, diff.value.after))
         <p v-if="proposal.styleCount">工坊节点样式　保留 {{ proposal.styles }} / {{ proposal.styleCount }} 个节点</p>
         <p v-if="proposal.custom.length">{{ proposal.custom.length }} 条手写样式或链接指令已改变或移除</p>
       </div>
-      <FlowComparison v-if="pairs.length" :pairs="pairs" :settings="settings" after-title="替换后" />
+      <FlowComparison v-if="pairs.length" :pairs="pairs" :analysis="diff.analysis" :settings="settings" after-title="替换后" />
       <p v-if="diff.partial" class="hint">部分内容需要核对源码。下方仅列出能识别的变化。</p>
       <p v-if="!diff.groups.length" class="hint">未发现节点和连线变化，可展开源码检查方向、样式和其他修改。</p>
       <div v-for="group in diff.groups" :key="group.title" class="group" :class="group.kind">

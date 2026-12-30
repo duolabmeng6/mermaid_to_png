@@ -17,7 +17,7 @@ describe('AI 方案核对', () => {
     expect(partial).toBe(false)
     expect(before).not.toContain('flow-note')
     expect(groups.map(g => [g.title, g.items])).toEqual([
-      ['新增节点', ['复核']], ['改名', ['放款 → 拨款']],
+      ['新增节点', ['复核']], ['改名', ['放款 → 拨款']], ['修改外观', ['审核 · 外观']],
       ['新增连线', ['审核 → 复核 （通过）', '复核 → 拨款']], ['移除连线', ['审核 → 放款 （通过）']],
     ])
   })
@@ -26,6 +26,12 @@ describe('AI 方案核对', () => {
     expect(compareDiagrams(graph, graph.slice(0, -8)).groups).toEqual([
       { title: '移除连线', items: ['文字 --> H → C'], kind: 'removed' },
     ])
+  })
+  it('同一对节点改条件和外观时，图中标注和明细各记一次修改', () => {
+    const source = 'flowchart LR\nA -->|驳回| B\nA -->|通过| B\nB --> C'
+    const { analysis, groups } = compareDiagrams(source, source.replace('驳回', '重提') + '\nlinkStyle 2 stroke:#eee')
+    expect(analysis?.connections).toEqual({ added:0, removed:0, changed:2 })
+    expect(groups).toEqual([{title:'修改连线', kind:'changed', items:['A → B （驳回） 改为 A → B （重提）','B → C · 外观']}])
   })
   it('脑图同名节点不冒认，能列出移动分支前后的连线', () => {
     const moved = 'mindmap\n  申请\n    审核\n    登记\n      客服'

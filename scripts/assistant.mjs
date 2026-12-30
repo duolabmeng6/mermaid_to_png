@@ -6,7 +6,7 @@ const promptStore = 'mermaid-image-studio:assistant-prompt:v1'
 const testKey = 'test-only-credential'
 const first = '# 不发送正文\n\n~~~mermaid\nflowchart TD\nPrivate[不发送此图] --> X\n~~~\n'
 const second = '\n## 第二张\n\n~~~mermaid\ngraph LR\nA[选中节点] --> B\n~~~\n保留结尾\n'
-const updated = 'flowchart LR\nA[选中节点] --> B --> C[新增节点]'
+const updated = 'flowchart LR\nA[选中节点] -->|同意| B --> C[新增节点]'
 const mindmap = 'mindmap\n  root((露营))\n    装备\n    食物'
 const refundQuestion = '画一张订单退款流程图，包含审核和驳回。'
 const followUp = '客服审核流程后面加入 主管审核'
@@ -216,6 +216,12 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   assert.ok((await comparison.innerText()).includes('B → 新增节点'))
   await comparison.locator('.visual g.node[data-mark="added"]').filter({ hasText: '新增节点' }).waitFor()
   assert.equal(await comparison.locator('.visual g.edge[data-mark="added"]').count(), 1)
+  const changeText = await comparison.innerText()
+  assert.match(changeText, /修改 1 条连线/)
+  assert.match(changeText, /修改连线\s*1/)
+  assert.match(changeText, /新增连线\s*1/)
+  assert.doesNotMatch(changeText, /移除连线/)
+  assert.match(changeText, /选中节点 → B 改为 选中节点 → B （同意）/)
   await shot('ai-flow-changes')
   await page.keyboard.press('Escape')
   await comparison.waitFor({ state: 'detached' })
