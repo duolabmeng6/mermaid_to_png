@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { computed, inject, nextTick, ref } from 'vue'
 import { Check, ChevronRight, FileText, Link2, Link2Off, Plus, Search, X } from '@lucide/vue'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { diagramRef, linkAnchor, linkTarget, type DocumentLink } from '../utils/documentLinks'
@@ -17,13 +17,16 @@ const anchor = linkAnchor(props.view, props.node)
 const dialog = ref<HTMLDialogElement>()
 const creating = ref(false)
 const first = ref('')
+const stepInput = ref<HTMLInputElement>()
 const name = ref(availableTitle(documents.library.value.documents,(anchor?.label ?? '').slice(0,32) + '子流程'))
 const canCreate = computed(() => first.value.trim() && name.value.trim())
-function create() {
+async function create() {
   creating.value = true
   selected.value = ''
   page.value = -1
   error.value = ''
+  await nextTick()
+  stepInput.value?.focus()
 }
 const query = ref('')
 const busy = ref(false)
@@ -109,7 +112,7 @@ async function save(remove = false) {
         <div class="name">新建本地流程图</div>
         <form id="new-subflow" @submit.prevent="save()">
           <label>子流程名称<input v-model="name" required :disabled="busy" :maxlength="MAX_TITLE_LENGTH" /></label>
-          <label>第一步<input v-model="first" required :disabled="busy" maxlength="120" placeholder="例如，核对发票抬头" /></label>
+          <label>第一步<input ref="stepInput" v-model="first" required :disabled="busy" maxlength="120" placeholder="例如，核对发票抬头" /></label>
           <p>创建后自动关联并打开。按 Tab 添加下一步，点「返回上级」回到原图。{{ previous ? '原关联文档仍会保留。' : '' }}</p>
         </form>
       </section>
