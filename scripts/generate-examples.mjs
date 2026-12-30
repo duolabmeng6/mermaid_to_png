@@ -14,7 +14,7 @@ try {
     const { createSvgBlob } = await import('/src/utils/exportDiagram.ts')
     const results = []
     for (const { id, code } of gallery) {
-      if (selected && (selected.endsWith('-') ? !id.startsWith(selected) : id !== selected)) continue
+      if (selected.length && !selected.some(key => key.endsWith('-') ? id.startsWith(key) : id === key)) continue
       const blocks = extractMermaidBlocks(code)
       if (!blocks.length) throw Error(id)
       const { svg } = await renderMermaidDiagram(blocks[0].code, 'default').catch(error => { throw Error(id + ' ' + error) })
@@ -30,7 +30,7 @@ try {
       results.push(id)
     }
     return results
-  }, process.argv[2])
+  }, process.argv.slice(2))
   await mkdir('src/assets/examples', { recursive: true })
   for (const id of ids) {
     const sample = page.locator('[data-sample="' + id + '"]')

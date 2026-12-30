@@ -5,12 +5,12 @@ import { studio } from './studio.mjs'
 await studio(async ({ page, editor, load }) => {
   const samples = await page.evaluate(async () => (await import('/src/data/gallery.ts')).gallery)
   const labels = {
-    json: 'browser', er: 'customer_id', markdown: '检查库存', flowchart: '补充需求', sequence: '显示实时预览',
+    json: '住宿', er: '费用类型', markdown: '检查库存', flowchart: '补充需求', sequence: '显示实时预览',
     class: 'render()', gantt: '页面与编辑器', mindmap: '交通', state: '通过', journey: '比较价格',
-    timeline: '原型设计', kanban: '设计评审', swimlane: '签收', event: 'Cart', fish: '交付延迟',
-    cynefin: 'Complex', pie: '研发', xy: 'Jan', quadrant: '方案A', radar: 'alpha', sankey: 'Search',
-    treemap: '产品', venn: 'API', git: 'feature', arch: 'Database', block: '客户端', tree: 'main.ts',
-    packet: 'Flags', requirement: 'checkout', wardley: 'User', c40: '订单系统', c41: '商城',
+    timeline: '原型设计', kanban: '设计评审', swimlane: '签收', event: '购物车', fish: '交付延迟',
+    cynefin: 'Complex', pie: '研发', xy: '一月', quadrant: '方案A', radar: '方案甲', sankey: '搜索',
+    treemap: '产品', venn: '共享接口', git: 'feature', arch: '数据库', block: '客户端', tree: 'main.ts',
+    packet: '标志', requirement: 'checkout', wardley: '用户', c40: '订单系统', c41: '商城',
     c42: '订单服务', c43: '用户', c44: '接口', rr0: 'key', rr1: '+', rr2: 'off', rr3: 'off', note: '登录',
   }
   const failures = []

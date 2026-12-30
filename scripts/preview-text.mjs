@@ -1,7 +1,7 @@
 import { studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 
-await studio(async ({ page, editor, inline, load, ready, shot }) => {
+await studio(async ({ page, editor, inline, load, ready, shot, button }) => {
   const source = '# 数据模型\n~~~mermaid\nerDiagram\n  USER ||--o{ LOG : creates\n  USER {\n    int id PK\n  }\n  LOG {\n    int id FK\n    string password "旧密码"\n  }\n~~~\n备注 password'
   const open = async (name, index = 0) => {
     console.log('Editing', name)
@@ -17,6 +17,15 @@ await studio(async ({ page, editor, inline, load, ready, shot }) => {
     await page.waitForFunction(s => document.querySelector('.code-input').value.includes(s), expected)
     await ready()
   }
+  await button('快速示例').click()
+  await button('ER 图').click()
+  const er = await page.getByRole('textbox', { name: '试用示例源码' }).inputValue()
+  await button('回到原稿').click()
+  await load(er)
+  await open('员工编号', 1)
+  await apply('申请人编号', 'int 申请人编号 FK')
+  assert.equal(await editor.inputValue(), er.replace('员工编号 FK', '申请人编号 FK'))
+  await shot('inline-chinese-er')
   await load(source)
   await open('password')
   await shot('inline-er')
