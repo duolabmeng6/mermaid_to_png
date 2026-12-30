@@ -78,6 +78,10 @@ describe('SOP export', () => {
       const word = sopWord(doc, notes)
       const parts = unzipSync(new Uint8Array(await word.arrayBuffer()))
       const xml = strFromU8(parts['word/document.xml'])
+      const grid = [...xml.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(([, width]) => Number(width))
+      expect(grid.reduce((a,b) => a+b, 0)).toBe(10146)
+      // Minimum number of 10 pt CJK characters after horizontal cell padding.
+      for (const [i, chars] of [2, 8, 5, 12, 17].entries()) expect(grid[i] - 220).toBeGreaterThanOrEqual(chars * 200)
       expect(xml).toContain('费用 &amp; &lt;报销&gt; 💰')
       expect(xml.includes('隐私备注')).toBe(notes)
       expect(xml).not.toMatch(/<img|not-included/)

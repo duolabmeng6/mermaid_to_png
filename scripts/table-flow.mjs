@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { strFromU8, unzipSync } from 'fflate'
 import { studio } from './studio.mjs'
 
@@ -113,6 +113,7 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   for (const format of ['Markdown', 'Word']) {
     const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), button('下载 ' + format).click()])
     const data = await readFile(await file.path())
+    if (process.env.SHOTS) await writeFile(process.env.SHOTS + '/table.' + (format === 'Word' ? 'docx' : 'md'), data)
     const body = format === 'Markdown' ? data.toString() : strFromU8(unzipSync(data)['word/document.xml'])
     for (const detail of ['直属上级', '时限：3 日', '重新提交', '出纳付款']) assert.ok(body.includes(detail))
   }

@@ -8,7 +8,8 @@ function paragraph(text: string, size = 21, color = ink, bold = false, after = 8
     '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="SimSun"/>' +
     (bold ? '<w:b/>' : '') + '<w:color w:val="' + color + '"/><w:sz w:val="' + size + '"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr>' + content + '</w:r></w:p>'
 }
-const widths = [720, 2000, 1420, 2540, 3466]
+// A4 text area in twips. Allow for 110 on each side and a full branch destination.
+const widths = [660, 1880, 1240, 2640, 3726]
 function table(sop: Sop, notes: boolean) {
   const rows = [sopHeadings(), ...sopRows(sop, notes)].map((row, i) => {
     const bg = !i ? '413BA3' : i % 2 ? 'F1F4FD' : 'F9FBFF'
