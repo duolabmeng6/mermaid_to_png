@@ -76,7 +76,7 @@ import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeA
 import { focusMenu, isComposingKey, whenIdle, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
 import { sharedNodeAppearance } from '../utils/nodeColors'
-import { calculateCanvasSize } from '../utils/exportDiagram'
+import { pngPlan } from '../utils/exportDiagram'
 
 type DragMode = 'edge' | 'sort'
 type CanvasDrag = {
@@ -541,17 +541,13 @@ const baseSizeLabel = computed(() => {
   return `${Math.ceil(props.preview.dimensions.width)} × ${Math.ceil(props.preview.dimensions.height)}`
 })
 
-const pngSizeError = computed(() => {
-  if (!props.exportImage) return ''
-  try { calculateCanvasSize(props.exportImage.dimensions, pngScale.value, pngPadding.value); return '' }
-  catch (error) { return error instanceof Error ? error.message : '导出尺寸超出限制。' }
-})
-
-const outputSizeLabel = computed(() => {
-  if (!props.exportImage) return ''
-  const width = Math.ceil((props.exportImage.dimensions.width + pngPadding.value * 2) * pngScale.value)
-  const height = Math.ceil((props.exportImage.dimensions.height + pngPadding.value * 2) * pngScale.value)
-  return `${width} × ${height} px`
+const pngOutput = computed(() => props.exportImage && pngPlan(props.exportImage.dimensions, pngScale.value, pngPadding.value))
+const pngNotice = computed(() => {
+  const plan = pngOutput.value
+  if (!plan?.adjusted) return ''
+  const size = plan.width + ' × ' + plan.height + ' px'
+  return plan.ratio < 1 ? '原图超过浏览器限制，导出时可选缩小版 PNG 或原尺寸 SVG。'
+    : `为适应浏览器限制，PNG 将以 ${plan.scale}× 导出（${size}），文档设置不变。`
 })
 
 const linking = shallowRef<{ id: string; point?: { x: number; y: number } }>()
@@ -1906,9 +1902,9 @@ onBeforeUnmount(() => {
             <span>双击编辑 · Esc 取消</span>
             <span>Tab {{ isMindmapDiagram ? '添加分支' : '添加下一步' }}</span>
           </span>
-          <span v-else-if="outputSizeLabel" class="output-size">
+          <span v-else-if="pngOutput" class="output-size">
             <Sparkles :size="14" />
-            PNG {{ outputSizeLabel }}
+            PNG {{ pngOutput.width }} × {{ pngOutput.height }} px
           </span>
         </div>
       </div>
@@ -1979,7 +1975,8 @@ onBeforeUnmount(() => {
           aria-label="修改导出文件名" title="修改文件名并下载 SVG" aria-haspopup="dialog" @click="editDownloadName">
           <ChevronDown :size="14" />
         </button>
-        <PngExportPreview ref="pngPanel" :image-payload="imagePayload" :diagram-title="diagramTitle" :embed-disabled="embedDisabled" v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
+        <PngExportPreview ref="pngPanel" :output="pngOutput" @svg="name => emit('exportSvg', name)"
+          :image-payload="imagePayload" :diagram-title="diagramTitle" :embed-disabled="embedDisabled" v-model:filename="filename" :suggestion="downloadTitle" :svg="exportImage?.exportSvg ?? ''" :dimensions="exportImage?.dimensions ?? null"
           v-model:scale="pngScale" v-model:padding="pngPadding" :background-color="backgroundColor" :disabled="!canExport" />
         <button
           v-if="diagramCount > 1"
@@ -2091,7 +2088,7 @@ onBeforeUnmount(() => {
       </span>
       <span v-if="exportError" class="theme-warning" role="status">{{ exportError }}</span>
 
-      <span v-if="pngSizeError" class="theme-warning" role="status">{{ pngSizeError }}</span>
+      <span v-if="pngNotice" class="theme-warning" role="status">{{ pngNotice }}</span>
 
       <span v-if="showDarkBackgroundWarning" class="theme-warning">
         <AlertTriangle :size="14" />

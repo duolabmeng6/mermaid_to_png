@@ -25,51 +25,53 @@ export function resolveBackgroundColor(
   return getThemePreset(theme).backgroundColor
 }
 
-export function calculateCanvasSize(
-  dimensions: Pick<DiagramDimensions, 'width' | 'height'>,
-  scale: PngScale,
-  padding: PngPadding = 0,
-): CanvasSize {
-  if (
-    !Number.isFinite(dimensions.width) ||
-    !Number.isFinite(dimensions.height) ||
-    dimensions.width <= 0 ||
-    dimensions.height <= 0
-  ) {
-    throw new Error('图表尺寸无效，请重新渲染后再试。')
-  }
-
-  const width = Math.ceil((dimensions.width + padding * 2) * scale)
-  const height = Math.ceil((dimensions.height + padding * 2) * scale)
-
-  if (width > MAX_CANVAS_EDGE || height > MAX_CANVAS_EDGE) {
-    throw new Error(`导出尺寸 ${width} × ${height} px 超过浏览器限制，请降低 PNG 倍率。`)
-  }
-
-  if (width * height > MAX_CANVAS_PIXELS) {
-    throw new Error(`导出图片包含过多像素（${width} × ${height}），请降低 PNG 倍率。`)
-  }
-
+function measurePng({ width, height }: CanvasSize, scale: number, padding: PngPadding): CanvasSize | string {
+  if (![width, height, scale].every(n => Number.isFinite(n) && n > 0)) return '图表尺寸无效，请重新渲染后再试。'
+  width = Math.ceil((width + padding * 2) * scale)
+  height = Math.ceil((height + padding * 2) * scale)
+  if (width > MAX_CANVAS_EDGE || height > MAX_CANVAS_EDGE)
+    return `导出尺寸 ${width} × ${height} px 超过浏览器限制，请降低 PNG 倍率。`
+  if (width * height > MAX_CANVAS_PIXELS)
+    return `导出图片包含过多像素（${width} × ${height}），请降低 PNG 倍率。`
   return { width, height }
+}
+
+export function calculateCanvasSize(dimensions: CanvasSize, scale: number, padding: PngPadding = 0) {
+  const result = measurePng(dimensions, scale, padding)
+  if (typeof result === 'string') throw new Error(result)
+  return result
 }
 
 // Keep the requested padding whenever possible. If even 1× cannot fit,
 // choose the largest smaller margin before deriving both dropdown lists.
 export function getPngOptions(
-  dimensions: Pick<DiagramDimensions, 'width' | 'height'> | null,
+  dimensions: CanvasSize | null,
   scale: PngScale,
   padding: PngPadding,
 ) {
-  function fits(s: PngScale, p: PngPadding) {
-    if (!dimensions) return true
-    try { calculateCanvasSize(dimensions, s, p); return true }
-    catch { return false }
-  }
+  const fits = (s: PngScale, p: PngPadding) => !dimensions || typeof measurePng(dimensions, s, p) !== 'string'
   if (!fits(1, padding)) padding = pngPaddings.filter(p => p < padding && fits(1, p)).at(-1) ?? 0
   const scales = pngScales.filter(s => fits(s, padding))
   if (!scales.includes(scale)) scale = scales.at(-1) ?? 1
   const paddings = pngPaddings.filter(p => fits(scale, p))
   return { scales, paddings, scale, padding }
+}
+
+// Single exports and ZIP entries share the same pixel budget. Only the
+// export uses a fractional scale. Document defaults remain in whole steps.
+export function pngPlan(dimensions: CanvasSize, scale: PngScale, padding: PngPadding) {
+  const requested = measurePng(dimensions, scale, padding)
+  if (typeof requested !== 'string') return { ...requested, ratio: scale, scale, padding, adjusted: false }
+  const safe = getPngOptions(dimensions, scale, padding)
+  let ratio: number = safe.scale
+  if (!safe.scales.length) {
+    const { width, height } = dimensions
+    // Rounding up two edges can add at most 2 * MAX_CANVAS_EDGE + 1 pixels.
+    const pixels = MAX_CANVAS_PIXELS - 2 * MAX_CANVAS_EDGE - 1
+    ratio = Math.min((MAX_CANVAS_EDGE - 1) / Math.max(width, height), Math.sqrt(pixels / width / height))
+  }
+  const size = calculateCanvasSize(dimensions, ratio, safe.padding)
+  return { ...size, ratio, scale: safe.scale, padding: safe.padding, adjusted: true }
 }
 
 // Internal preview SVGs from Mermaid and the JSON writer have a numeric root
@@ -146,7 +148,7 @@ const pngCache = new RenderCache<Png>(16 * 1024 * 1024)
 const encoding = new Map<string, Promise<Png>>()
 
 export async function createPngBlob(
-  svg: string, scale: PngScale, background: string, padding: PngPadding = 0,
+  svg: string, scale: number, background: string, padding: PngPadding = 0,
   batch?: { canvas: HTMLCanvasElement; image?: HTMLImageElement },
 ) {
   const key = `${scale}:${padding}:${background}\0${svg}`

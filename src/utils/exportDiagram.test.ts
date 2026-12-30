@@ -2,6 +2,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   calculateCanvasSize,
+  pngPlan,
   createBatchEntryName,
   createDownloadName,
   createRasterBlob,
@@ -63,6 +64,21 @@ describe('calculateCanvasSize', () => {
     expect(() => calculateCanvasSize({ width: 16_300, height: 100 }, 1, 64)).toThrow(
       '超过浏览器限制',
     )
+  })
+
+  it('自动调整只改变导出所用的倍率和留白，整倍不可用时保留整张图', () => {
+    const medium = { width: 5486, height: 931 }
+    expect(pngPlan(medium, 3, 32)).toMatchObject({ adjusted: true, ratio: 2, width: 11100, height: 1990, padding: 32 })
+    expect(pngPlan(medium, 2, 32)).toMatchObject({ adjusted: false })
+    for (const dimensions of [{ width: 50, height: 38000 }, { width: 16526, height: 63 }, { width: 12000, height: 9000 }]) {
+      const { width, height, ratio, padding } = pngPlan(dimensions, 3, 32)
+      expect(ratio).toBeLessThan(1)
+      expect(padding).toBe(0)
+      expect(width * height).toBeLessThanOrEqual(64_000_000)
+      expect(Math.max(width, height)).toBeLessThanOrEqual(16384)
+      expect(width).toBe(Math.ceil(dimensions.width * ratio))
+      expect(height).toBe(Math.ceil(dimensions.height * ratio))
+    }
   })
 
   it('拒绝无效尺寸', () => {

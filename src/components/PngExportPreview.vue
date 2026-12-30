@@ -2,7 +2,7 @@
 import { useLazyDialog } from '../composables/useLazyDialog'
 import { Copy, Download, Image, Scan, Check, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { saveBlob, getPngOptions, createPngBlob, calculateCanvasSize } from '../utils/exportDiagram'
+import { saveBlob, getPngOptions, createPngBlob, type pngPlan } from '../utils/exportDiagram'
 import { downloadBase } from '../utils/exportNames'
 import ExportNameField from './ExportNameField.vue'
 import StudioSelect from './StudioSelect.vue'
@@ -10,12 +10,15 @@ import { copyPng } from '../utils/copyPng'
 import type { DiagramDimensions, PngPadding, PngScale } from '../types/diagram'
 
 const props = defineProps<{
+  output: ReturnType<typeof pngPlan> | null
   suggestion: string
   diagramTitle: string
   embedDisabled: boolean
   imagePayload: () => string
   svg: string; dimensions: DiagramDimensions | null; backgroundColor: string; disabled: boolean
 }>()
+const emit = defineEmits<{ svg: [name: string] }>()
+const reduced = computed(() => props.output && props.output.ratio < 1 ? props.output : null)
 const filename = defineModel<string>('filename', { required: true })
 const documentScale = defineModel<PngScale>('scale', { required: true })
 const documentPadding = defineModel<PngPadding>('padding', { required: true })
@@ -65,8 +68,6 @@ let expiry: number
 let pending: number
 function cancelPrepare() { clearTimeout(pending) }
 
-const defaults = () => getPngOptions(props.dimensions, documentScale.value, documentPadding.value)
-
 // Ignore brief passes over the button. A deliberate press can start the
 // same local job immediately, but only a click may open the preview.
 function schedulePrepare() {
@@ -76,10 +77,8 @@ function schedulePrepare() {
 function prepare() {
   cancelPrepare()
   if (props.disabled || busy.value || reusable || props.svg.length > 256_000) return
-  if (!props.dimensions || dialog.value?.open || document.hidden) return
-  const { scales, scale, padding } = defaults()
-  if (!scales.length) return
-  const { width, height } = calculateCanvasSize(props.dimensions, scale, padding)
+  if (!props.output || reduced.value || dialog.value?.open || document.hidden) return
+  const { width, height, scale, padding } = props.output
   if (width * height <= maxPreviewPixels)
     void createPngBlob(props.svg, scale, props.backgroundColor, padding).catch(() => {})
 }
@@ -104,20 +103,17 @@ function handleClose() {
   if (reusable && !changed.value) expiry = window.setTimeout(releaseImage, 60_000)
   else releaseImage()
 }
-async function renderPreview() {
+async function renderPreview(shrink = false) {
   if (props.disabled) return
   const current = resetActions()
   error.value = ''
   summary.value = ''
   actualSize.value = false
   releaseImage()
-  if (!options.value.scales.length) {
-    error.value = '原图已超过 PNG 尺寸限制，请改用 SVG 或拆分图表。'
-    return
-  }
+  if (reduced.value && !shrink) return
   busy.value = true
   try {
-    const { blob, size } = await createPngBlob(props.svg, scale.value, props.backgroundColor, padding.value)
+    const { blob, size } = await createPngBlob(props.svg, reduced.value?.ratio ?? scale.value, props.backgroundColor, padding.value)
     if (current !== revision) return
     previewBlob = blob
     imageUrl.value = URL.createObjectURL(blob)
@@ -150,10 +146,10 @@ async function saveEditable() {
 }
 
 function open() {
-  if (props.disabled || dialog.value?.open) return
+  const next = props.output
+  if (!next || props.disabled || dialog.value?.open) return
   editable.value = false
   cancelPrepare()
-  const next = defaults()
   clearTimeout(expiry)
   const reuse = reusable && scale.value === next.scale && padding.value === next.padding
   actualSize.value = false
@@ -233,16 +229,26 @@ defineExpose({ open })
           <span v-else><Check :size="14" />已使用文档设置</span>
         </div>
         <div class="output-info">
-          <strong>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
+          <strong v-if="reduced && !busy && !imageUrl">缩小版 {{ reduced.width }} × {{ reduced.height }} px</strong>
+          <strong v-else>{{ summary || (error ? '图片生成失败' : '正在生成图片…') }}</strong>
+          <span v-if="reduced">仅本次缩小到 {{ (reduced.ratio * 100).toFixed(1) }}%，保留全部内容。</span>
           <span v-if="backgroundColor === 'transparent'">透明背景 · 棋盘格仅用于预览</span>
           <span v-else><i :style="{ backgroundColor }" />背景色 {{ backgroundColor }}</span>
         </div>
-        <label class="embed-option" :title="diagramTitle"><input v-model="editable" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
-        <span v-if="embedDisabled">请切换到完整脑图后再包含源码。</span>
-        <span v-else-if="editable">下载原图可导回编辑，复制图片不含源码。文件包含文档标题、源码、出图设置、注释和折叠内容，不含工坊备注和资料链接。转发压缩可能丢失源码。</span>
-        <span v-else>普通 PNG 适合分享。想以后导回编辑，请勾选上方选项并下载原图。</span>
+        <template v-if="!reduced || imageUrl">
+          <label class="embed-option" :title="diagramTitle"><input v-model="editable" type="checkbox" :disabled="embedDisabled"> 包含可编辑源码</label>
+          <span v-if="embedDisabled">请切换到完整脑图后再包含源码。</span>
+          <span v-else-if="editable">下载原图可导回编辑，复制图片不含源码。文件包含文档标题、源码、出图设置、注释和折叠内容，不含工坊备注和资料链接。转发压缩可能丢失源码。</span>
+          <span v-else>普通 PNG 适合分享。想以后导回编辑，请勾选上方选项并下载原图。</span>
+        </template>
       </div>
-      <footer>
+      <footer v-if="reduced && !imageUrl">
+        <button type="button" @click="emit('svg', downloadBase(filename, suggestion))"><Download :size="15" />下载原尺寸 SVG</button>
+        <button type="button" class="save-editable" :disabled="busy" @click="renderPreview(true)">
+          {{ busy ? '正在生成…' : '生成缩小版 PNG' }}
+        </button>
+      </footer>
+      <footer v-else>
         <p v-if="copyMessage" class="copy-message" role="status">{{ copyMessage }}</p>
         <button type="button" :disabled="!imageUrl || copying" @click="copyImage">
           <Copy :size="15" aria-hidden="true" />{{ copying ? '复制中…' : '复制图片' }}
@@ -255,14 +261,18 @@ defineExpose({ open })
         </a>
       </footer>
     </div>
-    <div class="preview-tools">
+    <div class="preview-tools" v-if="!reduced || imageUrl">
       <button type="button" :disabled="!imageUrl" :aria-pressed="actualSize" @click="actualSize = !actualSize">
         <Scan :size="15" aria-hidden="true" />{{ actualSize ? '适应窗口' : '查看原始像素' }}
       </button>
     </div>
-    <div class="png-preview-image" :class="{ 'is-actual': actualSize, 'is-transparent': backgroundColor === 'transparent' }" :aria-busy="busy">
+    <div class="png-preview-image" :class="{ offer: reduced && !imageUrl, 'is-actual': actualSize, 'is-transparent': backgroundColor === 'transparent' }" :aria-busy="busy">
       <p v-if="busy" role="status">正在生成 PNG，请稍候…</p>
       <p v-else-if="error" role="alert">{{ error }}</p>
+      <div v-else-if="reduced && !imageUrl" class="oversize" role="alert">
+        <Scan :size="28" /><strong>图表超出 PNG 原尺寸上限</strong>
+        <span>需要放大查看细节，可改用 SVG。<br />发到聊天或插入文档，可生成缩小版 PNG。</span>
+      </div>
       <img v-else-if="imageUrl" :src="imageUrl" alt="包含背景和四周留白的实际 PNG 导出效果" />
     </div>
   </dialog>
@@ -315,9 +325,13 @@ dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { backgrou
 .embed-option input { accent-color: var(--primary-strong); margin: 0; width: 16px; height: 16px; }
 a, .save-editable { color: white; background: var(--primary-strong); border-color: transparent; }
 a:hover, dialog .save-editable:enabled:hover { background: #403ec3; color: white; }
+.oversize { display: grid; gap: 12px; justify-items: center; margin: auto; text-align: center; line-height: 1.7; color: var(--text-secondary); }
+.oversize svg { color: var(--primary-strong); }
+.oversize strong { font-size: 17px; color: var(--text-primary); }
 .preview-tools { grid-area: 3 / 1; justify-content: center; border-top: var(--line); }
 .preview-tools button { border: 0; }
 .png-preview-image { grid-area: 2 / 1; overflow: auto; display: flex; padding: 20px; --grid-color: #e7eaf1; }
+.png-preview-image.offer { grid-row-end: -1; }
 .png-preview-image:not(.is-transparent) { background-color: var(--surface-soft); }
 img { flex: none; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .png-preview-image:not(.is-transparent) img { box-shadow: 0 3px 16px #1f305117; }

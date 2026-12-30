@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import * as fc from 'fast-check'
-import { studio } from './studio.mjs'
+import { studio, downloadFrom } from './studio.mjs'
 
 const dimensions = (bytes) => {
   const data = Buffer.from(bytes)
@@ -32,10 +32,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
   }
-  const download = async (control) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), control.click()])
-    return readFile(await file.path())
-  }
+  const download = async (control) => readFile(await (await downloadFrom(control)).path())
   const set = async (scale, pad) => {
     await png.click()
     await pick(scales, String(scale))
@@ -115,6 +112,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       )
       const bytes = await download(link)
       assert.deepEqual(dimensions(bytes), pixels(sizes, scale, 64))
+      assert.match(await page.locator('.theme-warning').filter({ hasText: '浏览器限制' }).innerText(), new RegExp(scale + '× 导出'))
       if (run === 1) await shot('png-fallback')
       await close()
     }),
@@ -125,8 +123,25 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await png.click()
   await dialog.getByRole('alert').filter({ hasText: '改用 SVG' }).waitFor()
   assert.equal(await link.count(), 0)
-  assert.ok(await button('复制图片').isDisabled())
+  assert.equal(await button('复制图片').count(), 0)
   await shot('png-too-large')
+  const originalSvg = (await download(button('下载原尺寸 SVG'))).toString()
+  assert.match(originalSvg, /data-id="N169"/)
+  if (!await dialog.isVisible()) await png.click()
+  await button('生成缩小版 PNG').click()
+  const reduced = dimensions(await download(link))
+  assert.ok(fits(reduced) && reduced[0] > 16000)
+  assert.ok(await dialog.locator('img').evaluate(async img => {
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    // Verify both end nodes were drawn, not just a valid-size empty bitmap.
+    return [0, img.naturalWidth - 64].every(x => {
+      ctx.drawImage(img, x, 0, 64, img.naturalHeight, 0, 0, 64, 64)
+      return new Set(new Uint32Array(ctx.getImageData(0, 0, 64, 64).data.buffer)).size > 3
+    })
+  }))
   await close()
   assert.match((await download(exportSvg)).toString(), /<svg/)
   await load(chart(2))
