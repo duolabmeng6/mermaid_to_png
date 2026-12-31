@@ -3,6 +3,7 @@ import { plainDiagram } from '../utils/plainDiagram'
 import { computed, nextTick, ref } from 'vue'
 import { ChevronLeft, ChevronRight, CodeXml, Image, ZoomIn, ZoomOut } from '@lucide/vue'
 import { getThemePreset } from '../data/themePresets'
+import { flowchartDirection } from '../utils/applyDiagramLayout'
 import { scanMermaid } from '../utils/extractMermaidBlocks'
 import type { WorkDocument } from '../utils/workDocuments'
 import SourceCanvas from './SourceCanvas.vue'
@@ -27,8 +28,11 @@ async function zoom() {
   await nextTick()
   const el = viewport.value
   if (!el) return
-  el.scrollTop = 0
-  el.scrollLeft = ratio.value < 1 ? (el.scrollWidth - el.clientWidth) / 2 : 0
+  const dir = flowchartDirection(current.value?.code ?? '', props.doc.settings.layout)
+  const x = dir === 'RL' ? 1 : dir === 'LR' || (!dir && ratio.value >= 1) ? 0 : 0.5
+  const y = dir === 'BT' ? 1 : dir === 'LR' || dir === 'RL' ? 0.5 : 0
+  el.scrollLeft = (el.scrollWidth - el.clientWidth) * x
+  el.scrollTop = (el.scrollHeight - el.clientHeight) * y
   el.focus({ preventScroll: true })
 }
 function turn(delta: number) {
@@ -87,6 +91,10 @@ p { margin: 5px 0 14px; }
 .viewport > span { display: grid; place-items: center; height: 100%; }
 .viewport .drawing { border: 0; border-radius: 0; }
 .viewport .enlarged {
+  /* A 2× fit can leave a large chart unreadable. Keep at least its native size. */
+  grid-template: minmax(max-content, 1fr) / minmax(max-content, 1fr);
+  min-width: max-content;
+  min-height: max-content;
   width: clamp(100%, 200cqh * var(--ratio), 200%);
   height: clamp(100%, 200cqw / var(--ratio), 200%);
 }

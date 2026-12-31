@@ -1,8 +1,16 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { applyDiagramLayout } from './applyDiagramLayout'
+import { applyDiagramLayout, flowchartDirection } from './applyDiagramLayout'
 
 describe('applyDiagramLayout', () => {
+  it('放大预览跟随实际排版方向，跳过注释与非流程图', () => {
+    const source = '%% 计划\nflowchart RL;A --> B'
+    expect(flowchartDirection(source, 'source')).toBe('RL')
+    expect(flowchartDirection(source, 'vertical')).toBe('TD')
+    expect(flowchartDirection('graph BT', 'horizontal')).toBe('LR')
+    expect(flowchartDirection('graph', 'source')).toBe('TD')
+    expect(flowchartDirection('erDiagram', 'horizontal')).toBeUndefined()
+  })
   it('兼容旧流程图声明，修改排版方向时保留原始标记', () => {
     const original = 'flowchart-elk TD\n A --> B'
     expect(applyDiagramLayout(original, 'source')).toBe(original)

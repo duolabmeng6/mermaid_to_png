@@ -291,8 +291,11 @@ try {
   // Markdown should not change the document, even with thumbnails disabled.
   const multi = await browser.newPage({ viewport })
   await initial(multi)
-  const markdown = ['# 报销审批', '~~~mermaid', 'flowchart LR', 'A[申请] --> B[审核]', '~~~',
-    '# 复核材料', '~~~mermaid', 'flowchart TD', 'X[发票] --> Y[行程单]', '~~~'].join('\n')
+  const directions = ['TD', 'LR', 'RL', 'BT']
+  const branches = Array.from({ length: 10 }, (_, i) =>
+    `A[申请] --> B${i}[分部${i}] --> C${i}[复核] --> D${i}[审批] --> E${i}[财务] --> F[付款]`)
+  const markdown = directions.flatMap(dir =>
+    ['# 报销审批 ' + dir, '~~~mermaid', '%% 分部并行审批', 'flowchart ' + dir, ...branches, '~~~']).join('\n')
   await multi.locator('.document-bar input[type=file]').setInputFiles({
     name: '报销附件.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown),
   })
@@ -302,14 +305,25 @@ try {
   await dialogList.getByLabel('显示缩略图').uncheck()
   await button(dialogList, '报销附件').click()
   const viewer = multi.locator('.action-dialog[open]')
-  await viewer.getByRole('img', { name: /第 1 张图/ }).waitFor()
-  await button(viewer, '下一张图').click()
-  await viewer.getByRole('img', { name: /第 2 张图/ }).waitFor()
+  const paper = viewer.getByRole('region', { name: '文档图表预览' })
+  for (const [i, dir] of directions.entries()) {
+    if (i) await button(viewer, '下一张图').click()
+    await viewer.getByRole('img', { name: new RegExp('第 ' + (i + 1) + ' 张图') }).evaluate(img => img.decode())
+    await button(viewer, '放大预览').click()
+    const { w, h, x, y, width, height } = await paper.evaluate(el => {
+      const image = el.querySelector('img')
+      return { w: image.width / image.naturalWidth, h: image.height / image.naturalHeight,
+        x: el.scrollLeft, y: el.scrollTop, width: el.scrollWidth - el.clientWidth, height: el.scrollHeight - el.clientHeight }
+    })
+    assert.ok(w >= 0.99 && h >= 0.99, dir + ' must be legible at full size')
+    assert.ok(Math.abs(x - width * (dir === 'LR' ? 0 : dir === 'RL' ? 1 : 0.5)) <= 1, dir + ' horizontal start')
+    assert.ok(Math.abs(y - height * (dir === 'TD' ? 0 : dir === 'BT' ? 1 : 0.5)) <= 1, dir + ' vertical start')
+  }
   assert.ok(await button(viewer, '下一张图').isDisabled())
   await button(viewer, '源码').click()
   assert.equal(await viewer.getByLabel('文档源码').textContent(), markdown)
   await button(viewer, '图表').click()
-  await button(viewer, '上一张图').click()
+  for (let n = 1; n < directions.length; n++) await button(viewer, '上一张图').click()
   await viewer.getByRole('img', { name: /第 1 张图/ }).waitFor()
   await button(viewer, '返回列表').click()
   assert.equal(await multi.locator('.code-input').inputValue(), markdown)
