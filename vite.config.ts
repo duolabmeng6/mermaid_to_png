@@ -37,7 +37,8 @@ function diagramAssets(): Plugin {
 }
 export default defineConfig(({ mode }) => ({
   // Painting the quick-examples count must not fetch the whole catalog.
-  define: { 'import.meta.env.STUDIO_GALLERY_COUNT': gallery.length },
+  // The studio and Lucide use setup(). Omit the unused Options API from both editions.
+  define: { __VUE_OPTIONS_API__: false, 'import.meta.env.STUDIO_GALLERY_COUNT': gallery.length },
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
   plugins: [vue(), svgRegistry, mode !== 'offline' && diagramAssets()],
   build: {
