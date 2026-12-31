@@ -325,8 +325,21 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     { ...options, numRuns: 5 },
   )
   // Exercise both browser fullscreen and the case where the browser rejects the request.
+  const inView = async id => {
+    await frame()
+    const [view, item] = await Promise.all([stage.boundingBox(), node(id).boundingBox()])
+    assert.ok(item.x >= view.x - 1 && item.y >= view.y - 1 &&
+      item.x + item.width <= view.x + view.width + 1 && item.y + item.height <= view.y + view.height + 1,
+      JSON.stringify({ id, item, view }))
+  }
   await page.clock.install()
   for (const fallback of [false, true]) {
+    await load((fallback ? 'flowchart TD\n' : 'flowchart LR\n') + Array.from({ length: 40 }, (_, i) =>
+      'A[提交申请] --> Step' + i + '[第' + (i + 1) + '期主管审核]').join('\n'))
+    await pick(zoom, '1')
+    await find.fill('第40期')
+    await find.press('Enter')
+    await inView('Step39')
     if (fallback)
       await panel.evaluate((el) => {
         el.requestFullscreen = () => Promise.reject(new Error('fullscreen rejected in test'))
@@ -334,12 +347,14 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     await button('全屏预览').click()
     await page.locator('.preview-stage:focus').waitFor()
     assert.equal(await panel.evaluate((el) => el === document.fullscreenElement), !fallback)
+    await inView('Step39')
     const bar = page.locator('.settings-bar')
     const initial = await stage.boundingBox()
     assert.equal((await bar.boundingBox()).height, 44)
     const field = bar.getByLabel('查找节点')
-    await field.fill('第')
+    await field.fill('第40期')
     await field.press('Enter')
+    await inView('Step39')
     await page.clock.fastForward(5200)
     assert.ok(
       await field.evaluate(
@@ -380,6 +395,19 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     else await button('退出全屏').click()
     await button('全屏预览').waitFor()
     assert.equal(await page.evaluate(() => document.body.style.overflow), '')
+    await inView('Step39')
+    await button('回到左上角').click()
+    await frame()
+    assert.deepEqual(await scroll(), [0, 0])
+    // A manual pan takes priority over an off-screen selection.
+    await button('全屏预览').click()
+    await page.locator('.preview-stage:focus').waitFor()
+    await frame()
+    assert.deepEqual(await scroll(), [0, 0])
+    await button('退出全屏').click()
+    await button('全屏预览').waitFor()
+    await frame()
+    assert.deepEqual(await scroll(), [0, 0])
   }
   console.log('Desktop sizes, shortcuts, viewport, selection and fullscreen OK')
 })

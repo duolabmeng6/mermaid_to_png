@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { coveredArea } from '../utils/toolbarGap'
 import { indexUnique } from '../utils/mermaidSourceLines'
 import type { DiagramCommands, DraftNode } from '../composables/diagramCommands'
 import type { SubflowStop } from '../composables/useSubflows'
@@ -1708,9 +1709,24 @@ function syncFullscreenState() {
 }
 
 watch(isFullscreen, (active) => {
+  const item = selectedAnchor.value
+  const view = item && previewStage.value?.getBoundingClientRect()
+  // Native fullscreen can already have shrunk the stage when fullscreenchange fires.
+  const follow = item && view && !locked.value && coveredArea(item.getBoundingClientRect(),
+    view.left, view.top, active ? view.width : innerWidth, active ? view.height : innerHeight, 0)
   closeContextMenu()
   startFullscreenHeaderTimer()
-  resetPreviewAfterLayout(active)
+  releaseDrag()
+  cancelPendingZoomAnchor()
+  window.requestAnimationFrame(() => {
+    if (isFullscreen.value !== active) return
+    // Keep the current scroll offset. A narrower viewport can clip the selected step.
+    if (follow && item.isConnected) item.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (active) previewStage.value?.focus({ preventScroll: true })
+    else if (document.activeElement === document.body || previewPanel.value?.contains(document.activeElement)) {
+      fullscreenButton.value?.focus({ preventScroll: true })
+    }
+  })
 })
 
 function stopFullscreenHeaderTimer() {
@@ -1725,20 +1741,6 @@ function startFullscreenHeaderTimer() {
     // A focused form field must stay visible even while the pointer is idle.
     if (!linking.value && !colorBarOpen.value && !document.activeElement?.closest('.preview-header, .settings-bar')) fullscreenHeaderHidden.value = true
   }, 5_000)
-}
-
-function resetPreviewAfterLayout(focusStage: boolean) {
-  releaseDrag()
-  cancelPendingZoomAnchor()
-  nextTick(() => {
-    window.requestAnimationFrame(() => {
-      if (!locked.value) resetPreviewPosition()
-      if (focusStage) previewStage.value?.focus({ preventScroll: true })
-      else if (document.activeElement === document.body || previewPanel.value?.contains(document.activeElement)) {
-        fullscreenButton.value?.focus({ preventScroll: true })
-      }
-    })
-  })
 }
 
 function hasModifier(event: KeyboardEvent) {
