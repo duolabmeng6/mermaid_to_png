@@ -57,7 +57,11 @@ export function useWorkDocuments(
   deferSample = false,
 ) {
   const library = ref<DocumentLibrary>({ version: 1, activeId: '', documents: [] })
-  const findDocument = (id: string) => library.value.documents.find(item => item.id === id)
+  const snapshot = () => toRaw(library.value)
+  const findDocument = (id: string) => {
+    const index = snapshot().documents.findIndex(item => item.id === id)
+    return index < 0 ? undefined : library.value.documents[index]
+  }
   const active = computed(() => findDocument(library.value.activeId))
   const status = ref('正在读取文档…')
   const fileInput = ref<HTMLInputElement | null>(null)
@@ -91,7 +95,7 @@ export function useWorkDocuments(
     if (doc.titleMode !== 'auto' || doc.sync || doc.pendingUpload || doc.uploadReceipt || doc.restoreHint) return
     const label = suggestion && /^(我的图表|未命名文档)(?: \d+)?$/.test(doc.title) ? suggestion : mindmapTitle(code)
     if (!label || label === '中心主题' || label === doc.title || label === mindmapTitle(doc.code)) return
-    doc.title = availableTitle(library.value.documents.filter(item => item.id !== doc.id), label)
+    doc.title = availableTitle(snapshot().documents.filter(item => item.id !== doc.id), label)
   }
   function capture() {
     const current = active.value
@@ -141,6 +145,7 @@ export function useWorkDocuments(
           return false
         }
       }
+      if (!resolving) capture()
       return action()
     }
     if (!lock) return run()
@@ -167,7 +172,7 @@ export function useWorkDocuments(
     }
   }
 
-  function persist(next = toRaw(library.value), purgeTrash = false) {
+  function persist(next = snapshot(), purgeTrash = false) {
     window.clearTimeout(timer)
     try {
       if (storageConflict) throw new LibraryConflict()
@@ -192,14 +197,9 @@ export function useWorkDocuments(
   }
   // Publish structural edits only after the browser accepts the snapshot.
   function commit(patch: Partial<DocumentLibrary>, purgeTrash = false) {
-    capture()
     // If running from the backup, secure a good primary before pruning it.
     if (purgeTrash && !validSnapshot && !persist()) return false
-    // Keep one plain snapshot under Vue's reactive wrapper. Iterating a
-    // reactive list during a structural edit can copy proxies into a new array.
-    const next = { ...toRaw(library.value), ...patch }
-    if (patch.documents) next.documents = toRaw(patch.documents).map(toRaw)
-    if (patch.trash) next.trash = toRaw(patch.trash).map(toRaw)
+    const next = { ...snapshot(), ...patch }
     if (!persist(next, purgeTrash)) return false
     const switching = next.activeId !== library.value.activeId
     library.value = next
@@ -210,15 +210,22 @@ export function useWorkDocuments(
     if (signal?.aborted || !findDocument(id)) return false
     return id === library.value.activeId || commit({ activeId: id })
   }
-  function addDocument(document: WorkDocument, trash = library.value.trash) {
-    if (document.sync && library.value.documents.some(doc =>
-      doc.sync?.account === document.sync!.account && doc.sync.name === document.sync!.name)) return false
-    return commit({ documents: [...library.value.documents, document], activeId: document.id, trash })
+  // Build structural changes from plain records. Spreading a reactive array
+  // would store proxies inside the next snapshot and break structuredClone.
+  function bound(link: DavLink, except?: string) {
+    return snapshot().documents.some(d => d.id !== except && d.sync?.account === link.account && d.sync.name === link.name)
   }
-  const writeNow = edit(() => {
-    capture()
-    return persist()
-  })
+  function addDocument(doc: WorkDocument, trash = snapshot().trash) {
+    if (doc.sync && bound(doc.sync)) return false
+    return commit({ documents: [...snapshot().documents, toRaw(doc)], activeId: doc.id, trash })
+  }
+  function replaceDocument(doc: WorkDocument, extra?: WorkDocument, selectExtra = false) {
+    const { documents, activeId } = snapshot()
+    const items = documents.map(item => item.id === doc.id ? doc : item)
+    if (extra) items.push(extra)
+    return commit({ documents: items, activeId: selectExtra && extra ? extra.id : activeId })
+  }
+  const writeNow = edit(() => persist())
   function saveNow() {
     if (disabled.value || importing.value) return false
     // On restore a saved draft needs no rewrite. A sibling's upload can have
@@ -238,10 +245,9 @@ export function useWorkDocuments(
   // the user's current text *inside* the local write before accepting a reply.
   function applySync(id: string, previous: DavLink | undefined, update: SyncEdit, signal?: AbortSignal) {
     if (signal?.aborted || temporary.value) return false
-    capture()
     const doc = findDocument(id)
     if (!doc || !sameLink(doc.sync, previous)) return false
-    const all = library.value.documents
+    const all = snapshot().documents
     let next: WorkDocument = unlinked(doc)
     let copy: WorkDocument | undefined
     if (update.kind === 'cancelUpload') {
@@ -249,7 +255,7 @@ export function useWorkDocuments(
     } else if (update.kind === 'created') {
       if (doc.sync || doc.pendingUpload !== update.pendingUpload || doc.pendingUpload && doc.pendingUpload !== update.account) return false
       next.pendingUpload = update.account
-      next.uploadReceipt = update.receipt
+      next.uploadReceipt = toRaw(update.receipt)
     } else if (update.kind === 'confirmEmpty') {
       if (!doc.sync?.holdEmpty || doc.code.trim() || active.value !== doc) return false
       next.sync = { ...doc.sync }
@@ -260,8 +266,7 @@ export function useWorkDocuments(
     } else if (update.kind === 'ack') {
       if (doc.pendingUpload !== update.pendingUpload || doc.pendingUpload && doc.pendingUpload !== update.link.account) return false
       if (doc.uploadReceipt && (doc.uploadReceipt.name !== update.link.name || doc.uploadReceipt.digest !== update.link.digest)) return false
-      if (all.some(item => item.id !== id && item.sync?.account === update.link.account &&
-        item.sync.name === update.link.name)) return false
+      if (bound(update.link, id)) return false
       next.sync = { ...update.link, dirty: serializeWorkDocument(doc) !== update.sent }
       // The user may have cleared the editor during the very first upload.
       if (next.sync.dirty && !doc.code.trim() && (doc.sync?.holdEmpty || !previous && JSON.parse(update.sent).code.trim())) {
@@ -276,12 +281,10 @@ export function useWorkDocuments(
       // Server documents never own the local navigation graph or rehearsals.
       const metadata = { ...local }
       followLinkEdits(metadata,update.incoming.code)
-      next = { ...update.incoming, id, sync: update.link, revisions, links: metadata.links, scenarios: local.scenarios, sopDrafts: metadata.sopDrafts }
+      next = { ...toRaw(update.incoming), id, sync: toRaw(update.link), revisions, links: metadata.links, scenarios: local.scenarios, sopDrafts: metadata.sopDrafts }
     }
-    const documents = all.map(item => item.id === id ? next : item)
     const current = library.value.activeId === id
-    if (copy) documents.push(copy)
-    if (!commit({ documents, activeId: copy && current ? copy.id : library.value.activeId })) return false
+    if (!replaceDocument(next, copy, current)) return false
     if (current && !copy && update.kind === 'pull') activate(next, true)
     return true
   }
@@ -296,7 +299,6 @@ export function useWorkDocuments(
 
   // Re-check the source under the write lock. Only recovery also works in a temporary tab.
   function localCopy(id: string, expected: string, recovery = false) {
-    capture()
     const doc = findDocument(id)
     if (doc?.code === expected && (recovery || !temporary.value)) return { ...toRaw(doc) }
   }
@@ -304,9 +306,8 @@ export function useWorkDocuments(
   // Commit local metadata (including a new child) atomically. If it doesn't fit,
   // keep the original metadata and save the user's pending edits on their own.
   function saveLocal(next: WorkDocument, child?: WorkDocument) {
-    const documents = library.value.documents.map(d => d.id === next.id ? next : d)
-    if (child) documents.push({ ...child, title: availableTitle(documents, child.title) })
-    if (commit({ documents })) return true
+    if (child) child = { ...toRaw(child), title: availableTitle(snapshot().documents, child.title) }
+    if (replaceDocument(next, child)) return true
     if (!storageConflict) persist()
     return false
   }
@@ -342,7 +343,7 @@ export function useWorkDocuments(
     if (!blocks[diagram] || current?.id !== previous || (draft &&
         (!validSopDraft(draft) || resolveDiagram(blocks, draft.diagram) !== diagram))) return false
     const items = (next.sopDrafts ?? []).filter(item => item.id !== previous)
-    if (draft) items.push(draft)
+    if (draft) items.push(toRaw(draft))
     if (items.length) next.sopDrafts = items
     else delete next.sopDrafts
     return saveLocal(next)
@@ -362,10 +363,10 @@ export function useWorkDocuments(
       const index = items.findIndex(item => item.id === replace.id)
       if (index < 0 || JSON.stringify(items[index]) !== JSON.stringify(replace) || !validScenario(change) ||
         change.id !== replace.id || change.diagram !== replace.diagram || change.name !== replace.name) return false
-      next.scenarios = items.map((item, i) => i === index ? change : item)
+      next.scenarios = items.map((item, i) => i === index ? toRaw(change) : item)
     } else {
       if (!validScenario(change) || items.some(item => item.id === change.id || (item.diagram === change.diagram && item.name === change.name))) return false
-      next.scenarios = [change, ...items]
+      next.scenarios = [toRaw(change), ...items]
     }
     return saveLocal(next)
   })
@@ -390,14 +391,13 @@ export function useWorkDocuments(
   const listedLibrary = computed(() => isUneditedSample() ? { ...library.value, documents: [] } : library.value)
   function addNew(doc: WorkDocument, pendingUpload?: string) {
     if (pendingUpload && !temporary.value) doc.pendingUpload = pendingUpload
-    capture()
     if (isUneditedSample())
-      return commit({ documents: [doc], activeId: doc.id })
+      return commit({ documents: [toRaw(doc)], activeId: doc.id })
     return addDocument(doc)
   }
   function newDocument(title?: string, templateId = 'mindmap', account?: string, autoTitle = title === undefined) {
     const template = documentTemplates.find(item => item.id === templateId)
-    const name = title ?? availableTitle(library.value.documents, '新脑图')
+    const name = title ?? availableTitle(snapshot().documents, '新脑图')
     if (!template || !name.trim()) return false
     const doc = createWorkDocument({
       settings: { ...content.value.settings, layout: 'source',
@@ -410,7 +410,6 @@ export function useWorkDocuments(
   }
   // Save both versions atomically. A failed write must leave the original in the editor.
   function revise(id: string, expected: string, reason: string, replacement?: string, suggestion?: string) {
-    capture()
     const current = active.value
     if (!current || current.id !== id || current.code !== expected) return false
     const next = withRevision(toRaw(current), reason)
@@ -424,7 +423,7 @@ export function useWorkDocuments(
         delete next.sync.holdEmpty
       }
     }
-    if (!commit({ documents: library.value.documents.map(doc => doc.id === id ? next : doc) })) return false
+    if (!replaceDocument(next)) return false
     if (replacement !== undefined) activate(next)
     return true
   }
@@ -433,14 +432,13 @@ export function useWorkDocuments(
   } = {}) {
     if (!code.trim()) return false
     const settings = options.settings ?? content.value.settings
-    const doc = createWorkDocument({ code, settings }, availableTitle(library.value.documents, name))
+    const doc = createWorkDocument({ code, settings }, availableTitle(snapshot().documents, name))
     if (options.sop?.length) doc.sopDrafts = [{
       id: crypto.randomUUID(), diagram: diagramRef(extractMermaidBlocks(code), 0), purpose: '', rows: options.sop,
     }]
     return addNew(doc, options.account)
   }
   function duplicate(id = library.value.activeId) {
-    capture()
     const document = findDocument(id)
     if (!document) return false
     if (document.code.length > MAX_SOURCE_LENGTH) {
@@ -448,17 +446,16 @@ export function useWorkDocuments(
       return false
     }
     const base = document.title.replace(/ 副本(?: \d+)?$/, '')
-    return addDocument(createWorkDocument(document, availableTitle(library.value.documents, base, ' 副本')))
+    return addDocument(createWorkDocument(document, availableTitle(snapshot().documents, base, ' 副本')))
   }
   function rename(id: string, title: string) {
     const document = findDocument(id)
     if (!document || !title.trim()) return false
-    capture()
     const next = documentTitle(title)
     if (document.title === next && document.titleMode !== 'auto') return true
-    return commit({ documents: library.value.documents.map(item =>
-      item.id === id ? { ...toRaw(item), title: next, titleMode: 'manual', updatedAt: new Date().toISOString(),
-        ...(item.sync ? { sync: { ...item.sync, dirty: true } } : {}) } : item) })
+    const updated: WorkDocument = { ...toRaw(document), title: next, titleMode: 'manual', updatedAt: new Date().toISOString() }
+    if (updated.sync) updated.sync = { ...updated.sync, dirty: true }
+    return replaceDocument(updated)
   }
   const exportReview = shallowRef<{ doc: WorkDocument; options: SharingOptions }>()
   function exportDocument(id = library.value.activeId) {
@@ -490,11 +487,10 @@ export function useWorkDocuments(
   }
   function exportAll(includeTrash = false, includeWorkflow = false, includeDrafts = false) {
     capture()
-    const source = serializeLibraryFile(toRaw(library.value), includeTrash, includeWorkflow, includeDrafts)
+    const source = serializeLibraryFile(snapshot(), includeTrash, includeWorkflow, includeDrafts)
     saveBlob(new Blob([source], { type: 'application/json' }), libraryFileName() + LIBRARY_EXTENSION)
   }
   function importAll(file: LibraryFile, mode: ImportMode, report?: (message: string) => void) {
-    capture()
     const local = toRaw(listedLibrary.value)
     const next = importLibrary(local, toRaw(file.library), mode)
     if (next !== local && !commit(next)) return false
@@ -527,7 +523,6 @@ export function useWorkDocuments(
         catch { throw new Error('图片中的源码无法渲染，当前文档已保留。') }
       }
       if (!disposed) return await write(() => {
-        capture()
         const local = listedLibrary.value.documents
         const sourceOnly = isSourceFile(file.name)
         const matching = matchingDocument(local, incoming, sourceOnly)
@@ -541,31 +536,22 @@ export function useWorkDocuments(
     } finally { importing.value = false; input.value = '' }
   }
   function resolveImport(incoming: WorkDocument, existing: string, copy: boolean, sourceOnly: boolean) {
-    capture()
-    if (copy) return addDocument({ ...incoming, title: copyTitle(library.value.documents, incoming) })
+    if (copy) return addDocument({ ...toRaw(incoming), title: copyTitle(snapshot().documents, incoming) })
     const doc = findDocument(existing)
     return !!doc && sameDocumentContent(doc, incoming, sourceOnly) && selectDocument(existing)
   }
-  function removeDocument(id = library.value.activeId) {
-    capture()
-    const document = findDocument(id)
-    if (!document) return
-    const { documents, activeId, trash = [] } = library.value
-    const items = documents.filter(item => item.id !== id)
+  function moveToTrash(id: string | null) {
+    const { documents, activeId, trash = [] } = snapshot()
+    const index = id === null ? 0 : documents.findIndex(doc => doc.id === id)
+    if (index < 0) return false
+    const items = id === null ? [] : documents.slice()
+    const removed = id === null ? documents : items.splice(index, 1)
     if (!items.length) items.push(createWorkDocument({ ...content.value, code: '' }))
-    const next = items[Math.min(documents.indexOf(document), items.length - 1)]
-    return commit({ documents: items, trash: [...trash, trashed(document)], activeId: id === activeId ? next.id : activeId })
-  }
-  function clearDocuments() {
-    capture()
-    const { documents, trash = [] } = library.value
-    // Keep the same editable starting point as deleting the last document.
-    // Commit once so a failed write cannot leave a partially emptied library.
-    const blank = createWorkDocument({ ...content.value, code: '' })
-    return commit({ documents: [blank], activeId: blank.id, trash: [...trash, ...documents.map(trashed)] })
+    const next = id === null || id === activeId ? items[Math.min(index, items.length - 1)].id : activeId
+    return commit({ documents: items, trash: [...trash, ...removed.map(trashed)], activeId: next })
   }
   function restoreDocument(id: string) {
-    const trash = library.value.trash ?? []
+    const trash = snapshot().trash ?? []
     const document = trash.find(item => item.id === id)
     return !!document && addDocument(document, trash.filter(item => item.id !== id))
   }
@@ -574,28 +560,24 @@ export function useWorkDocuments(
   function resolveRestored(id: string, hint: DavLink, choice?: {
     local: string; link: DavLink; remote: WorkDocument; signal: AbortSignal
   }) {
-    capture()
     const doc = active.value
     if (!doc || doc.id !== id || doc.sync || !doc.restoreHint || !sameLink(doc.restoreHint, hint)) return false
     const local: WorkDocument = unlinked(doc)
-    const all = library.value.documents
-    const documents = all.map(item => item.id === id ? local : item)
+    const all = snapshot().documents
     if (choice) {
       const { link, remote, signal } = choice
       if (signal.aborted || temporary.value || serializeWorkDocument(local) !== choice.local ||
-        link.account !== hint.account || link.name !== hint.name ||
-        all.some(d => d.sync?.account === link.account && d.sync.name === link.name)) return false
+        link.account !== hint.account || link.name !== hint.name || bound(link)) return false
       if (serializeWorkDocument(remote) !== choice.local) {
         if (remote.title === local.title) local.title = availableTitle(all, local.title, ' 本地副本')
-        documents.push({ ...remote, sync: link })
-        return commit({ documents, activeId: remote.id })
+        return replaceDocument(local, { ...toRaw(remote), sync: toRaw(link) }, true)
       }
-      local.sync = link
+      local.sync = toRaw(link)
     }
-    return commit({ documents })
+    return replaceDocument(local)
   }
   function emptyTrash(id?: string) {
-    const trash = library.value.trash ?? []
+    const trash = snapshot().trash ?? []
     if (id !== undefined && !trash.some(item => item.id === id)) return false
     return commit({ trash: id === undefined ? [] : trash.filter(item => item.id !== id) }, true)
   }
@@ -775,7 +757,7 @@ export function useWorkDocuments(
     window.removeEventListener('storage', handleStorage)
   })
 
-  const remove = edit(removeDocument)
+  const remove = edit((id: string = library.value.activeId) => moveToTrash(id))
   return { library, active, status, updateSopDraft, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, listedLibrary, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
@@ -783,7 +765,7 @@ export function useWorkDocuments(
     openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
-    clearDocuments: edit(clearDocuments), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: edit(emptyTrash) }
+    clearDocuments: edit(() => moveToTrash(null)), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: edit(emptyTrash) }
 }
 
 export type WorkDocuments = ReturnType<typeof useWorkDocuments>

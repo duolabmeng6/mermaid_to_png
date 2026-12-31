@@ -313,6 +313,34 @@ describe('WebDAV 与本地写入的交错', () => {
     return { ...test, id: doc.id, link, sent }
   }
 
+  it('保留同一轮编辑和跨文档改名，导入响应式副本后整库仍能直接克隆', async () => {
+    const { controls, content, data, id } = await linked()
+    const source = controls.active.value!
+    // A file selected for import can be held by a reactive UI.
+    const file = ref(createWorkDocument(initial, '明细'))
+    expect(await controls.resolveImport(file.value, id, true, false)).toBe(true)
+    const current = controls.active.value!
+    expect(current.id).not.toBe(id)
+    const snapshot = () => structuredClone(toRaw(controls.library.value))
+    const before = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(snapshot().documents).toEqual(before.documents)
+    const previous = before.documents.find(d => d.id === id)!
+    expect(previous.title).toBe(source.title)
+    content.value.code = 'flowchart LR\nA[填写电子发票] --> B[提交]'
+    expect(await controls.rename(id, '总部报销')).toBe(true)
+    expect(snapshot().documents).toEqual(parseLibrary(data.get(LIBRARY_KEY)!).documents)
+    expect(snapshot().documents.find(d => d.id === id)).toMatchObject({ title: '总部报销', sync: { dirty: true } })
+    expect(snapshot().documents.find(d => d.id === current.id)?.code).toBe(content.value.code)
+    expect(await controls.revise(current.id, content.value.code, '替换前', 'flowchart LR\nA[归档]')).toBe(true)
+    expect(await controls.clearDocuments()).toBe(true)
+    expect(snapshot().trash).toHaveLength(2)
+    expect(await controls.restoreDocument(id)).toBe(true)
+    expect(snapshot().documents.at(-1)?.restoreHint?.name).toBe('demo.md')
+    expect(await controls.emptyTrash()).toBe(true)
+    expect(snapshot().trash).toHaveLength(0)
+    expect(snapshot().documents.at(-1)?.title).toBe('总部报销')
+  })
+
   it('替换时在同一次本地写入中保留原稿，云端与整库备份均不携带历史', async () => {
     const { controls, content, data, id } = await linked()
     const original = content.value.code
