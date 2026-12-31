@@ -338,7 +338,6 @@ footer :is(button, a) { padding-inline: 6px; gap: 6px; }
 .png-preview-actions :is(button, a) { justify-content: center; min-height: 39px; font-size: 13px; }
 dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { background: var(--surface-hover); color: var(--primary-strong); }
 .embed-option { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
-.embed-option input { accent-color: var(--primary-strong); margin: 0; width: 16px; height: 16px; }
 a, .save-editable { color: white; background: var(--primary-strong); border-color: transparent; }
 a:hover, dialog .save-editable:enabled:hover { background: #403ec3; color: white; }
 .oversize { display: grid; gap: 12px; justify-items: center; margin: auto; text-align: center; line-height: 1.7; color: var(--text-secondary); }

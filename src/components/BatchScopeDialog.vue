@@ -59,7 +59,6 @@ li span, small { font-size: 13px; color: #65728d; }
 strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .choice { gap: 5px; border-radius: 10px; background: #f2f5fa; padding: 4px; }
 label { cursor: pointer; padding: 7px 10px; border-radius: 7px; color: #56617a; gap: 6px; font-size: 13px; }
-input { accent-color: var(--primary-strong); margin: 0; }
 label:has(:checked) { color: var(--primary-strong); background: white; box-shadow: 0 1px 5px #15397120; font-weight: 600; }
 footer span { flex: 1; color: #07735c; font-size: 13px; }
 .warning { color: #a74c0b; }

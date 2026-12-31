@@ -175,7 +175,6 @@ textarea { color: var(--text-primary); padding: 14px; border: var(--line-strong)
   flex: 1; min-height: 110px; font: 14px/1.9 ui-monospace, monospace; tab-size: 6.5em; }
 textarea::placeholder { color: #79829b; }
 label { cursor: pointer; }
-input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary-strong); }
 .columns { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .columns > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; color: var(--text-secondary); }
 .columns :deep(.select-trigger) { width: 100%; }

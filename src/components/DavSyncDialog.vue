@@ -200,7 +200,6 @@ small, .hint, .folder { color: var(--text-muted); font-weight: 400; font-size: 1
 .destination svg { flex: none; }
 .folder, strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .check { margin-top: 20px; cursor: pointer; }
-.check input { margin: 0; width: 15px; height: 15px; accent-color: var(--primary-strong); }
 .hint { margin: 6px 0 0; }
 .warning { color: #995318; background: #fff4e3; border-radius: 9px; padding: 10px 12px; }
 footer { justify-content: flex-end; margin-top: 22px; }

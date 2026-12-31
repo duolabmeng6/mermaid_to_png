@@ -283,7 +283,6 @@ input::placeholder { color: #7a8297; }
 .pass input { padding-right: 40px; }
 .eye { padding: 0 7px; min-height: 31px; position: absolute; right: 4px; bottom: 4px; }
 .check { width: fit-content; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
-.check input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary-strong); }
 .preferences, .memory { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .preferences { min-height: 26px; }
 .forget { padding: 2px 6px; min-height: 26px; margin-left: auto; color: var(--primary-strong); }

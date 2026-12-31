@@ -388,7 +388,6 @@ button:disabled { opacity: .55; cursor: default; }
 .accent { color: var(--primary-strong); }
 .dav-dialog header { justify-content: space-between; }
 .check { font-size: 12px; color: var(--text-secondary); font-weight: 450; }
-.check input { width: 14px; min-height: 0; height: 14px; margin: 0; accent-color: var(--primary-strong); }
 .dav-bar { gap: 9px; padding: 8px 22px 16px; }
 .search { position: relative; margin-right: auto; }
 .search svg { position: absolute; inset: 10px auto auto 11px; color: var(--text-muted); }

@@ -76,7 +76,6 @@ p, pre { margin: 0; }
 .scope { color: #087356; background: #ecfaf4; font-weight: 600; }
 .included, [role=alert] { color: #a74a16; background: #fff6e7; }
 label, small { margin-top: 5px; font-weight: 500; }
-input { margin: 0; accent-color: var(--primary-strong); }
 pre { background: var(--surface-soft); font: 12px/1.65 monospace; white-space: pre-wrap; }
 .hint, summary { color: var(--text-muted); font-size: 12px; }
 summary, label { cursor: pointer; }

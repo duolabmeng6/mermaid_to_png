@@ -795,7 +795,7 @@ async function submitAction() {
   gap: 8px;
 }
 .document-bar { flex: 1; min-width: 0; padding-left: 18px; border-left: var(--line); }
-button, input {
+button, :where(.search, .name-field) input {
   min-height: 31px;
   padding: 5px 9px;
   color: var(--text-secondary);
@@ -857,7 +857,6 @@ button.primary:hover:not(:disabled) { color: white; background: #423eba; }
 button.destructive { color: white; border-color: #ba2540; background: #ba2540; }
 button.destructive:hover:not(:disabled) { color: white; background: #981431; }
 .thumbnail-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 8px; cursor: pointer; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
-.thumbnail-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary-strong); cursor: pointer; }
 .filters, footer { justify-content: space-between; padding: 8px 22px 16px; }
 [role=group] { gap: 3px; padding: 3px; border-radius: 9px; background: var(--surface-hover); }
 [role=group] button { border-color: transparent; min-height: 30px; background: transparent; }
@@ -914,7 +913,6 @@ time, footer { color: var(--text-faint); font-size: 12px; }
   color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .cloud-choice:has(:checked) { border-color: #b4b6fa; background: #f4f4ff; }
-.cloud-choice input { min-height: 0; flex: none; margin: 0; width: 16px; height: 16px; accent-color: var(--primary-strong); }
 .cloud-choice span { min-width: 0; flex: 1; }
 .cloud-choice small { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .cloud-choice svg { color: var(--primary-strong); flex: none; }
@@ -936,7 +934,6 @@ footer :is([role=status], [role=alert]) { white-space: normal; overflow-wrap: an
 .action-dialog.is-preview { width: min(900px, 90vw); max-height: 90dvh; overflow: auto; }
 .details { margin: 5px 0 12px; font-size: 12px; color: var(--text-faint); }
 .name-field { display: grid; gap: 7px; margin-top: 20px; }
-dialog input:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a; }
 .name-field input { height: 38px; font-size: 14px; }
 .name-field input[aria-invalid=true] { border-color: #b82942; }
 fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }

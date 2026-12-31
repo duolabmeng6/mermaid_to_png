@@ -117,7 +117,6 @@ dialog[open] { display: flex; flex-direction: column; }
 main { padding: 18px 22px; overflow: auto; }
 .scope { justify-content: space-between; }
 label, .ideas button { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
-input { accent-color: var(--primary-strong); }
 .chips, .ideas { flex-wrap: wrap; gap: 6px; }
 .chips { max-height: 100px; overflow: auto; margin: 10px 0 16px; }
 .chips span { background: #f0f2ff; color: #4347aa; font-size: 13px; padding: 3px 9px; border-radius: 6px; overflow-wrap: anywhere; }

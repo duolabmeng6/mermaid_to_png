@@ -140,7 +140,6 @@ watch(pair, async (value, _, cleanup) => {
 .removed { color: #be123c; background: #ffe4e6; }
 .changed { color: #a94e0b; background: #ffedd5; }
 label { margin-left: auto; font-size: 12px; cursor: pointer; gap: 4px; }
-input { accent-color: var(--primary-strong); }
 .side { display: grid; grid-template-rows: auto minmax(0,1fr); border-radius: 10px; border: var(--line); overflow: hidden; }
 .side strong { text-align: center; font-size: 12px; padding: 5px; border-bottom: var(--line); }
 .side :deep(.paper g.node) { cursor: pointer; }

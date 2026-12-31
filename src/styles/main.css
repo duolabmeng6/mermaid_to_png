@@ -25,6 +25,13 @@
   -moz-osx-font-smoothing: grayscale;
 }
 * { box-sizing: border-box; }
+/* Keep the native control square and the whole label easy to click. */
+:where(label:has(> input:is([type=checkbox], [type=radio]):not(.visually-hidden))) { min-height: 24px; }
+input:is([type=checkbox], [type=radio]):not(.visually-hidden) {
+  flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0;
+  accent-color: var(--primary-strong); cursor: pointer;
+}
+input:is([type=checkbox], [type=radio]):disabled { cursor: not-allowed; }
 html, body, #app { width: 100%; height: 100%; margin: 0; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: -1px; overflow: hidden;
@@ -48,7 +55,7 @@ dialog:modal {
   border: var(--line); border-radius: 16px; background: var(--surface); color: var(--text-primary);
   box-shadow: 0 22px 80px rgb(21 32 62 / 20%);
 }
-dialog :is(input, textarea, select):focus-visible {
+dialog :is(input, textarea, select):where(:not([type=checkbox], [type=radio])):focus-visible {
   outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px #5865ff1a;
 }
 dialog:modal, dialog::backdrop { overscroll-behavior: contain; }

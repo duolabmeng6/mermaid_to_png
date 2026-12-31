@@ -225,7 +225,6 @@ button.icon { height: 30px; width: 30px; padding: 0; border: 0; background: tran
 .privacy p { font-size: 11.5px; }
 .toggles { gap: 25px; margin-bottom: 6px; }
 .toggles label { color: var(--text-secondary); cursor: pointer; font-weight: 500; font-size: 12.5px; }
-.toggles input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary-strong); }
 .success { color: #047655; }
 .warn { color: #b62942; }
 footer .clear, footer strong { margin-right: auto; }

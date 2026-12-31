@@ -148,7 +148,6 @@ label { font-weight: 600; margin: 12px 0; cursor: pointer; }
 .filename input { border: 0; padding: 0; font-size: 14px; flex: 1; min-width: 0; }
 .filename b { font-weight: 400; }
 .actual-name { margin-top: -12px; overflow-wrap: anywhere; }
-input[type=checkbox] { margin: 0; accent-color: var(--primary-strong); width: 16px; height: 16px; }
 .safe { color: #217d65; font-size: 12px; gap: 5px; }
 .preview { display: flex; flex: 1; flex-direction: column; min-width: 0; background: #f4f6fb; padding: 13px 16px 16px; gap: 11px; }
 .caption { font-weight: 650; }

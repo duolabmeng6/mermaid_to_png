@@ -63,7 +63,6 @@ button:hover:enabled { background: #f5f6ff; border-color: #a8aafa; color: var(--
 .preferences { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 18px; margin: -4px 0 15px; }
 .preferences:empty { display: none; }
 .preferences label { display: inline-flex; align-items: center; max-width: min(360px, 100%); gap: 6px; cursor: pointer; font-size: 13px; color: var(--text-secondary); }
-.preferences input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--primary-strong); }
 .preferences span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .line { flex-wrap: nowrap; gap: 7px; }
 .line input, .line button { min-height: 40px; padding: 0 11px; border-radius: 9px; }

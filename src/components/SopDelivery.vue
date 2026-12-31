@@ -145,7 +145,6 @@ p, footer span { color: var(--text-secondary); white-space: pre-wrap; }
 label { margin-top: 16px; display: grid; gap: 6px; font-weight: 600; }
 input, textarea { font: 400 13px/1.6 var(--font-sans); border-radius: 7px; border: var(--line); padding: 7px 8px; width: 100%; min-width: 0; color: var(--text-primary); }
 textarea { resize: vertical; }
-input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: var(--primary-strong); }
 .preview { flex: 1; min-width: 0; overflow: auto; background: #f4f6fb; padding: 16px; }
 .preview > textarea { margin-top: 10px; min-height: 85%; }
 article { background: white; border: var(--line); border-radius: 12px; padding: 22px; overflow-wrap: anywhere; }

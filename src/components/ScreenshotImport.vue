@@ -154,7 +154,6 @@ onMounted(() => choose(props.file))
 .choices { flex-wrap: wrap; margin-top: 4px; gap: 8px 15px; }
 .choices button { margin-left: auto; }
 .choices label { cursor: pointer; min-height: 32px; font-weight: 500; }
-.choices input { accent-color: var(--primary-strong); margin: 0; width: 15px; height: 15px; }
 .meta button { padding: 6px 8px; color: var(--primary-strong); border: 0; background: none; border-radius: 7px; font-weight: 600; }
 .meta button:hover:enabled { background: var(--surface-hover); }
 .drop, .photo { min-height: 140px; flex: 1; border-radius: 13px; }

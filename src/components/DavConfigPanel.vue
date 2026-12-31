@@ -75,7 +75,6 @@ button:disabled { opacity: .55; cursor: default; }
 .automatic { border: none; padding: 0; font-size: 13px; }
 .automatic:hover:enabled { background: transparent; }
 label { font-size: 12px; color: var(--text-secondary); cursor: pointer; }
-input { margin: 0; width: 15px; height: 15px; accent-color: var(--primary-strong); }
 .actions label { margin-left: auto; }
 p { margin: 0; color: #087556; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 p span, .privacy { color: var(--text-muted); }

@@ -113,7 +113,6 @@ legend { padding: 0; font-weight: 600; }
 label { cursor: pointer; font-weight: 550; margin-top: 8px; }
 fieldset label, .optional { border-radius: 10px; border: var(--line); padding: 12px; }
 fieldset label:has(:checked) { border-color: #9390f9; background: #f6f6ff; color: var(--primary-strong); }
-input { margin: 0; accent-color: var(--primary-strong); }
 .warning { background: #fff6ef; padding: 10px 12px; margin-top: 12px; border-radius: 10px; }
 .warning p { margin: 0; color: #914326; }
 .error { color: #b82942; }
