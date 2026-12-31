@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { downloadFrom, studio } from './studio.mjs'
+import { downloadFrom, reloadSaved, studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 await studio(async ({ page, button, ready, shot }) => {
   await ready()
@@ -98,4 +98,33 @@ await studio(async ({ page, load, button }) => {
     await page.keyboard.press('Escape')
   }
   console.log('First file · editable PNG and HTML each load in a clean browser with no leftover sample after reload')
+})
+
+// A saved diagram should never mount a placeholder document or the blank
+// editor on its way to becoming interactive.
+await studio(async ({ page, editor, load, node }) => {
+  const reimbursement = 'flowchart TD\nMine[我的报销单] --> Paid[财务打款]'
+  await load(reimbursement)
+  await page.addInitScript(() => {
+    const original = Storage.prototype.getItem
+    window.libraryReads = 0
+    Storage.prototype.getItem = function (key) {
+      if (key === 'mermaid-image-studio:documents:v1') window.libraryReads++
+      return original.call(this, key)
+    }
+  })
+  const requests = []
+  page.on('request', request => { if (/\/BlankCanvas(-.*\.js|\.vue)(\?|$)/.test(request.url())) requests.push(request.url()) })
+  await reloadSaved(page, reimbursement)
+  await node('Mine').waitFor()
+  assert.equal(await editor.inputValue(), reimbursement)
+  assert.equal(await page.evaluate(() => window.libraryReads), 1)
+  assert.deepEqual(requests, [])
+  await node('Paid').dblclick()
+  await page.locator('.inline-node-editor').fill('出纳付款')
+  await page.keyboard.press('Enter')
+  await node('Paid').filter({hasText:'出纳付款'}).waitFor()
+  await page.keyboard.press('Control+z')
+  await node('Paid').filter({hasText:'财务打款'}).waitFor()
+  assert.equal(await editor.inputValue(), reimbursement)
 })

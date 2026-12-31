@@ -27,7 +27,7 @@ import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { diagramCommands, type DraftNode } from './composables/diagramCommands'
 import { plainDiagram } from './utils/plainDiagram'
 import WelcomeCard from "./components/WelcomeCard.vue"
-import { LIBRARY_KEY, BACKUP_KEY, readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type EditorDocument } from './utils/workDocuments'
+import { readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type EditorDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
 import { suggestedDiagramTitle } from './utils/diagramTitle'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
@@ -57,8 +57,9 @@ const MAX_BATCH_PNG_BYTES = 200 * 1024 * 1024
 
 const historyFocusTarget = ref<'editor' | 'preview'>('preview')
 const documentId = ref('legacy')
-const code = ref(readStoredCode())
-const appearance = reactive(readStoredSettings())
+const initial = initialContent()
+const code = ref(initial.code)
+const appearance = reactive(initial.settings)
 const controls = toRefs(appearance)
 const { theme, layout, nodeSizing, background, pngScale, pngPadding } = controls
 const editorCollapsed = ref(false)
@@ -141,6 +142,12 @@ watch([activeDiagramCode, previewTarget, activeDiagramIndex, loadedRevision], (
   restoreViews(chartViews, target !== oldTarget)
   draftNode.value = undefined
 }, { flush: 'sync' })
+const documentContent = computed<DocumentContent>(() => ({ code: code.value, settings: { ...appearance } }))
+
+// Register restoration before both preview hooks. The first render should
+// already reflect the active tab, including a deliberately empty canvas.
+const documents = useWorkDocuments(documentContent, isExporting, loadDocument, initial.sample)
+const welcome = ref(initial.sample)
 const { preview, errorMessage, isRendering, lastGood, retry, markInput } = useMermaidRenderer(
   viewCode,
   theme,
@@ -229,14 +236,6 @@ function selectDiagram(index: number, failure?: string) {
   if (error) void locateSource(diagnoseDiagram(error, activeDiagram.value, index, diagrams.value.length)?.line)
 }
 
-const documentContent = computed<DocumentContent>(() => ({ code: code.value, settings: { ...appearance } }))
-
-function isFirstVisit() {
-  try {
-    return [LIBRARY_KEY, BACKUP_KEY, CODE_STORAGE_KEY, SETTINGS_STORAGE_KEY].every(key => localStorage.getItem(key) === null)
-  } catch { return false }
-}
-const welcome = ref(isFirstVisit())
 function firstNode(source: string, id: string, title: string) {
   if (!canStart.value) return
   updateSource(source)
@@ -250,7 +249,6 @@ function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
   if (kind === 'blank') locateSource(1)
   else editorCollapsed.value = true
 }
-const documents = useWorkDocuments(documentContent, isExporting, loadDocument, welcome.value)
 provide(workDocumentsKey, documents)
 const { steps: flowTrail, busy: navigating, back: returnToFlow, follow: openLink, dismiss: endNavigation } =
   useSubflows(documents, activeDiagramIndex, editorCollapsed, sourceOnly, mermaidPreview, message => showToast(message,'error'))
@@ -269,8 +267,7 @@ function startBlankDiagram(source: string, nameFrom?: string, canvas?: boolean) 
   if (canvas) editorCollapsed.value = true
   if (name) void documents.rename(documents.library.value.activeId, name)
 }
-const canStart = computed(() => welcome.value && !!documents.active.value &&
-  !documents.listedLibrary.value.documents.length && !isExporting.value)
+const canStart = computed(() => welcome.value && documents.isUneditedSample() && !isExporting.value)
 watch(documentId, (id, previous) => {
   if (previous !== 'legacy') {
     sourceOnly.value = false
@@ -750,23 +747,17 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '导出失败，请稍后重试。'
 }
 
-function readStoredCode(): string {
+// Single-document storage predates the library. Read each fallback once,
+// keeping the source if only the settings are malformed.
+function initialContent() {
+  let code = defaultDiagramCode
   try {
-    return localStorage.getItem(CODE_STORAGE_KEY) ?? defaultDiagramCode
-  } catch {
-    return defaultDiagramCode
-  }
-}
-
-function readStoredSettings() {
-  try {
-    if (localStorage.getItem(SETTINGS_STORAGE_KEY) === null && localStorage.getItem(CODE_STORAGE_KEY) === null) {
-      return readSettings({ theme: 'indigo' })
-    }
-    return readSettings(JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}'))
-  } catch {
-    return readSettings()
-  }
+    const stored = localStorage.getItem(CODE_STORAGE_KEY)
+    code = stored ?? code
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    const sample = raw === null && stored === null
+    return { code, sample, settings: readSettings(sample ? { theme: 'indigo' } : JSON.parse(raw ?? '{}')) }
+  } catch { return { code, sample: false, settings: readSettings() } }
 }
 
 onMounted(() => {

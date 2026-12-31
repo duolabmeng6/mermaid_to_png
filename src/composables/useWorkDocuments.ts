@@ -12,7 +12,7 @@ import { copyTitle, isSourceFile, matchingDocument, readDocumentFile, sameDocume
 import { mergeNotice, mergeWorkflow } from '../utils/libraryWorkflow'
 import { createDocumentLock } from '../utils/documentLock'
 import { sameLink, type DavLink, type UploadReceipt } from '../utils/davSyncState'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onBeforeMount, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { BACKUP_KEY, LIBRARY_KEY, MAX_DOCUMENT_FILE_BYTES, MAX_SOURCE_LENGTH, createWorkDocument,
   withRevision, LibraryConflict, readSettings, parseBackup, parseLibrary, saveLibrary, serializeWorkDocument, availableTitle, documentTitle, validateLibrary,
   type DocumentContent, type DocumentLibrary, type EditorDocument, type WorkDocument } from '../utils/workDocuments'
@@ -703,7 +703,7 @@ export function useWorkDocuments(
     else timer = window.setTimeout(flush, 600)
   }, { deep: true })
 
-  onMounted(() => {
+  onBeforeMount(() => {
     let loaded: DocumentLibrary | null = null
     let recovered = false
     try {
@@ -766,7 +766,7 @@ export function useWorkDocuments(
   const remove = edit((id: string = library.value.activeId) => moveToTrash(id))
   return { library, active, status, updateSopDraft, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
-    exportAll, listedLibrary, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
+    exportAll, listedLibrary, isUneditedSample, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addNew(doc)),
     openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),

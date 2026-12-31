@@ -1,5 +1,5 @@
 import starter from '../assets/starter.json'
-import { onMounted, ref, shallowRef, watch, type Ref } from 'vue'
+import { onBeforeMount, ref, shallowRef, watch, type Ref } from 'vue'
 import { RenderCache } from '../utils/renderCache'
 import { isSmallEdit, whenIdle } from '../utils/editorInteraction'
 import { RenderQueue } from '../utils/renderQueue'
@@ -131,8 +131,8 @@ export function useMermaidRenderer(
   let input: string | undefined
   function markInput() { input = code.value }
 
-  // The document bar restores the saved document before this hook runs.
-  onMounted(() => {
+  // The workspace restores the document before the first preview and DOM mount.
+  onBeforeMount(() => {
     watch([code, theme, layout, nodeSizing, target, attempt], ([source, selectedTheme, selectedLayout, sizing, owner], previous, cleanup) => {
       const typed = input === source
       input = undefined
