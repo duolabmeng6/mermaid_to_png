@@ -66,6 +66,7 @@ import type { Component, ToRefs } from 'vue'
 import type { DocumentSettings } from '../utils/workDocuments'
 import BlankCanvas from './BlankCanvas.vue'
 import LinkTargets from './LinkTargets.vue'
+import NodeColorBar from './NodeColorBar.vue'
 import FlowPaths from './FlowPaths.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
@@ -188,7 +189,6 @@ const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue')
 const EdgeAppearanceDialog = lazyDialog(() => import('./EdgeAppearanceDialog.vue'))
 const EdgeLabelDialog = lazyDialog(() => import('./EdgeLabelDialog.vue'))
 const BranchDialog = lazyDialog(() => import('./BranchDialog.vue'))
-const NodeColorBar = defineAsyncComponent(() => import('./NodeColorBar.vue'))
 const NodeAppearanceDialog = lazyDialog(() => import('./NodeAppearanceDialog.vue'))
 const NodeAnnotationDialog = lazyDialog(() => import('./NodeAnnotationDialog.vue'))
 const DocumentLinkDialog = lazyDialog(() => import('./DocumentLinkDialog.vue'))
@@ -436,7 +436,8 @@ const zoomOptions = computed<StudioOption<number | 'fit' | 'lock'>[]>(() => [
 const DirectionPreview = lazyDialog(() => import('./DirectionPreview.vue'))
 const comparing = ref(false)
 const appearancePanelOpen = ref(false)
-const colorBarOpen = ref(false)
+const colorBarOpen = ref<false | 'node' | 'toolbar'>(false)
+const colorBar = ref<InstanceType<typeof NodeColorBar>>()
 const colorButton = ref<HTMLButtonElement>()
 let styledSource: string | undefined
 const outlineOpen = ref(false)
@@ -1158,13 +1159,18 @@ function openNodeAnnotation() {
   note.value = { id, label: label ?? id, value, original: props.activeDiagramCode }
 }
 
-function toggleColors() {
-  if (!colorBarOpen.value) {
-    releaseDrag()
-    dragMode.value = null
+function toggleColors(event?: MouseEvent) {
+  if (colorBarOpen.value) {
+    const target = colorBarOpen.value === 'node' && selectedAnchor.value || colorButton.value
+    colorBarOpen.value = false
+    target?.focus({ preventScroll: true })
+    return
   }
-  colorBarOpen.value = !colorBarOpen.value
-  colorButton.value?.focus({ preventScroll: true })
+  releaseDrag()
+  dragMode.value = null
+  colorBarOpen.value = event?.currentTarget === colorButton.value ? 'toolbar' : 'node'
+  if (event?.detail === 0 && selectedIds.value.length) void nextTick(() => colorBar.value?.focus())
+  else colorButton.value?.focus({ preventScroll: true })
 }
 
 function openNodeAppearance() {
@@ -2108,7 +2114,7 @@ onBeforeUnmount(() => {
           </button>
 
           <button v-if="isFlowchart" ref="colorButton" type="button" class="reset-view-button color-toggle"
-            :disabled="!previewReady || !!draftNode || !editableNodes.size" :aria-expanded="colorBarOpen"
+            :disabled="!previewReady || !!draftNode || !editableNodes.size" :aria-expanded="!!colorBarOpen"
             aria-controls="node-colors" title="修改流程图节点颜色，按住 Shift 点击可多选"
             @click="toggleColors" @keydown.esc.prevent="colorBarOpen && toggleColors()">
             <Palette :size="15" aria-hidden="true" />颜色<ChevronDown :size="13" aria-hidden="true" />
@@ -2165,7 +2171,7 @@ onBeforeUnmount(() => {
 
     </div>
 
-    <NodeColorBar v-if="colorBarOpen" id="node-colors" :ids="selectedIds" :source="activeDiagramCode"
+    <NodeColorBar v-if="colorBarOpen" ref="colorBar" id="node-colors" :ids="selectedIds" :source="activeDiagramCode"
       :caption="nodeCaption(selectedIds[0])" :current="selectedAppearance" :busy="!previewReady || !!draftNode"
       @apply="styleSelectedNodes" @custom="openNodeAppearance" @close="toggleColors" />
     <slot name="batch" />

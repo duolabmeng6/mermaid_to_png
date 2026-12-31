@@ -13,6 +13,15 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ apply: [change: NodeColors | 'resetColors']; custom: []; close: [] }>()
 const canReset = computed(() => props.ids.length && hasNodeAppearance(props.source, props.ids, true))
+const swatches = ref<HTMLButtonElement[]>([])
+defineExpose({
+  focus() {
+    const choices = swatches.value
+    const selected = choices.find(button => button.ariaPressed === 'true')
+    const target = selected ?? choices[0]
+    target?.focus({ preventScroll: true })
+  },
+})
 const preview = ref<NodeColors>()
 const sample = computed(() => preview.value ?? props.current)
 function matches(colors: NodeColors) {
@@ -34,10 +43,11 @@ function paint(colors: Partial<NodeColors>) {
       <small>{{ ids.length ? '点击配色即可应用' : '按住 Shift 可多选' }}</small>
     </div>
     <div class="presets" role="group" aria-label="常用配色">
-      <button v-for="{ name, colors } in nodeColorPresets" :key="name" type="button" class="swatch"
+      <button v-for="({ name, colors }, i) in nodeColorPresets" ref="swatches" :key="name" type="button" class="swatch"
         :aria-label="name + '配色'" :aria-pressed="matches(colors)" :style="paint(colors)"
         :title="ids.length ? name + '配色 · 同时设置填充、边框和文字' : '请先点击图中的节点'"
         :disabled="!ids.length" :aria-disabled="busy"
+        @keydown.left.exact.prevent="swatches.at(i - 1)?.focus()" @keydown.right.exact.prevent="swatches[(i + 1) % swatches.length]?.focus()"
         @mouseenter="preview = colors" @mouseleave="preview = undefined"
         @focus="preview = colors" @blur="preview = undefined"
         @click="!busy && emit('apply', colors)">

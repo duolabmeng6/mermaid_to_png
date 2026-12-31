@@ -6,7 +6,7 @@ import { toolbarGap, diagramBounds, coveredArea, type Obstacle } from '../utils/
 import type { decisionTools } from '../utils/flowReview'
 
 const props = defineProps<{ anchor: SVGElement; association?: string; multiple: boolean; mindmap: boolean; hasNext: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
-defineEmits<{ link: []; menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
+defineEmits<{ link: []; menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: [event: MouseEvent]; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
   const element = bar.value
@@ -80,7 +80,7 @@ watchEffect(cleanup => {
   <div ref="bar" class="node-quick" role="group" aria-keyshortcuts="Alt+F10" aria-label="节点快捷操作"
     @pointerdown.stop @dblclick.stop @click.stop @keydown.stop @keydown.esc.prevent="$emit('dismiss')">
     <button v-if="!multiple && !mindmap" type="button" :disabled="!shape" @click="$emit('menu', $event, true)" title="形状"><Shapes />形状</button>
-    <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')" title="颜色"><Palette />颜色</button>
+    <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors', $event)" title="颜色"><Palette />颜色</button>
     <button v-if="!mindmap" type="button" @click="$emit('appearance')" title="外观"><SlidersHorizontal />外观</button>
     <button v-if="!multiple && shape !== 'diamond'" type="button" class="add-child" :title="hasNext ? '在原路线中插入步骤，或另开分支' : '添加子节点 (Tab)'" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : hasNext ? '插入步骤' : '下一步' }}</button>
     <template v-if="!multiple && !mindmap">
