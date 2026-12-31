@@ -14,7 +14,7 @@ import { MARKDOWN_EXTENSION } from '../utils/davMarkdown'
 const props = defineProps<{ sync: DavSync; status: string; disabled: boolean; invalid: boolean }>()
 const emit = defineEmits<{ versions: []; cloud: []; manage: []; settings: []; show: [action: 'bind' | 'compare'] }>()
 const { link, active, connected, connection, busy, saving, stateOf, error, conflict, online, save, setAutomatic, directory } = props.sync
-const { id, trigger, panel, open, close, native } = useFloatingPanel()
+const { id, trigger, panel, open, close, popover } = useFloatingPanel()
 const platform = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
 const { restoring, retrying, retryText, canRequest } = directory
 // An unverified first upload keeps its explicit verification action.
@@ -100,7 +100,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
       </span>
       <ChevronDown :size="13" aria-hidden="true" />
     </button>
-    <div v-if="open" :id="id" ref="panel" class="sync-panel" :popover="native ? 'auto' : undefined"
+    <div v-if="open" :id="id" ref="panel" class="sync-panel" :popover="popover"
       role="dialog" aria-label="保存与同步">
       <header>
         <div class="symbol"><Cloud v-if="link" :size="20" /><HardDrive v-else :size="20" /></div>

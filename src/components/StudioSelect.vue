@@ -28,7 +28,7 @@ const props = defineProps<{
   palette?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
-const { id, trigger, panel, open, close, native } = useFloatingPanel()
+const { id, trigger, panel, open, close, popover } = useFloatingPanel()
 const cursor = ref(0)
 const selected = computed(() => props.options.findIndex(item => item.value === props.modelValue))
 const choice = computed(() => props.options[selected.value])
@@ -129,7 +129,7 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
       <span :id="id + '-value'" class="option-label">{{ choice?.label ?? '请选择' }}</span>
       <ChevronDown class="chevron" :size="14" aria-hidden="true" />
     </button>
-    <div v-if="open" ref="panel" class="choice-panel" :popover="native ? 'auto' : undefined" @mousedown.prevent>
+    <div v-if="open" ref="panel" class="choice-panel" :popover="popover" @mousedown.prevent>
       <div :id="id" class="choice-list" role="listbox" :aria-label="label + '选项'">
         <div v-for="group in groups" :key="group.start" :role="group.title ? 'group' : 'presentation'"
           :aria-label="group.title || undefined">

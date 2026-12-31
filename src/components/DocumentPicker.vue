@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronDown, Cloud, HardDrive, LoaderCircle, Pencil, FileText, RefreshCw, Search, SearchX } from '@lucide/vue'
+import { useFloatingPanel } from '../composables/useFloatingPanel'
 import { useDavListing } from '../composables/useDavDirectory'
 import type { DavSync } from '../composables/useDavSync'
 import { isComposingKey } from '../utils/editorInteraction'
@@ -17,15 +18,11 @@ const emit = defineEmits<{
 const { directory, connection, online } = props.sync
 const { entries, expired, restoring, retrying, retryText, canRequest } = directory
 const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
-const id = useId()
-const native = Object.hasOwn(HTMLElement.prototype, 'popover')
 const root = ref<HTMLElement>()
-const trigger = ref<HTMLButtonElement>()
-const panel = ref<HTMLElement>()
+const { id, trigger, panel, open, close, popover } = useFloatingPanel('start', root)
 const search = ref<HTMLInputElement>()
 const localRows = ref<InstanceType<typeof PickerRows>>()
 const remoteRows = ref<InstanceType<typeof PickerRows>>()
-const open = ref(false)
 const query = ref('')
 const cursor = ref(0)
 const loading = ref('')
@@ -65,31 +62,24 @@ watch(online, available => {
 })
 onBeforeUnmount(cancelRead)
 
-function setOpen(show: boolean) {
-  open.value = show
-  if (!show) {
-    cancelRead()
-    cancelListing()
-    void nextTick(props.sync.afterDialogClose)
-    return
-  }
+watch(open, visible => {
+  if (visible) return
+  cancelRead()
+  cancelListing()
+  void nextTick(props.sync.afterDialogClose)
+}, { flush: 'sync' })
+
+function show(preferRemote = false) {
+  open.value = true
   query.value = ''
   error.value = ''
-  cursor.value = Math.max(0, locals.value.findIndex(doc => doc.id === props.active?.id))
+  cursor.value = preferRemote && remote.value.length
+    ? locals.value.length
+    : Math.max(0, locals.value.findIndex(doc => doc.id === props.active?.id))
   if (connection.value && online.value && !directory.isFresh()) void refresh()
-  if (native && !CSS.supports('top: anchor(bottom)')) {
-    const { bottom, left } = root.value!.getBoundingClientRect()
-    Object.assign(panel.value!.style, { top: bottom + 8 + 'px', left: left + 'px' })
-  }
-  if (!native) nextTick(focusSearch)
+  void nextTick(focusSearch)
 }
-
-function showRemote() {
-  if (native) panel.value?.showPopover()
-  else setOpen(true)
-  if (remote.value.length) cursor.value = locals.value.length
-}
-defineExpose({ showRemote })
+defineExpose({ showRemote: () => show(true) })
 
 function focusSearch() {
   if (!open.value) return
@@ -97,16 +87,10 @@ function focusSearch() {
   search.value?.focus({ preventScroll: true })
 }
 
-function close(restoreFocus = false) {
-  if (!open.value) return
-  if (native) panel.value?.hidePopover()
-  else setOpen(false)
-  if (restoreFocus) trigger.value?.focus({ preventScroll: true })
-}
-
-function toggle(event: MouseEvent) {
-  if (props.disabled) event.preventDefault()
-  else if (!native) setOpen(!open.value)
+function toggle() {
+  if (props.disabled) return
+  if (open.value) close()
+  else show()
 }
 
 async function chooseRemote(item: DavEntry) {
@@ -169,14 +153,6 @@ function navigate(event: KeyboardEvent) {
   event.stopPropagation()
 }
 
-// Light dismissal for browsers without the Popover API.
-if (!native) watch(open, (visible, _, cleanup) => {
-  if (!visible) return
-  const outside = (event: PointerEvent) => { if (!root.value?.contains(event.target as Node)) close() }
-  document.addEventListener('pointerdown', outside, true)
-  cleanup(() => document.removeEventListener('pointerdown', outside, true))
-})
-
 function cancelRename(event: KeyboardEvent) {
   if (isComposingKey(event)) return
   const input = event.target as HTMLInputElement
@@ -186,8 +162,7 @@ function cancelRename(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="root" class="document-picker" :class="{ expanded: open }"
-    @focusout="event => { if (event.relatedTarget && !root?.contains(event.relatedTarget as Node)) close() }">
+  <div ref="root" class="document-picker" :class="{ expanded: open }">
     <label class="document-title">
       <Cloud v-if="active?.sync" :size="16" aria-hidden="true" /><FileText v-else :size="16" aria-hidden="true" />
       <input aria-label="文档名称" :value="active?.title" :title="active?.title + ' · 点击重命名'" :maxlength="MAX_TITLE_LENGTH"
@@ -196,72 +171,69 @@ function cancelRename(event: KeyboardEvent) {
       <Pencil :size="13" aria-hidden="true" />
     </label>
     <button ref="trigger" class="document-switch" type="button" aria-label="选择文档" title="切换文档"
-      :aria-disabled="disabled" :aria-expanded="open" aria-haspopup="dialog" :aria-controls="id"
-      :popovertarget="native ? id : undefined" @click="toggle" @keydown.down.prevent="trigger?.click()">
+      :aria-disabled="disabled" :aria-expanded="open" aria-haspopup="dialog" :aria-controls="open ? id : undefined"
+      @click="toggle" @keydown.down.prevent="trigger?.click()">
       <ChevronDown :size="16" aria-hidden="true" />
     </button>
-    <section ref="panel" :id="id" class="switch-panel" role="dialog" aria-label="切换文档"
-      :hidden="!native && !open" :popover="native ? 'auto' : undefined"
-      @beforetoggle="setOpen($event.newState === 'open')" @toggle="focusSearch" @keydown="navigate">
-      <template v-if="open">
-        <label class="switch-search">
-          <Search :size="17" aria-hidden="true" />
-          <input ref="search" v-model="query" type="search" role="combobox" aria-label="搜索文档名称"
-            autocomplete="off" :placeholder="connection ? '搜索本地文档和远端文件' : '搜索文档名称'" aria-autocomplete="list" aria-expanded="true"
-            :aria-controls="id + '-list'" :aria-activedescendant="highlighted" />
-        </label>
-        <div :id="id + '-list'" role="listbox" aria-label="文档列表" class="choices"
-          :class="{ split: locals.length && remote.length }" @mousedown.prevent>
-          <div class="switch-caption">
-            <span><HardDrive :size="15" />本地文档 <b>{{ locals.length }}</b></span>
-          </div>
-          <PickerRows v-if="locals.length" ref="localRows" label="本地文档" :items="locals" :sync="sync" :cursor="cursor"
-            :prefix="id + '-local-'" @highlight="cursor = $event" @choose="choose" />
-          <div v-else-if="!documents.length" class="no-match">
-            <FileText :size="17" />{{ active?.code ? '首页示例修改后自动保存' : '开始绘图后自动保存' }}
-          </div>
-          <div v-else class="no-match"><SearchX :size="17" />{{ connection ? '没有匹配的本地文档' : '没有找到匹配的文档' }}</div>
-          <div class="switch-caption dav">
-            <span :title="connection?.base"><Cloud :size="16" />远端 WebDAV <b v-if="connection">{{ remote.length }}</b></span>
-            <template v-if="retrying">
-              <span class="wait">{{ retryText }}</span>
-              <button type="button" @click="close(true); emit('connect')">重连设置</button>
-            </template>
-            <template v-else-if="connection">
-              <button type="button" class="remote-link" title="管理远端文件" @click="close(true); emit('remote')">管理</button>
-              <button v-if="loading" type="button" @click="cancelRead(); focusSearch()">取消读取</button>
-              <button v-else type="button" title="刷新远端列表" aria-label="刷新远端列表" :aria-disabled="!canRequest || refreshing"
-                @click="canRequest && !refreshing && refresh()">
-                <RefreshCw :size="14" :class="{ spinning: refreshing }" />
-              </button>
-            </template>
-            <template v-else-if="restoring">
-              <span class="wait"><LoaderCircle :size="14" class="spinning" />连接中</span>
-              <button type="button" @click="directory.disconnect()">取消连接</button>
-            </template>
-            <button v-else type="button" class="connect" @click="close(true); emit('connect')">
-              {{ expired || directory.profile.value?.credential ? '重新连接' : '连接 WebDAV' }}
+    <section v-if="open" ref="panel" :id="id" class="switch-panel" role="dialog" aria-label="切换文档"
+      :popover="popover" @keydown="navigate">
+      <label class="switch-search">
+        <Search :size="17" aria-hidden="true" />
+        <input ref="search" v-model="query" type="search" role="combobox" aria-label="搜索文档名称"
+          autocomplete="off" :placeholder="connection ? '搜索本地文档和远端文件' : '搜索文档名称'" aria-autocomplete="list" aria-expanded="true"
+          :aria-controls="id + '-list'" :aria-activedescendant="highlighted" />
+      </label>
+      <div :id="id + '-list'" role="listbox" aria-label="文档列表" class="choices"
+        :class="{ split: locals.length && remote.length }" @mousedown.prevent>
+        <div class="switch-caption">
+          <span><HardDrive :size="15" />本地文档 <b>{{ locals.length }}</b></span>
+        </div>
+        <PickerRows v-if="locals.length" ref="localRows" label="本地文档" :items="locals" :sync="sync" :cursor="cursor"
+          :prefix="id + '-local-'" @highlight="cursor = $event" @choose="choose" />
+        <div v-else-if="!documents.length" class="no-match">
+          <FileText :size="17" />{{ active?.code ? '首页示例修改后自动保存' : '开始绘图后自动保存' }}
+        </div>
+        <div v-else class="no-match"><SearchX :size="17" />{{ connection ? '没有匹配的本地文档' : '没有找到匹配的文档' }}</div>
+        <div class="switch-caption dav">
+          <span :title="connection?.base"><Cloud :size="16" />远端 WebDAV <b v-if="connection">{{ remote.length }}</b></span>
+          <template v-if="retrying">
+            <span class="wait">{{ retryText }}</span>
+            <button type="button" @click="close(true); emit('connect')">重连设置</button>
+          </template>
+          <template v-else-if="connection">
+            <button type="button" class="remote-link" title="管理远端文件" @click="close(true); emit('remote')">管理</button>
+            <button v-if="loading" type="button" @click="cancelRead(); focusSearch()">取消读取</button>
+            <button v-else type="button" title="刷新远端列表" aria-label="刷新远端列表" :aria-disabled="!canRequest || refreshing"
+              @click="canRequest && !refreshing && refresh()">
+              <RefreshCw :size="14" :class="{ spinning: refreshing }" />
             </button>
-          </div>
-          <div v-if="error && !retrying" class="warning" role="alert">{{ error }}</div>
-          <div v-else-if="connection && !online" class="warning" role="status">已离线，可打开已关联的本地文档。</div>
-          <div v-else-if="!connection && !restoring && !retrying && (expired || directory.warning.value)" class="warning" role="status">
-            {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
-          </div>
-          <DavTitleSearch v-if="connection && key && !error && !refreshing" :sync="sync" />
-          <PickerRows v-if="remote.length" ref="remoteRows" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
-            :cursor="remoteIndex" :prefix="id + '-dav-'" @highlight="cursor = locals.length + $event"
-            @choose="choose(locals.length + $event)" />
-          <div v-else-if="connection && !error" class="no-match" role="status">
-            {{ refreshing ? '正在读取目录…' : key ? (sync.titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件') : '这里还没有工坊文档' }}
-          </div>
+          </template>
+          <template v-else-if="restoring">
+            <span class="wait"><LoaderCircle :size="14" class="spinning" />连接中</span>
+            <button type="button" @click="directory.disconnect()">取消连接</button>
+          </template>
+          <button v-else type="button" class="connect" @click="close(true); emit('connect')">
+            {{ expired || directory.profile.value?.credential ? '重新连接' : '连接 WebDAV' }}
+          </button>
         </div>
-        <div class="key-hints" aria-hidden="true" @mousedown.prevent>
-          <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
-          <span v-if="count > 6"><kbd>PgUp</kbd><kbd>PgDn</kbd>翻页</span>
-          <span><kbd>Enter</kbd>打开</span><span><kbd>Esc</kbd>关闭</span>
+        <div v-if="error && !retrying" class="warning" role="alert">{{ error }}</div>
+        <div v-else-if="connection && !online" class="warning" role="status">已离线，可打开已关联的本地文档。</div>
+        <div v-else-if="!connection && !restoring && !retrying && (expired || directory.warning.value)" class="warning" role="status">
+          {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
         </div>
-      </template>
+        <DavTitleSearch v-if="connection && key && !error && !refreshing" :sync="sync" />
+        <PickerRows v-if="remote.length" ref="remoteRows" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
+          :cursor="remoteIndex" :prefix="id + '-dav-'" @highlight="cursor = locals.length + $event"
+          @choose="choose(locals.length + $event)" />
+        <div v-else-if="connection && !error" class="no-match" role="status">
+          {{ refreshing ? '正在读取目录…' : key ? (sync.titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件') : '这里还没有工坊文档' }}
+        </div>
+      </div>
+      <div class="key-hints" aria-hidden="true" @mousedown.prevent>
+        <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+        <span v-if="count > 6"><kbd>PgUp</kbd><kbd>PgDn</kbd>翻页</span>
+        <span><kbd>Enter</kbd>打开</span><span><kbd>Esc</kbd>关闭</span>
+      </div>
     </section>
   </div>
 </template>
@@ -271,7 +243,6 @@ function cancelRename(event: KeyboardEvent) {
 .switch-caption span, .switch-caption button, .no-match, .key-hints, .key-hints span { display: flex; align-items: center; }
 .document-picker {
   position: relative;
-  anchor-name: --document-picker;
   border-radius: 9px;
   background: var(--surface-soft);
   color: var(--text-muted);
@@ -299,18 +270,10 @@ input:focus { outline: none; }
 .document-switch[aria-disabled=true] { cursor: wait; opacity: .6; }
 .document-switch[aria-expanded=true] svg { rotate: 180deg; }
 .switch-panel {
-  position: absolute; inset: calc(100% + 9px) auto auto -1px;
-  width: max(100%, 388px); margin: 0; padding: 10px 8px 0;
+  position: fixed; inset: auto; width: min(388px, 100vw - 20px); margin: 0; padding: 10px 8px 0;
   border: var(--line-strong); border-radius: 14px;
   box-shadow: 0 14px 38px #1a25451c, 0 2px 7px #1a25450d;
-  background: var(--surface); color: var(--text-secondary); overflow: hidden;
-}
-.switch-panel[popover] {
-  position: fixed; inset: auto;
-  position-anchor: --document-picker;
-  top: calc(anchor(bottom) + 8px); left: anchor(left);
-  width: 388px;
-  width: max(anchor-size(width), 388px);
+  background: var(--surface); color: var(--text-secondary); overflow: auto;
 }
 .switch-search {
   gap: 9px; margin-inline: 2px; padding: 0 10px; height: 36px;
@@ -336,8 +299,8 @@ input:focus { outline: none; }
 .switch-caption button:hover { background: var(--surface-hover); }
 .switch-caption .connect { background: #f1f1ff; padding-inline: 10px; }
 .switch-caption [aria-disabled=true] { opacity: .6; cursor: default; }
-.choices .rows { max-height: min(324px, 100dvh - 310px); }
-.choices.split .rows { max-height: min(216px, (100dvh - 310px) / 2); }
+.choices .rows { max-height: clamp(54px, 100dvh - 310px, 324px); }
+.choices.split .rows { max-height: clamp(54px, (100dvh - 310px) / 2, 216px); }
 .no-match { justify-content: center; gap: 8px; padding: 17px 0; font-size: 12px; color: var(--text-muted); }
 .warning { border-radius: 7px; background: #fff5e6; color: #924b03; padding: 7px 10px; margin: 3px; font-size: 12px; line-height: 1.55; }
 .key-hints { gap: 12px; flex-wrap: wrap; margin: 8px -8px 0; padding: 9px 15px; background: var(--surface-soft); border-top: var(--line); }

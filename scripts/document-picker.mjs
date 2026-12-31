@@ -38,6 +38,14 @@ async function checkPicker(fallback) {
   await openStudio(page, url)
   await saveSample(page)
   await loaded()
+  // Pointer light-dismiss precedes click. A second press must close, not
+  // immediately re-open the same menu, with and without native popovers.
+  for (const control of [trigger, button('保存与同步'), page.getByRole('combobox', { name: '图表主题' })]) {
+    await control.click()
+    assert.equal(await control.getAttribute('aria-expanded'), 'true')
+    await control.click()
+    assert.equal(await control.getAttribute('aria-expanded'), 'false')
+  }
   // Seed a large library in this disposable browser profile. The two similarly
   // named documents deliberately have different IDs and source text.
   await page.evaluate(key => {
@@ -172,6 +180,30 @@ async function checkPicker(fallback) {
   assert.equal((await read()).activeId, 'd79')
   assert.deepEqual((await read()).documents.map(d => d.id), ['d79'])
   assert.equal(await editor.inputValue(), 'flowchart TD\nA --> N79')
+  // Popover support arrived before CSS anchor positioning. With a zoomed
+  // desktop, horizontal scrolling and window resizes move the document field.
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS)
+    CSS.supports = (...args) => !args.join('').includes('anchor(') && supports(...args)
+  })
+  await page.reload()
+  await loaded()
+  await open()
+  const aligned = () => page.waitForFunction(() => {
+    const anchor = document.querySelector('.document-picker').getBoundingClientRect()
+    const menu = document.querySelector('.switch-panel')?.getBoundingClientRect()
+    return menu && Math.abs(menu.left - anchor.left) <= 1 && menu.top >= anchor.bottom && menu.right <= innerWidth
+  }, null, { timeout: 2500 })
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await aligned()
+  await page.setViewportSize({ width: 960, height: 580 })
+  await page.evaluate(() => window.scrollTo(150, 0))
+  await page.waitForFunction(() => window.scrollX >= 145)
+  await aligned()
+  assert.ok(await search.evaluate(input => document.activeElement === input))
+  await page.setViewportSize({ width: 640, height: 360 })
+  await aligned()
+  assert.ok((await panel.locator('.rows').first().boundingBox()).height >= 54)
   await page.close()
 }
 

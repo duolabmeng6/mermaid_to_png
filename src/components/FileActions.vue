@@ -5,7 +5,7 @@ import { Ellipsis } from '@lucide/vue'
 import { useFloatingPanel } from '../composables/useFloatingPanel'
 
 defineProps<{ name: string; disabled?: boolean }>()
-const { id, trigger, panel, open, native, close } = useFloatingPanel('end')
+const { id, trigger, panel, open, popover, close } = useFloatingPanel('end')
 async function toggle() {
   open.value = !open.value
   await nextTick()
@@ -20,7 +20,7 @@ async function toggle() {
     <Ellipsis :size="17" aria-hidden="true" />
   </button>
   <div v-if="open" :id="id" ref="panel" class="file-actions" role="dialog" :aria-label="name + '的操作'"
-    :popover="native ? 'auto' : undefined" @click="close(true)" @keydown.esc.stop.prevent="close(true)"
+    :popover="popover" @click="close(true)" @keydown.esc.stop.prevent="close(true)"
     @keydown="focusMenu(panel, $event)">
     <slot />
   </div>
