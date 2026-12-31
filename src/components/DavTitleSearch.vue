@@ -1,26 +1,30 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import type { DavSync } from '../composables/useDavSync'
 
-const props = defineProps<{ sync: DavSync }>()
+const props = defineProps<{ sync: DavSync; search?: HTMLInputElement }>()
 const { titles, directory } = props.sync
 const { available } = directory
 const { unknown } = titles
 const task = shallowRef<AbortController>()
-const skipped = ref(new Set<string>())
-const remaining = computed(() => unknown.value.filter(item => !skipped.value.has(item.name)))
+const action = ref<HTMLButtonElement>()
+const skipped = reactive(new Set<string>())
+const remaining = computed(() => skipped.size ? unknown.value.filter(item => !skipped.has(item.name)) : unknown.value)
 function cancel() {
-  task.value?.abort()
+  if (!task.value) return
+  if (document.activeElement === action.value && (!available.value || !unknown.value.length))
+    props.search?.focus({ preventScroll: true })
+  task.value.abort()
   task.value = undefined
 }
 // A failure from either worker can pause the entire directory. Stop before
 // another queued GET can start, including while the device is going offline.
-watch([available, directory.entries], () => { cancel(); skipped.value.clear() }, { flush: 'sync' })
+watch([available, directory.entries], () => { cancel(); skipped.clear() }, { flush: 'sync' })
 onBeforeUnmount(cancel)
 async function lookup() {
   const session = available.value
   if (!session || task.value) return
-  if (!remaining.value.length) skipped.value.clear()
+  if (!remaining.value.length) skipped.clear()
   const list = remaining.value.slice(0, 10)
   const controller = task.value = new AbortController()
   async function worker() {
@@ -31,7 +35,7 @@ async function lookup() {
         if (!controller.signal.aborted) titles.remember(entry, title)
       } catch (error) {
         if (controller.signal.aborted) return
-        skipped.value.add(entry.name)
+        skipped.add(entry.name)
         directory.handleFailure(session!, error)
       }
     }
@@ -43,11 +47,12 @@ async function lookup() {
 
 <template>
   <div v-if="unknown.length || task" class="lookup" role="status">
-    <span>{{ skipped.size ? skipped.size + ' 份未能读取' : '已查文件名和已知标题' }}</span>
-    <button v-if="task" type="button" @click="cancel">停止读取</button>
-    <button v-else type="button" :disabled="!available" aria-label="读取远端标题"
-      title="仅读取本目录中的文档以匹配标题，每批最多 10 份，不会导入或修改文件" @click="lookup">
-      {{ remaining.length ? '读取标题 · ' + Math.min(10, remaining.length) + ' 份' : '重试' }}
+    <span v-if="!available">连接恢复后可继续读取标题</span>
+    <span v-else-if="task">正在读取远端标题…</span>
+    <span v-else>{{ remaining.length ? remaining.length + ' 份标题未读' : '' }} {{ skipped.size ? skipped.size + ' 份未能读取' : '' }}</span>
+    <button ref="action" type="button" :disabled="!available" :aria-label="task ? '停止读取' : '读取远端标题'"
+      :title="task ? '停止读取' : '仅读取本目录中的文档以匹配标题，每批最多 10 份，不会导入或修改文件'" @click="task ? cancel() : lookup()">
+      {{ task ? '停止读取' : remaining.length ? '读取标题 · ' + Math.min(10, remaining.length) + ' 份' : '重试' }}
     </button>
   </div>
 </template>

@@ -16,23 +16,17 @@ const emit = defineEmits<{
   select: [id: string]; rename: [event: Event]; remote: []; connect: []; archive: [file: LibraryFile, name: string]
 }>()
 const { directory, connection, online } = props.sync
-const { entries, expired, restoring, retrying, retryText, canRequest } = directory
-const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
+const { expired, restoring, retrying, retryText, canRequest } = directory
 const root = ref<HTMLElement>()
 const { id, trigger, panel, open, close, popover } = useFloatingPanel('start', root)
-const search = ref<HTMLInputElement>()
+const { search, query, key, filtered: remote, empty, lookup, refreshing, error, refresh, cancelListing } =
+  useDavListing(props.sync, open)
 const localRows = ref<InstanceType<typeof PickerRows>>()
 const remoteRows = ref<InstanceType<typeof PickerRows>>()
-const query = ref('')
 const cursor = ref(0)
 const loading = ref('')
-const key = computed(() => query.value.trim().toLowerCase())
 const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt'))
 const locals = computed(() => !open.value ? [] : !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
-const remote = computed(() => {
-  if (!open.value) return []
-  return !key.value ? entries.value : entries.value.filter(item => props.sync.titles.matches(item, key.value))
-})
 const count = computed(() => locals.value.length + remote.value.length)
 const remoteIndex = computed(() => cursor.value - locals.value.length)
 const focusedRows = computed(() => remoteIndex.value < 0 ? localRows.value : remoteRows.value)
@@ -221,13 +215,11 @@ function cancelRename(event: KeyboardEvent) {
         <div v-else-if="!connection && !restoring && !retrying && (expired || directory.warning.value)" class="warning" role="status">
           {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
         </div>
-        <DavTitleSearch v-if="connection && key && !error && !refreshing" :sync="sync" />
+        <DavTitleSearch v-if="lookup" :sync="sync" :search="search" />
         <PickerRows v-if="remote.length" ref="remoteRows" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
           :cursor="remoteIndex" :prefix="id + '-dav-'" @highlight="cursor = locals.length + $event"
           @choose="choose(locals.length + $event)" />
-        <div v-else-if="connection && !error" class="no-match" role="status">
-          {{ refreshing ? '正在读取目录…' : key ? (sync.titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件') : '这里还没有工坊文档' }}
-        </div>
+        <div v-else-if="connection && !error" class="no-match" role="status">{{ empty }}</div>
       </div>
       <div class="key-hints" aria-hidden="true" @mousedown.prevent>
         <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>

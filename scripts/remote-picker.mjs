@@ -119,8 +119,33 @@ try {
   await click('刷新远端列表', picker)
   await search.fill('架构终版')
   await picker.getByText('已知名称中暂无匹配').waitFor()
+  const titlesButton = picker.getByRole('button', { name: '读取远端标题' })
+  const oneTitle = picker.getByText('1 份标题未读', { exact: true })
+  await oneTitle.waitFor()
+  const paused = pauseNext('GET')
+  try {
+    await titlesButton.press('Enter')
+    await paused.reached()
+    await picker.getByRole('button', { name: '停止读取' }).and(page.locator(':focus')).waitFor()
+    await page.keyboard.press('Space')
+    await titlesButton.and(page.locator(':focus')).waitFor()
+  } finally { paused.release() }
+  await oneTitle.waitFor()
+  // An unreadable sidecar can be retried on the same control. Neither
+  // cancellation nor a malformed response may cache a false title.
+  const sidecar = metaName(filename('系统架构'))
+  const originalMeta = files.get(sidecar)
+  try {
+    files.set(sidecar, { ...originalMeta, source: 'not JSON' })
+    await page.keyboard.press('Enter')
+    await picker.getByText('1 份未能读取', { exact: true }).waitFor()
+    assert.equal(await titlesButton.innerText(), '重试')
+    assert.equal(await row('架构终版').count(), 0)
+  } finally { files.set(sidecar, originalMeta) }
   const beforeLookup = reads()
-  await click('读取远端标题', picker)
+  await page.keyboard.press('Enter')
+  await search.and(page.locator(':focus')).waitFor()
+  console.log('Picker · keyboard stop and retry, unread count and focus return to the search field OK')
   await row('架构终版').getByText(/远端文件名 系统架构/).waitFor()
   assert.equal(reads(), beforeLookup + 1)
   assert.equal((await read()).documents.length, 2)
@@ -238,7 +263,6 @@ try {
   await open()
   await search.fill('异地改名')
   await picker.getByText('已知名称中暂无匹配').waitFor()
-  const titlesButton = picker.getByRole('button', { name: '读取远端标题' })
   const startRead = requests.length
   options.unavailable = 429
   options.retryAfter = '3'

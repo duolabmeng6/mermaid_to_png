@@ -1,4 +1,5 @@
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, type Ref } from 'vue'
+import type { DavSync } from './useDavSync'
 import { createDavRetry } from './davRetry'
 import {
   DAV_DEFAULTS_KEY, DAV_PROFILE_KEY, readDavDefaults, readProfile, removePassword, sameAddress,
@@ -291,9 +292,23 @@ export function useDavDirectory(onRecovered: () => void) {
     isFresh: () => retrying.value || restoring.value || performance.now() - readAt < 10_000 }
 }
 
-export function useDavListing(directory: ReturnType<typeof useDavDirectory>) {
+export function useDavListing({ directory, titles }: DavSync, open?: Ref<boolean>) {
+  const query = shallowRef('')
+  const search = shallowRef<HTMLInputElement>()
+  const key = computed(() => query.value.trim().toLowerCase())
+  const filtered = computed(() => {
+    if (open && !open.value) return []
+    const files = directory.entries.value
+    return key.value ? files.filter(item => titles.matches(item, key.value)) : files
+  })
   const refreshing = shallowRef(false)
   const error = shallowRef('')
+  const empty = computed(() => {
+    if (refreshing.value) return '正在读取目录…'
+    if (!key.value) return '这里还没有工坊文档'
+    return titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件'
+  })
+  const lookup = computed(() => directory.connection.value && key.value && !error.value && !refreshing.value)
   let listing: AbortController | undefined
 
   function cancelListing() {
@@ -315,5 +330,5 @@ export function useDavListing(directory: ReturnType<typeof useDavDirectory>) {
     } finally { if (!signal.aborted) refreshing.value = false }
   }
   onBeforeUnmount(cancelListing)
-  return { refreshing, error, refresh, cancelListing }
+  return { search, query, key, filtered, empty, lookup, refreshing, error, refresh, cancelListing }
 }

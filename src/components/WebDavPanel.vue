@@ -29,15 +29,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ archive: [file: LibraryFile, name: string]; opened: []; settings: []; bind: [] }>()
 const { directory, connection, byName, link, busy, online } = props.sync
-const { entries, expired, retrying, retryText, restoring, canRequest } = directory
-const query = ref('')
-const filtered = computed(() => {
-  const term = query.value.trim().toLowerCase()
-  return term ? entries.value.filter(e => props.sync.titles.matches(e, term)) : entries.value
-})
+const { expired, retrying, retryText, restoring, canRequest } = directory
+const { search, query, filtered, empty, lookup, refreshing, error, refresh, cancelListing } = useDavListing(props.sync)
 const { list, rows, padding, reset } = useListWindow(() => filtered.value, 70)
 watch(query, reset)
-const { refreshing, error, refresh, cancelListing } = useDavListing(directory)
 const loadingName = ref('')
 const pending = ref(false)
 const notice = ref('')
@@ -215,7 +210,7 @@ onBeforeUnmount(() => {
       <div class="dav-bar">
         <label class="search">
           <Search :size="16" aria-hidden="true" />
-          <input v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索文档标题或文件名" />
+          <input ref="search" v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索文档标题或文件名" />
         </label>
         <button v-if="retrying" type="button" class="quiet" :disabled="blocked || !canRequest" @click="directory.retryNow">
           <RefreshCw :size="14" :class="{ spinning: restoring }" />立即重连
@@ -228,11 +223,11 @@ onBeforeUnmount(() => {
           <CloudUpload :size="15" />关联当前文档
         </button>
       </div>
-      <DavTitleSearch v-if="query.trim() && !refreshing && !error" :sync="sync" />
+      <DavTitleSearch v-if="lookup" :sync="sync" :search="search" />
       <div ref="list" class="remote-list" :style="padding">
         <div v-if="!filtered.length" class="empty">
           <FolderOpen :size="28" />
-          <strong>{{ refreshing ? '正在读取目录…' : query.trim() ? (sync.titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件') : '这里还没有工坊文档' }}</strong>
+          <strong>{{ empty }}</strong>
           <button v-if="query.trim()" class="quiet accent" type="button" @click="query = ''">清除搜索</button>
           <small v-else>只显示此目录内的工坊文档和文档库 JSON 文件。</small>
         </div>
