@@ -1,4 +1,5 @@
 import {studio} from './studio.mjs'
+import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 await studio(async({page,load,ready,button,editor})=>{
 await load('flowchart TD\n A[审查] --> B[付款]')
@@ -29,4 +30,65 @@ await ready()
 assert.ok((await editor.inputValue()).includes(color))
 }
 assert.ok((await editor.inputValue()).includes('-.->'))
+})
+
+await studio(async ({ page, load, ready, editor, button, shot }) => {
+  const source = 'flowchart TD\n A[主管审批] -->|同意报销| B[财务打款]'
+  const path = page.locator('.diagram .is-edge-editable').first()
+  const dialog = page.getByRole('dialog', { name: '连线外观' })
+  const stroke = locator => locator.evaluate(el => {
+    const style = getComputedStyle(el)
+    return [style.stroke, style.strokeWidth, style.strokeDasharray !== 'none']
+  })
+  const preview = dialog.getByRole('img', { name: /连线预览/ })
+  const open = async () => {
+    await page.locator('.diagram path.edge-hit-area').first().press('Shift+F10')
+    await page.getByRole('menuitem', { name: '连线外观' }).click()
+  }
+  for (const [which, arrow, rule] of [
+    ['虚线', '双向', ''], ['粗线', '无箭头', ''], ['实线', '单向', ''],
+    ['虚线', '双向', '\n linkStyle 0 stroke:#19765a,stroke-width:4px'],
+  ]) {
+    await load(source + rule)
+    await open()
+    await button(which).click()
+    await button(arrow).click()
+    await preview.waitFor({ timeout: 2500 })
+    assert.match(await preview.getAttribute('aria-label'), new RegExp(which + '.*' + arrow))
+    const expected = await stroke(preview.locator('line'))
+    const heads = { 双向: 2, 单向: 1, 无箭头: 0 }[arrow]
+    assert.equal(await preview.locator('path').count(), heads)
+    if (rule) await shot('edge-preview')
+    await button('应用外观').click()
+    await dialog.waitFor({ state: 'hidden' })
+    await ready()
+    assert.deepEqual(await stroke(path), expected)
+    assert.equal(await page.locator('.diagram g.edge .marker').count(), heads)
+    if (which !== '实线') assert.doesNotMatch(await editor.inputValue(), /mermaid-studio:edge-paint/)
+  }
+  await load(source)
+  await pick(page.getByRole('combobox', { name: '图表主题' }), 'dark')
+  await ready()
+  await open()
+  await button('双向').click()
+  const backdrop = el => getComputedStyle(el).backgroundColor
+  assert.equal(await preview.evaluate(backdrop), await page.locator('.preview-stage').evaluate(backdrop))
+  await dialog.locator('input[type=color]').fill('#10b981')
+  await dialog.getByRole('slider').press('End')
+  const customized = await stroke(preview.locator('line'))
+  assert.deepEqual(customized, ['rgb(16, 185, 129)', '6px', false])
+  await button('应用外观').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await ready()
+  assert.deepEqual(await stroke(path), customized)
+  await page.locator('.diagram .is-edge-label-editable:focus').waitFor()
+  const applied = await editor.inputValue()
+  await open()
+  await button('恢复原样').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await ready()
+  assert.equal(await editor.inputValue(), source.replace('-->', '<-->'))
+  await page.keyboard.press('Control+z')
+  await ready()
+  assert.equal(await editor.inputValue(), applied)
 })

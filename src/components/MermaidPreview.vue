@@ -40,7 +40,7 @@ import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges,
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   flowchartStructure, indexFlowchartNodes,
-  canInsertFlowchartStep, edgePaintState, updateEdgePaint, edgeOperator, edgeOperators, updateEdgeOperator, routeStyles,
+  canInsertFlowchartStep,
   insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
   insertDecisionPair, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartEdgeLabel, getFlowchartNodeIdFromDomId,
@@ -111,7 +111,6 @@ interface DiagramContextMenu {
   height: number
   invoker: HTMLElement | SVGElement | null
   nodeId: string | null
-  edge: FlowchartEdge | null
   nodeIds: string[]
 }
 
@@ -184,6 +183,7 @@ const BlankCanvas = defineAsyncComponent(() => import('./BlankCanvas.vue'))
 const LinkTargets = defineAsyncComponent(() => import('./LinkTargets.vue'))
 const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
 const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))
+const EdgeAppearanceDialog = lazyDialog(() => import('./EdgeAppearanceDialog.vue'))
 const EdgeLabelDialog = lazyDialog(() => import('./EdgeLabelDialog.vue'))
 const BranchDialog = lazyDialog(() => import('./BranchDialog.vue'))
 const NodeColorBar = defineAsyncComponent(() => import('./NodeColorBar.vue'))
@@ -281,7 +281,8 @@ const protectsRoot = computed(() => isMindmapDiagram.value && contextMenu.value?
 const menuContent = computed(() => {
   const menu = contextMenu.value
   if (!menu) return
-  const { nodeId: id, nodeIds, edge } = menu
+  const { nodeId: id, nodeIds } = menu
+  const hit = getEditableEdge(menu.invoker)
   const mind = isMindmapDiagram.value, flow = isFlowchart.value
   const actions: (MenuAction | null)[] = []
   function add(icon: MenuAction['icon'], label: string, run: () => void, disabled = false, title?: string) {
@@ -296,13 +297,17 @@ const menuContent = computed(() => {
     }
     return panel('更换形状', nodeCaption(id))
   }
-  if (edge) {
+  if (hit) {
+    const { edge } = hit
     const canSplit = canInsertFlowchartStep(props.activeDiagramCode, edge)
-    if (canSplit) add(ListPlus, '在此插入步骤', () => openInsertNodeEditor('rectangle'))
-    else add(CodeXml, '定位连线源码', locateContextEdge)
-    add(Palette, '连线外观', () => openEdgePaint(edge))
-    add(Pencil, '编辑连接线文字', () => openEdgeLabelEditor())
-    add(Trash2, '删除这条连线', deleteContextEdge)
+    if (canSplit) add(ListPlus, '在此插入步骤', () => openInsertNodeEditor('rectangle', 'child', edge))
+    else add(CodeXml, '定位连线源码', () => { closeContextMenu(); props.commands.locateEdge(edge) })
+    add(Palette, '连线外观', () => openEdgePaint(hit))
+    add(Pencil, '编辑连接线文字', () => openEdgeLabelEditor(hit))
+    add(Trash2, '删除这条连线', () => {
+      closeContextMenu()
+      props.commands.deleteEdge(edge.fromNodeId, edge.toNodeId, edge.occurrence ?? 0)
+    })
     let hint = nodeCaption(edge.fromNodeId) + ' → ' + nodeCaption(edge.toNodeId)
     if ((edge.parallelCount ?? 1) > 1) hint += ' · 第 ' + ((edge.occurrence ?? 0) + 1) + '/' + edge.parallelCount + ' 条同向连线'
     hint += canSplit ? ' · 插入和删除均可撤销' : ' · 此连线请在源码中拆分'
@@ -1147,9 +1152,9 @@ watch(editingNode, async action => {
   if (action.mode === 'insert') nodeEditorInput.value?.select()
 })
 
-function openEdgeLabelEditor(target = getEditableEdge(contextMenu.value?.invoker ?? null)) {
+function openEdgeLabelEditor(target: EdgeTarget) {
   hideEdgeTools()
-  if (!target || !isDiagramInteractionCurrent()) return
+  if (!isDiagramInteractionCurrent()) return
   closeContextMenu()
   clearNodeSelection()
   labelEdge.value = target
@@ -1239,7 +1244,7 @@ function toggleShapeMenu() {
   if (!current || !menu) return
   const { left, top } = menu.getBoundingClientRect()
   menu.focus({ preventScroll: true })
-  void openContextMenu(left, top, current.nodeId, null, current.invoker, current.shapes ? 'back' : 'shapes')
+  void openContextMenu(left, top, current.nodeId, current.invoker, current.shapes ? 'back' : 'shapes')
 }
 
 async function changeShape(id: string, shape: FlowchartNodeShape) {
@@ -1338,18 +1343,17 @@ function openSelectedNodeMenu(event: Event, shapes = false) {
   const rect = event.currentTarget.getBoundingClientRect()
   const keyboard = !(event instanceof MouseEvent) || !event.detail
   const target = shapes ? 'shapes' : keyboard || event.currentTarget.closest('.node-quick') ? 'first' : 'opener'
-  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget, target)
+  void openContextMenu(rect.left, rect.bottom + 4, id, event.currentTarget, target)
 }
 
 async function openContextMenu(
   clientX: number,
   clientY: number,
   nodeId: string | null,
-  edge: FlowchartEdge | null,
   invoker: HTMLElement | SVGElement | null,
   target: 'first' | 'opener' | 'shapes' | 'back' = 'first',
 ) {
-  const current = { shapes: target === 'shapes', width: innerWidth, height: innerHeight, invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
+  const current = { shapes: target === 'shapes', width: innerWidth, height: innerHeight, invoker, nodeId, nodeIds: nodeId ? [...selectedNodeIds] : [] }
   contextMenu.value = current
   await nextTick()
   const menu = contextMenuElement.value
@@ -1403,64 +1407,23 @@ function handlePreviewContextMenu(event: MouseEvent) {
   const id = node?.dataset.id ?? null
   selectNodeForContextMenu(id)
   event.preventDefault()
-  void openContextMenu(event.clientX, event.clientY, id, edge?.edge ?? null, node ?? edge?.element ?? previewStage.value)
+  void openContextMenu(event.clientX, event.clientY, id, node ?? edge?.element ?? previewStage.value)
 }
 
-const paintDialog = ref<HTMLDialogElement>()
-const paintTarget = shallowRef<{ source: string; edge: FlowchartEdge }>()
-const paint = ref({ color: '#ef4444', width: 3 })
-const paintState = computed(() => paintTarget.value && edgePaintState(paintTarget.value.source, paintTarget.value.edge))
-
-const lineType = ref(0)
-const arrowType = ref(1)
-const paintChanged = ref(false)
-const originalOperator = computed(() => paintTarget.value && edgeOperator(paintTarget.value.source, paintTarget.value.edge))
-const nextOperator = computed(() => edgeOperators[lineType.value]?.[arrowType.value])
-
-function chooseRoute(route: typeof routeStyles[number]) {
-  paint.value = { color:route.color, width:2 }
-  paintChanged.value = true
-  if (originalOperator.value) {
-    lineType.value = route.dashed ? 1 : 0
-    arrowType.value = 1
-  }
+const paintTarget = shallowRef<EdgeTarget>()
+async function applyEdgePaint(original: string, source: string) {
+  const target = paintTarget.value
+  if (target && await props.commands.applyFlowEdit(original, source)) editedEdge = { source, edge: target.edge }
 }
-function openEdgePaint(edge: FlowchartEdge) {
+function openEdgePaint(target: EdgeTarget) {
   closeContextMenu(true)
-  paintTarget.value = { source: props.activeDiagramCode, edge }
-  paint.value = { ...paintState.value?.managed?.paint ?? { color: '#ef4444', width: 3 } }
-  paintChanged.value = false
-  const arrow = originalOperator.value?.arrow ?? '-->'
-  lineType.value = edgeOperators.findIndex(row => row.includes(arrow))
-  arrowType.value = edgeOperators[lineType.value].indexOf(arrow)
-  paintDialog.value?.showModal()
+  paintTarget.value = target
 }
 
-async function saveEdgePaint(reset = false) {
-  if (!paintTarget.value || !paintState.value) return
-  const { source, edge } = paintTarget.value
-  const changed = !reset && originalOperator.value && originalOperator.value.arrow !== nextOperator.value
-  let next = changed ? updateEdgeOperator(source, edge, nextOperator.value) : source
-  if (next && (!changed || paintChanged.value)) next = updateEdgePaint(next, edge, reset ? null : paint.value)
-  if (next === source || await props.commands.applyFlowEdit(source, next)) paintDialog.value?.close()
-}
-
-watch(() => props.activeDiagramCode, () => {
-  paintDialog.value?.close()
-  finishPanel.value?.close()
-})
-
-function locateContextEdge() {
-  const edge = contextMenu.value?.edge
-  closeContextMenu()
-  if (edge) props.commands.locateEdge(edge)
-}
-
-function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child', direct?: FlowchartEdge) {
+function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child', edge?: FlowchartEdge) {
   const afterNodeId = contextMenu.value?.nodeId ?? null
   if (isMindmapDiagram.value && (!afterNodeId || (relation === 'sibling' && afterNodeId === 'node_0'))) return
   if (afterNodeId) setPendingNodeFocus(afterNodeId)
-  const edge = direct ?? contextMenu.value?.edge ?? undefined
   closeContextMenu()
   const label = edge ? '' : relation === 'child' ? '新节点' : '新同级节点'
   editingNode.value = { mode: 'insert', edge, afterNodeId, shape, label, relation }
@@ -1533,13 +1496,6 @@ function requestDeletion() {
   }
   closeContextMenu(true)
   editingNode.value = { mode: 'delete', nodeIds: ids, label, suffix }
-}
-
-function deleteContextEdge() {
-  const edge = contextMenu.value?.edge
-  if (!edge) return
-  closeContextMenu()
-  props.commands.deleteEdge(edge.fromNodeId, edge.toNodeId, edge.occurrence ?? 0)
 }
 
 function handleContextMenuKeydown(event: KeyboardEvent) {
@@ -1675,6 +1631,7 @@ function revealEdge(event: PointerEvent) {
   hideActions = undefined
   if (hit.element === hoverEdge.value?.target.element) return
   EdgeLabelDialog.prepare()
+  EdgeAppearanceDialog.prepare()
   const bounds = previewStage.value!.getBoundingClientRect()
   hoverEdge.value = { target:hit, left:Math.min(bounds.right-190, Math.max(bounds.left+4,event.clientX-80)),
     top:event.clientY < bounds.top + 46 ? event.clientY+9 : event.clientY-42 }
@@ -1684,7 +1641,7 @@ function runEdgeAction(action: 'insert'|'edit'|'style') {
   hideEdgeTools()
   if (!hit || !hit.element.isConnected || !isDiagramInteractionCurrent()) return
   if (action === 'insert') openInsertNodeEditor('rectangle','child',hit.edge)
-  else if (action === 'style') openEdgePaint(hit.edge)
+  else if (action === 'style') openEdgePaint(hit)
   else openEdgeLabelEditor(hit)
 }
 async function toggleFullscreen() {
@@ -1793,7 +1750,7 @@ function openKeyboardMenu(event: KeyboardEvent, stage: HTMLElement) {
   const anchor = node ?? edge?.element ?? stage
   const rect = anchor.getBoundingClientRect()
   const offset = (size: number) => node ? Math.min(24, size / 2) : size / 2
-  void openContextMenu(rect.left + offset(rect.width), rect.top + offset(rect.height), id, edge?.edge ?? null, anchor)
+  void openContextMenu(rect.left + offset(rect.width), rect.top + offset(rect.height), id, anchor)
 }
 
 function scrollByKey(stage: HTMLElement, event: KeyboardEvent) {
@@ -1915,7 +1872,8 @@ watch(() => props.activeDiagramIndex, () => {
 watch(() => props.errorMessage, error => { if (error) { visit.value = undefined; cancelPendingFocus() } })
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source, index], [, previousIndex]) => {
   dismissPreviewTransientState()
-  labelEdge.value = undefined
+  labelEdge.value = paintTarget.value = undefined
+  finishPanel.value?.close()
   if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()
   closeInlineNodeEditor(false)
   if (locked.value && (!isFlowchart.value || index !== previousIndex)) updatePreviewZoom('fit')
@@ -2405,47 +2363,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </dialog>
-    <dialog ref="paintDialog" class="node-edit-dialog" aria-label="连线外观" @close="paintTarget = undefined">
-      <form v-if="paintTarget" class="node-edit-form" @submit.prevent="saveEdgePaint()">
-        <h3>连线外观</h3>
-        <template v-if="paintState">
-          <div class="edge-types" role="group" aria-label="流程配色">
-            <button v-for="route in routeStyles" :key="route.name" type="button" :style="{color:route.color}"
-              :disabled="route.dashed && !originalOperator" @click="chooseRoute(route)">
-              {{ route.name }}{{ route.dashed ? ' · 虚线' : '' }}
-            </button>
-          </div>
-          <template v-if="originalOperator">
-            <div class="edge-types" role="group" aria-label="线型">
-              <button v-for="(name, i) in ['实线','虚线','粗线']" :key="name" type="button"
-                :aria-pressed="lineType === i" @click="lineType = i">
-                <svg width="34" height="10" aria-hidden="true"><path d="M1 5H33" stroke="currentColor"
-                  :stroke-width="i === 2 ? 4 : 1.5" :stroke-dasharray="i === 1 ? '4 3' : undefined" /></svg>{{ name }}
-              </button>
-            </div>
-            <div class="edge-types" role="group" aria-label="箭头">
-              <button v-for="(name, i) in ['无箭头','单向','双向']" :key="name" type="button"
-                :aria-pressed="arrowType === i" @click="arrowType = i">
-                <span aria-hidden="true">{{ ['—','→','↔'][i] }}</span>{{ name }}
-              </button>
-            </div>
-          </template>
-          <p v-else>特殊连接符、加长线、内嵌标签或链式连线请在源码中调整线型。</p>
-          <div class="edge-paint" @input="paintChanged = true">
-            <label>线条颜色 <input v-model="paint.color" type="color"></label>
-            <label>粗细 <input v-model.number="paint.width" type="range" min="1" max="6"> {{ paint.width }} px</label>
-          </div>
-          <div :style="{ borderTop: paint.width + (lineType === 1 ? 'px dashed ' : 'px solid ') + paint.color }" />
-          <p>仅切换线型或箭头时保留原配色和宽度。恢复原样只移除工坊的颜色与粗细。</p>
-        </template>
-        <p v-else>无法唯一定位连线或确认样式顺序。请在源码中编辑分组、带 ID 的连线或自定义规则。</p>
-        <div class="edge-paint">
-          <button v-if="paintState?.managed" type="button" class="button button--secondary" @click="saveEdgePaint(true)">恢复原样</button>
-          <button type="button" class="button button--secondary" @click="paintDialog?.close()">取消</button>
-          <button v-if="paintState" class="button button--primary" type="submit">应用外观</button>
-        </div>
-      </form>
-    </dialog>
+    <EdgeAppearanceDialog v-if="paintTarget" :target="paintTarget" :background="backgroundColor" :source="activeDiagramCode"
+      @apply="applyEdgePaint" @close="paintTarget = undefined" />
     <EdgeLabelDialog v-if="labelEdge" :target="labelEdge" :source="activeDiagramCode" @close="labelEdge = undefined" @apply="applyEdgeLabel" />
     <NodeAnnotationDialog v-if="note" :target="note" :source="activeDiagramCode"
       @apply="commands.annotateNode" @close="note = undefined; schedulePendingNodeFocusRestore()" />
@@ -2869,15 +2788,7 @@ onBeforeUnmount(() => {
 .node-shape-icon--rounded { border-radius: 5px; }
 .node-shape-icon--diamond { width: 11px; height: 11px; transform: rotate(45deg); }
 .node-shape-icon--circle { width: 13px; height: 13px; border-radius: 50%; }
-.edge-types { display: flex; gap: 6px; }
-.edge-types button {
-  display: flex; flex: 1; gap: 8px; align-items: center; justify-content: center; padding: 8px;
-  border-radius: 8px; background: #f5f7fb; border: 1px solid transparent; color: #43516c;
-  cursor: pointer;
-}
-.edge-types button[aria-pressed=true] { color: #5046e5; background: #eef0ff; border-color: #b8b6fc; }
-.edge-paint, .edge-paint label { display: flex; align-items: center; gap: 10px; }
-.edge-paint { justify-content: space-between; }
+.edge-paint { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
 
 .node-edit-dialog {
   width: min(520px, calc(100vw - 32px)); padding: 0; color: var(--text-primary);
