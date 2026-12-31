@@ -41,7 +41,7 @@ export function withRevision(doc: WorkDocument, reason: string) {
   const entry = { code: doc.code, reason, at: new Date().toISOString() }
   return { ...doc, revisions: [entry, ...previous.filter(item => item.code !== entry.code)].slice(0, REVISION_LIMIT) }
 }
-export interface DocumentLibrary { version: 1; activeId: string; documents: WorkDocument[]; trash?: WorkDocument[] }
+export interface DocumentLibrary { version: 1; activeId: string; documents: WorkDocument[]; trash?: WorkDocument[]; emptyCanvas?: string }
 export const LIBRARY_KEY = 'mermaid-image-studio:documents:v1'
 export const BACKUP_KEY = `${LIBRARY_KEY}:backup`
 export const MAX_SOURCE_LENGTH = 5 * 1024 * 1024
@@ -176,6 +176,12 @@ export function parseLibrary(source: string): DocumentLibrary {
     targets.add(target)
     doc.sync = link
   })
+  // Only this editor's explicit local marker can make a blank unlisted. A
+  // title, empty source or imported file alone must never hide a document.
+  const [doc] = library.documents
+  if (value.emptyCanvas === doc.id && library.documents.length === 1 && !doc.code && doc.title === '未命名文档' &&
+    Object.keys(value.documents[0]).every(key => ['id', 'title', 'code', 'settings', 'updatedAt'].includes(key)))
+    library.emptyCanvas = doc.id
   return library
 }
 export function validateLibrary(value: DocumentLibrary): DocumentLibrary {

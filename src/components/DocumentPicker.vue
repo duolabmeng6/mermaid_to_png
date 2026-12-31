@@ -208,7 +208,9 @@ function cancelRename(event: KeyboardEvent) {
           </div>
           <PickerRows v-if="locals.length" ref="localRows" label="本地文档" :items="locals" :sync="sync" :cursor="cursor"
             :prefix="id + '-local-'" @highlight="cursor = $event" @choose="choose" />
-          <div v-else-if="!documents.length" class="no-match"><FileText :size="17" />首页示例修改后自动保存</div>
+          <div v-else-if="!documents.length" class="no-match">
+            <FileText :size="17" />{{ active?.code ? '首页示例修改后自动保存' : '开始绘图后自动保存' }}
+          </div>
           <div v-else class="no-match"><SearchX :size="17" />{{ connection ? '没有匹配的本地文档' : '没有找到匹配的文档' }}</div>
           <div class="switch-caption dav">
             <span :title="connection?.base"><Cloud :size="16" />远端 WebDAV <b v-if="connection">{{ remote.length }}</b></span>

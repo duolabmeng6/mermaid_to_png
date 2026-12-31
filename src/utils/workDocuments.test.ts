@@ -64,6 +64,17 @@ function fixture() {
 }
 
 describe('可编辑文档与可靠存储', () => {
+  it('已有文档、含历史的空稿和多文档库不因残留的占位标记而被隐藏', () => {
+    const blank = createWorkDocument({ ...content, code: '' })
+    const read = (docs: unknown[], emptyCanvas = blank.id) =>
+      parseLibrary(JSON.stringify({ version: 1, documents: docs, activeId: blank.id, emptyCanvas })).emptyCanvas
+    expect(read([blank])).toBe(blank.id)
+    expect(read([blank], 'past')).toBeUndefined()
+    expect(read([blank, createWorkDocument(content)])).toBeUndefined()
+    for (const change of [{ code: ' ' }, { title: '预算' }, { titleMode: 'manual' }, { revisions: [] }, { sync: {} }]) {
+      expect(read([{ ...blank, ...change }])).toBeUndefined()
+    }
+  })
   it('完整往返源码、主题、排版、背景和导出倍率，导入获得独立身份', () => {
     const original = createWorkDocument(content, '中文方案')
     const imported = importWorkDocument(serializeWorkDocument(original))

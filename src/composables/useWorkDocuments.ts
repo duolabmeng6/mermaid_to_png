@@ -101,6 +101,10 @@ export function useWorkDocuments(
     const current = active.value
     if (!current || matchesEditor(current)) return false
     const { code, settings } = content.value
+    if (library.value.emptyCanvas) {
+      delete library.value.emptyCanvas
+      current.titleMode = 'auto'
+    }
     if (sampleId.value === current.id && !current.titleMode && (!code.trim() || code.includes('mindmap') || plainDiagram(code))) current.titleMode = 'auto'
     sampleId.value = ''
     saved.value = false
@@ -200,6 +204,7 @@ export function useWorkDocuments(
     // If running from the backup, secure a good primary before pruning it.
     if (purgeTrash && !validSnapshot && !persist()) return false
     const next = { ...snapshot(), ...patch }
+    if (patch.documents && !patch.emptyCanvas) delete next.emptyCanvas
     if (!persist(next, purgeTrash)) return false
     const switching = next.activeId !== library.value.activeId
     library.value = next
@@ -217,7 +222,7 @@ export function useWorkDocuments(
   }
   function addDocument(doc: WorkDocument, trash = snapshot().trash) {
     if (doc.sync && bound(doc.sync)) return false
-    return commit({ documents: [...snapshot().documents, toRaw(doc)], activeId: doc.id, trash })
+    return commit({ documents: [...toRaw(listedLibrary.value.documents), toRaw(doc)], activeId: doc.id, trash })
   }
   function replaceDocument(doc: WorkDocument, extra?: WorkDocument, selectExtra = false) {
     const { documents, activeId } = snapshot()
@@ -225,13 +230,13 @@ export function useWorkDocuments(
     if (extra) items.push(extra)
     return commit({ documents: items, activeId: selectExtra && extra ? extra.id : activeId })
   }
-  const writeNow = edit(() => persist())
+  const writeNow = edit(() => snapshot().emptyCanvas ? commit({ emptyCanvas: undefined }) : persist())
   function saveNow() {
     if (disabled.value || importing.value) return false
     // On restore a saved draft needs no rewrite. A sibling's upload can have
     // committed before its storage event arrives. Reconcile it before sending.
     // The IndexedDB fallback must still check its own generation inside writeNow.
-    if ((!lock || window.navigator?.locks) && saved.value && validSnapshot && !writing.value &&
+    if (!snapshot().emptyCanvas && (!lock || window.navigator?.locks) && saved.value && validSnapshot && !writing.value &&
       active.value && matchesEditor(active.value)) {
       try {
         const current = localStorage.getItem(LIBRARY_KEY)
@@ -388,11 +393,9 @@ export function useWorkDocuments(
       library.value.documents.length === 1 && matchesEditor(active.value)
   }
   // The welcome canvas is editable but is not part of the library until saved.
-  const listedLibrary = computed(() => isUneditedSample() ? { ...library.value, documents: [] } : library.value)
+  const listedLibrary = computed(() => library.value.emptyCanvas || isUneditedSample() ? { ...snapshot(), documents: [] } : library.value)
   function addNew(doc: WorkDocument, pendingUpload?: string) {
     if (pendingUpload && !temporary.value) doc.pendingUpload = pendingUpload
-    if (isUneditedSample())
-      return commit({ documents: [toRaw(doc)], activeId: doc.id })
     return addDocument(doc)
   }
   function newDocument(title?: string, templateId = 'mindmap', account?: string, autoTitle = title === undefined) {
@@ -452,7 +455,7 @@ export function useWorkDocuments(
     const document = findDocument(id)
     if (!document || !title.trim()) return false
     const next = documentTitle(title)
-    if (document.title === next && document.titleMode !== 'auto') return true
+    if (!snapshot().emptyCanvas && document.title === next && document.titleMode !== 'auto') return true
     const updated: WorkDocument = { ...toRaw(document), title: next, titleMode: 'manual', updatedAt: new Date().toISOString() }
     if (updated.sync) updated.sync = { ...updated.sync, dirty: true }
     return replaceDocument(updated)
@@ -541,14 +544,18 @@ export function useWorkDocuments(
     return !!doc && sameDocumentContent(doc, incoming, sourceOnly) && selectDocument(existing)
   }
   function moveToTrash(id: string | null) {
+    if (snapshot().emptyCanvas) return false
     const { documents, activeId, trash = [] } = snapshot()
     const index = id === null ? 0 : documents.findIndex(doc => doc.id === id)
     if (index < 0) return false
     const items = id === null ? [] : documents.slice()
     const removed = id === null ? documents : items.splice(index, 1)
-    if (!items.length) items.push(createWorkDocument({ ...content.value, code: '' }))
-    const next = id === null || id === activeId ? items[Math.min(index, items.length - 1)].id : activeId
-    return commit({ documents: items, trash: [...trash, ...removed.map(trashed)], activeId: next })
+    const bin = [...trash, ...removed.map(trashed)]
+    if (!items.length) {
+      const blank = createWorkDocument({ ...content.value, code: '' })
+      return commit({ documents: [blank], trash: bin, activeId: blank.id, emptyCanvas: blank.id })
+    }
+    return commit({ documents: items, trash: bin, activeId: id === activeId ? items[Math.min(index, items.length - 1)].id : activeId })
   }
   function restoreDocument(id: string) {
     const trash = snapshot().trash ?? []
@@ -687,7 +694,7 @@ export function useWorkDocuments(
     if (writing.value || !saved.value) { event.preventDefault(); event.returnValue = '' }
   }
   watch(content, () => {
-    const firstEdit = !!sampleId.value
+    const firstEdit = !!sampleId.value || !!library.value.emptyCanvas
     if (!ready || !capture()) return
     if (temporary.value) { status.value = temporaryNotice; return }
     if (storageConflict) { status.value = storageConflict; return }

@@ -312,6 +312,7 @@ onBeforeUnmount(() => {
               <input v-model="withTrash" type="checkbox" :disabled="blocked" />同时上传回收站中的 {{ library.trash.length }} 份文档
             </label>
           </template>
+          <p v-else-if="library.emptyCanvas">当前是空白画布。开始绘图并保存后可备份全部文档。</p>
           <p v-else-if="sample">当前为首页示例，可单独上传。保存到本地后可备份全部文档。</p>
           <div v-else class="document-source"><span>选择本地文档</span>
             <StudioSelect v-model="localId" label="选择本地文档" :disabled="blocked" :options="documentOptions"

@@ -858,6 +858,53 @@ describe('文档状态切换（Vue 生命周期与响应式集成，不启动浏
     expect(data.get(LIBRARY_KEY)).toBe(remote)
     expect(saved.value).toBe(false)
   })
+  it.each(['restore', 'new', 'import', 'remote'])('清空后重新进入，%s 取代自动补位的空画布', async action => {
+    const first = await setup()
+    const original = first.loaded.value
+    expect(await first.controls.clearDocuments()).toBe(true)
+    expect(first.controls.listedLibrary.value.documents).toHaveLength(0)
+    const local = first.data.get(LIBRARY_KEY)
+    cleanup()
+    const { controls: c, loaded, data } = await setup(local)
+    expect(c.listedLibrary.value.documents).toHaveLength(0)
+    const blank = loaded.value
+    const remote = createWorkDocument(initial, '审核')
+    if (action === 'restore') expect(await c.restoreDocument(original)).toBe(true)
+    if (action === 'new') expect(await c.newDocument('保留空白', 'blank')).toBe(true)
+    if (action === 'import') expect(await c.importDocument({ target: {
+      files: [new File(['flowchart TD\nA --> B'], '审批.mmd')], value: '',
+    } } as unknown as Event)).toBe(true)
+    if (action === 'remote') expect(await c.importRemote(remote)).toBe(true)
+    expect(loaded.value).not.toBe(blank)
+    expect(c.listedLibrary.value.documents).toHaveLength(1)
+    const stored = parseLibrary(data.get(LIBRARY_KEY)!)
+    expect(stored.documents.map(d => d.id)).toEqual([loaded.value])
+    expect(stored.trash?.map(d => d.id)).toEqual(action === 'restore' ? [] : [original])
+  })
+
+  it.each(['edit', 'rename', 'save', 'settings', 'legacy'])('%s 后的空白文档与恢复的原文并存', async action => {
+    const saved = createWorkDocument(initial, '原稿')
+    const blank = createWorkDocument({ ...initial, code: '' })
+    const { content, controls: c, loaded } = action === 'legacy'
+      ? await setup(JSON.stringify({ version: 1, activeId: blank.id, documents: [blank], trash: [saved] }))
+      : await setup()
+    if (action !== 'legacy') expect(await c.removeCurrent()).toBe(true)
+    const id = loaded.value
+    const original = c.library.value.trash![0].id
+    if (action === 'rename') expect(await c.rename(id, '未命名文档')).toBe(true)
+    if (action === 'edit') {
+      content.value.code = '我的草稿'
+      await nextTick()
+      content.value.code = ''
+    }
+    if (action === 'settings') content.value.settings.pngPadding = 64
+    if (action === 'save') expect(await c.saveNow()).toBe(true)
+    await nextTick()
+    expect(c.listedLibrary.value.documents).toHaveLength(1)
+    expect(await c.restoreDocument(original)).toBe(true)
+    expect(c.listedLibrary.value.documents.map(doc => doc.id)).toEqual([id, original])
+  })
+
   it('删除最后一份文档时保留可编辑入口，恢复包含未保存编辑的完整副本', async () => {
     const { content, data, controls } = await setup()
     content.value.code = '删除前刚输入的源码'
@@ -936,6 +983,9 @@ it('随机文档操作与按 ID 保存的源码模型一致', async () => {
     fc.asyncProperty(fc.array(step, { minLength: 12, maxLength: 35 }), async (steps) => {
       const { controls: c, content, data, loaded } = await setup()
       const live = new Map([[loaded.value, initial.code]])
+      // The storage layer always has a writable slot. Only a slot created
+      // after the last deletion can disappear when a document is opened.
+      let slot: string | undefined
       const trash = new Map<string, string>()
       const purged = new Set<string>()
       try {
@@ -967,10 +1017,17 @@ it('随机文档操作与按 ID 保存的源码模型一致', async () => {
               break
             }
             case 5:
+              if (slot) {
+                expect(c.removeDocument(id)).toBe(false)
+                break
+              }
               c.removeDocument(id)
               trash.set(id, live.get(id)!)
               live.delete(id)
-              if (!live.size) live.set(loaded.value, '')
+              if (!live.size) {
+                slot = loaded.value
+                live.set(slot, '')
+              }
               break
             case 6:
               if (deleted) {
@@ -990,12 +1047,22 @@ it('随机文档操作与按 ID 保存的源码模型一致', async () => {
               trash.clear()
               break
             case 9:
+              if (slot) {
+                expect(c.clearDocuments()).toBe(false)
+                break
+              }
               expect(c.clearDocuments()).toBe(true)
               for (const [id, code] of live) trash.set(id, code)
               live.clear()
-              live.set(loaded.value, '')
+              slot = loaded.value
+              live.set(slot, '')
               break
           }
+          if (slot && (op === 0 || op === 3 || (op === 6 && deleted))) {
+            live.delete(slot)
+            slot = undefined
+          }
+          if (op === 4 || (op === 2 && text)) slot = undefined
           await nextTick()
           vi.advanceTimersByTime(600)
           const stored = parseLibrary(data.get(LIBRARY_KEY)!)
@@ -1005,6 +1072,8 @@ it('随机文档操作与按 ID 保存的源码模型一致', async () => {
               expect(purged.has(item.id)).toBe(false)
           }
           expect(stored.activeId).toBe(loaded.value)
+          expect(stored.emptyCanvas).toBe(slot)
+          expect(c.listedLibrary.value.documents.map(d => d.id)).toEqual([...live.keys()].filter(id => id !== slot))
           expect(live.get(loaded.value)).toBe(content.value.code)
           expect(stored.documents.map((d) => [d.id, d.code])).toEqual([...live])
           expect(stored.trash!.map((d) => [d.id, d.code])).toEqual([...trash])

@@ -77,7 +77,7 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
         const title = !online.value ? '离线 · ' + pending : own ? pending : '待连接原目录'
         return { kind: 'pending', title }
       }
-      return { kind: 'local', title: '已保存到本地' }
+      return { kind: 'local', title: doc && docs.library.value.emptyCanvas === doc.id ? '空白画布 · 修改后保存' : '已保存到本地' }
     }
     const { id } = doc
     if (target.holdEmpty) return { kind: 'paused', title: '空稿仅存本地' }

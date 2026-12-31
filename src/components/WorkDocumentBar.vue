@@ -460,7 +460,8 @@ async function submitAction() {
   if (action.value === 'rename' && id) return locateRename(id)
   if (action.value === 'remove' || action.value === 'purge' || action.value === 'empty') {
     transferNotice.value = action.value === 'remove' ? '已移到回收站' : action.value === 'purge' ? '已永久删除' : '已清空回收站'
-    searchField.value?.focus()
+    const control = searchField.value ?? list.value?.querySelector<HTMLButtonElement>('.empty-list button')
+    control?.focus()
     return
   }
   if (action.value === 'clear') emit('cleared', count)
@@ -624,8 +625,10 @@ async function submitAction() {
               <div v-else-if="!showTrash && !items.length" class="empty-list">
                 <FileText :size="28" aria-hidden="true" />
                 <strong>还没有本地文档</strong>
-                <span>首页示例修改后会自动保存，也可以直接保留一份。</span>
-                <button type="button" class="primary" :disabled="busy" @click="saveSample">保存示例到本地</button>
+                <span>{{ library.emptyCanvas ? '开始绘图后自动保存。要保留空白文档，可以先给它起名。' : '首页示例修改后会自动保存，也可以直接保留一份。' }}</span>
+                <button v-if="!library.emptyCanvas" type="button" class="primary" :disabled="busy" @click="saveSample">保存示例到本地</button>
+                <button v-else-if="trash.length" type="button" class="primary" @click="changeList('trash')">查看回收站</button>
+                <button v-else type="button" class="primary" @click="manager?.close()">返回画布</button>
               </div>
               <div v-else class="empty-list">
                 <component :is="query.trim() ? Search : Trash2" :size="28" aria-hidden="true" />
