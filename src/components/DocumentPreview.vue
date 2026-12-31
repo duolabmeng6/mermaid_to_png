@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plainDiagram } from '../utils/plainDiagram'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, CodeXml, Image, ZoomIn, ZoomOut } from '@lucide/vue'
 import { getThemePreset } from '../data/themePresets'
 import { flowchartDirection } from '../utils/applyDiagramLayout'
@@ -14,11 +14,21 @@ const index = ref(0)
 const enlarged = ref(false)
 const ratio = ref(0)
 const viewport = ref<HTMLElement>()
+const codePane = ref<HTMLElement>()
 const draft = computed(() => plainDiagram(props.doc.code))
 const content = computed(() => scanMermaid(draft.value?.code ?? props.doc.code))
 const blocks = computed(() => content.value.blocks)
 const current = computed(() => blocks.value[index.value])
 
+// A newer document can have fewer diagrams. Keep the chosen view and
+// put keyboard focus inside the updated preview instead of the export action.
+watch(() => props.doc, async () => {
+  turn(-index.value)
+  await nextTick()
+  const pane = source.value ? codePane.value : viewport.value
+  pane?.scrollTo(0, 0)
+  pane?.focus()
+})
 function measure(event: Event) {
   const image = event.target
   if (image instanceof HTMLImageElement && image.naturalHeight) ratio.value = image.naturalWidth / image.naturalHeight
@@ -54,7 +64,7 @@ function turn(delta: number) {
   <div v-show="!source" class="paper">
     <div ref="viewport" class="viewport" tabindex="0" role="region" aria-label="文档图表预览"
       @load.capture="measure" :style="{ '--ratio': ratio }">
-      <SourceCanvas v-if="current" :key="index" class="drawing" :class="{ enlarged }" :code="current.code"
+      <SourceCanvas v-if="current" :key="doc.updatedAt + index" class="drawing" :class="{ enlarged }" :code="current.code"
         :settings="doc.settings" :label="doc.title + ' 第 ' + (index + 1) + ' 张图'" empty="暂无图表" />
       <span v-else>{{ doc.code.trim() ? '暂时无法预览，请切换到源码查看。' : '空白文档' }}</span>
     </div>
@@ -69,7 +79,7 @@ function turn(delta: number) {
       <button type="button" :disabled="!ratio" @click="zoom"><component :is="enlarged ? ZoomOut : ZoomIn" :size="15" />{{ enlarged ? '适应窗口' : '放大预览' }}</button>
     </div>
   </div>
-  <pre v-show="source" tabindex="0" aria-label="文档源码">{{ doc.code || '空白文档' }}</pre>
+  <pre ref="codePane" v-show="source" tabindex="0" aria-label="文档源码">{{ doc.code || '空白文档' }}</pre>
 </template>
 
 <style scoped>

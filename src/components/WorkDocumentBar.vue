@@ -19,7 +19,7 @@ import StorageBadge from './StorageBadge.vue'
 import DocumentSync from './DocumentSync.vue'
 import { saveBlob } from '../utils/exportDiagram'
 import { assistantDocumentTitle, suggestedDiagramTitle } from '../utils/diagramTitle'
-import { copyTitle, documentTypes } from '../utils/documentImport'
+import { copyTitle, documentTypes, sameDocumentContent } from '../utils/documentImport'
 import { documentExcerpt } from '../utils/documentExcerpt'
 import { sharingOptions } from '../utils/documentSharing'
 import DocumentPicker from './DocumentPicker.vue'
@@ -132,7 +132,17 @@ const action = ref<keyof typeof actions>('create')
 const submitLabels = { ...actions, create: '创建并打开', rename: '保存', clear: '全部移到回收站' }
 const target = ref<WorkDocument>()
 const reviewed = shallowRef<DocumentLibrary>()
-const stale = computed(() => reviewed.value && reviewed.value !== library.value)
+// Only the name, source and output settings enter a single-document export.
+// Keep the reviewed version on screen until the user chooses the new one.
+const latest = computed(() => {
+  const seen = target.value
+  if (action.value === 'preview' && seen) return items.value.find(doc => doc.id === seen.id)
+})
+const stale = computed(() => {
+  if (action.value !== 'preview') return !!reviewed.value && reviewed.value !== library.value
+  const doc = latest.value, seen = target.value
+  return !doc || !seen || doc.title !== seen.title || !sameDocumentContent(doc, seen)
+})
 const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
 const invalid = ref(false)
@@ -685,7 +695,7 @@ async function submitAction() {
             副本仅保存在本地。
           </p>
         </template>
-        <DocumentPreview v-else-if="action === 'preview' && target" :key="target.id" :doc="target"
+        <DocumentPreview v-else-if="action === 'preview' && target" :doc="target"
           :modified="modifiedAt(target.updatedAt)" />
         <template v-else-if="needsName">
           <label class="name-field">
@@ -734,16 +744,19 @@ async function submitAction() {
         <p v-if="(action === 'remove' && target?.sync) || (action === 'clear' && library.documents.some(doc => doc.sync))" class="details">
           移到回收站会解除同步关联，WebDAV 上的文件会保留。
         </p>
-        <p v-if="stale" class="danger" role="alert">文档库已更新，请取消并重新核对列表。</p>
+        <p v-if="stale && action === 'preview'" class="details" role="alert">{{ latest
+          ? '文档已更新。请先查看新版，再导出或打开。' : '文档已移出此列表，请返回列表查看。' }}</p>
+        <p v-else-if="stale" class="danger" role="alert">文档库已更新，请取消并重新核对列表。</p>
         <p v-else-if="actionError" class="danger" role="alert">{{ actionError }}</p>
         <div class="confirm-buttons">
           <button type="button" :autofocus="!needsName" @click="prompt?.close()">{{ action === 'preview' ? '返回列表' : '取消' }}</button>
-          <button v-if="action === 'preview' && target" type="button" @click="exportDocument(target.id)">导出文档</button>
+          <button v-if="action === 'preview' && target" type="button" :disabled="stale" @click="exportDocument(target.id)">导出文档</button>
           <template v-if="action === 'match'">
             <button type="button" :disabled="busy" @click="resolveImport(true)">另存副本</button>
             <button type="submit" class="primary" :disabled="busy">打开已有</button>
           </template>
-          <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
+          <button v-else-if="stale && latest" type="button" class="primary" @click="latest && (target = latest)">查看新版</button>
+          <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy || stale">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy || stale">
             {{ action === 'create' && createInCloud ? (readyForCloud ? '创建并同步' : '创建并等待上传') : submitLabels[action] }}
