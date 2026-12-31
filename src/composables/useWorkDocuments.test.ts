@@ -257,6 +257,17 @@ describe('按文档接收标签页变更', () => {
     expect(controls.active.value?.id).toBe(a.id)
     expect(parseLibrary(data.get(LIBRARY_KEY)!).documents.map(d => d.code)).toEqual(['我的修改', '远端修改'])
   })
+  it.each([false, true])('保存时重新核对另一页改过的标题，不阻止仅正文变化的改名，已收到通知 %s', async notify => {
+    const { controls, b, publish, data } = await pair()
+    b.title = '新版标题'
+    publish(notify)
+    expect(await controls.rename(b.id, '我的标题', 'B')).toBe(false)
+    expect(controls.findDocument(b.id)?.title).toBe('新版标题')
+    b.code = '新版正文'
+    publish(notify)
+    expect(await controls.rename(b.id, '我的标题', '新版标题')).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents[1]).toMatchObject({ title: '我的标题', code: '新版正文' })
+  })
   it('空闲时跟进活动文档，冲突对比后再次发生写入需要重新核对', async () => {
     const { controls, content, publish, a, data } = await pair()
     a.code = '来自另一页'

@@ -134,14 +134,12 @@ const target = ref<WorkDocument>()
 const reviewed = shallowRef<DocumentLibrary>()
 // Only the name, source and output settings enter a single-document export.
 // Keep the reviewed version on screen until the user chooses the new one.
-const latest = computed(() => {
-  const seen = target.value
-  if (action.value === 'preview' && seen) return items.value.find(doc => doc.id === seen.id)
-})
+const checking = computed(() => action.value === 'preview' || action.value === 'rename' ? target.value : undefined)
+const latest = computed(() => checking.value && items.value.find(doc => doc.id === checking.value?.id))
 const stale = computed(() => {
-  if (action.value !== 'preview') return !!reviewed.value && reviewed.value !== library.value
-  const doc = latest.value, seen = target.value
-  return !doc || !seen || doc.title !== seen.title || !sameDocumentContent(doc, seen)
+  const seen = checking.value, doc = latest.value
+  if (!seen) return !!reviewed.value && reviewed.value !== library.value
+  return !doc || doc.title !== seen.title || (action.value === 'preview' && !sameDocumentContent(doc, seen))
 })
 const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
@@ -413,6 +411,16 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   nameInput.value?.select()
 }
 
+function reviewLatest() {
+  if (!latest.value) return
+  if (action.value === 'rename') {
+    if (title.value === target.value?.title) title.value = latest.value.title
+    nameInput.value?.focus()
+  }
+  target.value = latest.value
+  actionError.value = ''
+}
+
 async function locateRename(id: string, clear = false) {
   if (clear) {
     query.value = ''
@@ -461,7 +469,7 @@ async function submitAction() {
       case 'empty': return emptyTrash()
       case 'remove': return id && removeDocument(id)
       case 'purge': return id && emptyTrash(id)
-      case 'rename': return id && rename(id, title.value)
+      case 'rename': return id && rename(id, title.value, target.value?.title)
       case 'preview': return id && (showTrash.value ? recover(id) : selectDocument(id))
     }
   }
@@ -745,8 +753,11 @@ async function submitAction() {
         <p v-if="(action === 'remove' && target?.sync) || (action === 'clear' && library.documents.some(doc => doc.sync))" class="details">
           移到回收站会解除同步关联，WebDAV 上的文件会保留。
         </p>
-        <p v-if="stale && action === 'preview'" class="details" role="alert">{{ latest
-          ? '文档已更新。请先查看新版，再导出或打开。' : '文档已移出此列表，请返回列表查看。' }}</p>
+        <p v-if="stale && checking" class="details" role="alert">
+          <template v-if="!latest">文档已移出此列表，请返回列表查看。</template>
+          <template v-else-if="action === 'preview'">文档已更新。请先查看新版，再导出或打开。</template>
+          <template v-else>文档已改名为「{{ latest.title }}」。取消可保留此名称，也可核对后继续改名。</template>
+        </p>
         <p v-else-if="stale" class="danger" role="alert">文档库已更新，请取消并重新核对列表。</p>
         <p v-else-if="actionError" class="danger" role="alert">{{ actionError }}</p>
         <div class="confirm-buttons">
@@ -756,7 +767,9 @@ async function submitAction() {
             <button type="button" :disabled="busy" @click="resolveImport(true)">另存副本</button>
             <button type="submit" class="primary" :disabled="busy">打开已有</button>
           </template>
-          <button v-else-if="stale && latest" type="button" class="primary" @click="latest && (target = latest)">查看新版</button>
+          <button v-else-if="stale && latest" type="button" class="primary" @click="reviewLatest">
+            {{ action === 'preview' ? '查看新版' : '核对后继续改名' }}
+          </button>
           <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy || stale">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
             :disabled="busy || stale">

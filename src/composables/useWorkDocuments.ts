@@ -468,9 +468,9 @@ export function useWorkDocuments(
     const base = document.title.replace(/ 副本(?: \d+)?$/, '')
     return addDocument(createWorkDocument(document, availableTitle(snapshot().documents, base, ' 副本')))
   }
-  function rename(id: string, title: string) {
+  function rename(id: string, title: string, expectedTitle?: string) {
     const document = findDocument(id)
-    if (!document || !title.trim()) return false
+    if (!document || !title.trim() || (expectedTitle !== undefined && document.title !== expectedTitle)) return false
     const next = documentTitle(title)
     if (!snapshot().emptyCanvas && document.title === next && document.titleMode !== 'auto') return true
     const updated: WorkDocument = { ...toRaw(document), title: next, titleMode: 'manual', updatedAt: new Date().toISOString() }
