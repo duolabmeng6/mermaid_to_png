@@ -486,7 +486,9 @@ function workspaceShortcut(event: KeyboardEvent) {
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || isComposingKey(event)) return
   const key = event.key.toLowerCase()
   if (key === 'f' && event.target instanceof Element) {
-    const panel = event.target.closest('dialog, [role="dialog"]')
+    const target = event.target
+    const panel = target.closest('dialog, [role="dialog"], .node-search') ??
+      (target.matches('.preview-stage, .preview-stage svg *') ? target.closest('.preview-panel')?.querySelector('.node-search') : null)
     const field = panel?.querySelector<HTMLInputElement>('input[type=search]:enabled')
     if (!field?.getClientRects().length) return
     event.preventDefault()

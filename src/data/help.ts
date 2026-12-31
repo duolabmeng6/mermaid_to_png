@@ -51,6 +51,7 @@ export const shortcuts = [
   ['右键 / Shift + F10', '打开节点、连线或批量菜单'],
   ['Esc', '取消编辑、关闭菜单或取消连线'],
   ['Cmd / Ctrl + Z', '撤销，加按 Shift 可重做'],
+  ['Cmd / Ctrl + F', '在画布查找节点，Enter 下一处，Shift + Enter 上一处，Esc 返回画布'],
   ['Cmd / Ctrl + S', '保存当前文档，已关联时同步到 WebDAV'],
   ['方向键 / PageUp / PageDown', '移动画布视图'],
   ['Ctrl + 滚轮', '围绕指针缩放画布'],

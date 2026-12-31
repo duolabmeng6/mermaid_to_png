@@ -512,7 +512,13 @@ defineExpose({ snapshotViewport, restoreVisit, setPendingNodeFocus, toggleFullsc
 function handleSearchKeydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return
   if (event.key === 'Enter') { event.preventDefault(); locateSearchResult(event.shiftKey ? -1 : 1) }
-  if (event.key === 'Escape') nodeSearch.value = ''
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    const hit = searchIndex.value >= 0 && selectedIds.value.length === 1 ? findEditableNodeById(selectedIds.value[0]) : null
+    nodeSearch.value = ''
+    const target = hit ?? previewStage.value
+    target?.focus({ preventScroll: true })
+  }
 }
 function handleNodeDialogShortcut(event: KeyboardEvent) {
   if (isComposingKey(event)) return
@@ -2118,7 +2124,7 @@ onBeforeUnmount(() => {
 
         <div v-if="supportsNodes" class="node-search" role="search">
           <Search :size="14" aria-hidden="true" />
-          <input v-model="nodeSearch" type="search" aria-label="查找节点" title="输入节点文字，按 Enter 定位下一处，Shift + Enter 返回上一处" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
+          <input v-model="nodeSearch" type="search" aria-label="查找节点" aria-keyshortcuts="Control+f Meta+f" title="在画布按 Ctrl / Cmd + F 查找，Enter 下一处，Shift + Enter 上一处，Esc 返回画布" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
             @keydown="handleSearchKeydown" />
           <template v-if="nodeSearch.trim()">
             <span role="status">{{ !searchMatches.length ? '无匹配' : searchIndex < 0 ? '共 ' + searchMatches.length + ' 处' : (searchIndex + 1) + '/' + searchMatches.length }}</span>
@@ -2170,7 +2176,7 @@ onBeforeUnmount(() => {
     <span id="preview-scroll-help" class="visually-hidden">
       可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。
       <template v-if="supportsNodes">
-        双击节点或连线编辑文字，Shift+F10 打开菜单。聚焦节点后按 Tab 新建下级，Enter 新建同级{{ isMindmapDiagram ? '，中心主题按 Enter 也新建下级' : '。排序模式中可拖动到同级节点前方' }}。
+        Ctrl 或 Cmd 加 F 查找节点，Enter 定位，Esc 返回画布。双击节点或连线编辑文字，Shift+F10 打开菜单。聚焦节点后按 Tab 新建下级，Enter 新建同级{{ isMindmapDiagram ? '，中心主题按 Enter 也新建下级' : '。排序模式中可拖动到同级节点前方' }}。
         按住 Shift、Ctrl 或 Cmd 点击可多选，Ctrl 或 Cmd 加退格删除选中节点。详细说明见顶部快捷键菜单。
       </template>
     </span>
