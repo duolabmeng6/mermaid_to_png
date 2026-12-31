@@ -1320,11 +1320,14 @@ function locateShapeSource(id: string) {
   else props.commands.previewLine(lineAtOffset(source, offset), false)
 }
 
-const quickAnchor = computed(() => {
+const selectedAnchor = computed(() => {
   const id = selectedIds.value.at(-1)
-  if (id && previewReady.value && supportsNodes.value && !linking.value && !dragMode.value && !nodeDrag.value &&
+  return id && previewReady.value ? findEditableNodeById(id) : undefined
+})
+const quickAnchor = computed(() => {
+  if (selectedAnchor.value && supportsNodes.value && !linking.value && !dragMode.value && !nodeDrag.value &&
       !isDraggingPreview.value && !editingNode.value && !inlineEditingNode.value && !props.draftNode &&
-      !colorBarOpen.value && (!contextMenu.value || selectedMenuOpen.value)) return findEditableNodeById(id)
+      !colorBarOpen.value && (!contextMenu.value || selectedMenuOpen.value)) return selectedAnchor.value
 })
 
 // Teach once per tab. Storage may be disabled in offline/private browsing.
@@ -2192,7 +2195,7 @@ onBeforeUnmount(() => {
         <span class="drag-demo" aria-hidden="true">● ⇢</span>
         {{ nodeDrag?.targetNode ? '松开移到目标前方，需在同级内排序' : '拖动节点到同级节点前方 · 再点「退出排序模式」结束' }}
       </div>
-      <CanvasMap v-if="svgMarkup" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup"
+      <CanvasMap v-if="svgMarkup" :anchor="inlineNodeEditorInput ?? selectedAnchor" :stage="previewStage" :diagram="diagramElement" :svg="svgMarkup"
         @keydown="previewStage && scrollByKey(previewStage, $event)" />
       <div v-if="inlineEditingNode" ref="keyHint" id="inline-keys" class="node-keys inline-keys">
         <span v-if="inlineEditingNode.error" role="alert">{{ inlineEditingNode.error }}</span>

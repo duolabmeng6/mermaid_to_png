@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
+import { useCanvasNotice } from '../composables/useCanvasNotice'
 import { Map } from '@lucide/vue'
 import { createRasterBlob, getSvgDimensions } from '../utils/exportDiagram'
 
-const props = defineProps<{ stage: HTMLElement | null; diagram: HTMLElement | null; svg: string }>()
+const props = defineProps<{ stage: HTMLElement | null; diagram: HTMLElement | null; svg: string; anchor?: Element }>()
+const map = ref<HTMLElement>()
+useCanvasNotice(map, () => props.anchor, 'map')
 const open = ref(false)
 const overflow = ref(false)
 const image = ref('')
@@ -53,7 +56,7 @@ function locate(event: MouseEvent) {
 </script>
 
 <template>
-  <div class="map" v-show="overflow">
+  <div ref="map" class="map" v-show="overflow">
     <button type="button" :aria-expanded="open" @click="open = !open"><Map :size="14" />小地图</button>
     <button v-if="open" type="button" class="overview" aria-label="点击小地图定位"
       title="点击定位，方向键平移，按回车回到中心" @click="locate">

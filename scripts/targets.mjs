@@ -329,6 +329,38 @@ await studio(async ({ page, node, load, shot }) => {
     await pick(zoom, 'fit')
     await field.press('Shift+Enter')
   }
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await load('flowchart LR\n' + Array.from({ length: 100 }, (_, i) =>
+    'Begin[差旅申请] --> Item' + (i + 1) + '[第' + (i + 1) + '期主管审核]').join('\n'))
+  await pick(zoom, '1')
+  await field.fill('第100期')
+  await field.press('Enter')
+  await visible('Item100', '1/1')
+  const map = page.locator('.preview-body .map')
+  const unobstructed = async target => {
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const [a, b] = await Promise.all([map.boundingBox(), target.boundingBox()])
+    assert.ok(a.width > 0 && b.width > 0 && (a.x + a.width <= b.x || b.x + b.width <= a.x ||
+      a.y + a.height <= b.y || b.y + b.height <= a.y), JSON.stringify({ map: a, node: b }))
+  }
+  await unobstructed(node('Item100'))
+  await page.getByRole('button', { name: '小地图', exact: true }).click()
+  await map.locator('img').evaluate(el => el.decode())
+  await unobstructed(node('Item100'))
+  await unobstructed(page.locator('.node-quick'))
+  await shot('search-map')
+  await node('Item100').dblclick()
+  const input = page.locator('.inline-node-editor')
+  await input.waitFor()
+  await unobstructed(input)
+  await input.press('Escape')
+  await pick(zoom, '1.25')
+  await unobstructed(node('Item100'))
+  await field.fill('第1期')
+  await field.press('Enter')
+  await visible('Item1', '1/1')
+  await unobstructed(node('Item1'))
+  console.log('Minimap · active search result and inline editor stay clear in corner at two zoom levels')
   console.log('Dropdown zoom · current search hit remains visible with one or multiple hits, vertical and horizontal OK')
 })
 
