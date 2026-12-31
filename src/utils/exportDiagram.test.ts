@@ -26,8 +26,16 @@ describe('预览根画布', () => {
     const xml = await file.text()
     expect(xml).toContain(' width="90.5" height="40">')
     expect(xml).toContain(inner.replace('&nbsp;', '&#160;'))
+    const colored = await createRasterBlob(svg, getSvgDimensions(svg), '#f8FaFc').text()
+    expect(colored).toContain('><rect x="-1" y="0" width="90.5" height="40" fill="#f8FaFc" data-export-background="true"/><svg')
+    expect(xml).not.toContain('data-export-background')
     expect(xml).not.toContain('max-width')
     if (attrs) expect(xml).toContain('style="fill:red"')
+  })
+  it.each(['white', '#fff', '#abc123" data-test="x'])('非六位颜色 %s 由 XML API 处理', color => {
+    vi.stubGlobal('DOMParser', class { parseFromString() { throw new Error('fallback') } })
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 30"></svg>'
+    expect(() => createRasterBlob(svg, getSvgDimensions(svg), color)).toThrow('fallback')
   })
   it.each(['width="90"', 'height="100%"', `aria-label='width="100%"'`, 'xlink:href="#n"'])(
     '非标准尺寸或命名空间仍交给 XML 处理 %s', attrs => {

@@ -124,13 +124,14 @@ function svgFile(source: string) {
 // Only for <img> and drawImage with our own Mermaid/JSON output. Give the
 // browser intrinsic dimensions before it decodes the SVG, including JSON
 // diagrams without a width. Downloadable SVGs still go through XML validation.
-export function createRasterBlob(svg: string, { width, height }: DiagramDimensions) {
+export function createRasterBlob(svg: string, { x, y, width, height }: DiagramDimensions, color = 'transparent') {
   const root = /^<svg(?:\s+[\w:-]+="[^"]*")*>/.exec(svg)?.[0]
-  if (!root?.includes(` xmlns="${SVG_NAMESPACE}"`) || /\s(?:width=(?!"100%")|height=)/.test(root) || svg.includes('xlink:'))
-    return createSvgBlob(svg, 'transparent')
+  if (!root?.includes(` xmlns="${SVG_NAMESPACE}"`) || /\s(?:width=(?!"100%")|height=)/.test(root) || svg.includes('xlink:') || (color !== 'transparent' && !/^#[0-9a-f]{6}$/i.test(color)))
+    return createSvgBlob(svg, color)
   const fixed = root.replace(' width="100%"', '').replace(/style="max-width:[\d.]+px;/, 'style="')
     .replace(/>$/, ` width="${width}" height="${height}">`)
-  return svgFile(prepareSvgForXmlParsing(fixed + svg.slice(root.length)))
+  const rect = color === 'transparent' ? '' : `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${color}" data-export-background="true"/>`
+  return svgFile(prepareSvgForXmlParsing(fixed + rect + svg.slice(root.length)))
 }
 
 export function downloadSvg(svgSource: string, backgroundColor: string, base: string, payload?: string): void {

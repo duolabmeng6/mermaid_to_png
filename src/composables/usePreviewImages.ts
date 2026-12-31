@@ -1,14 +1,14 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { isSmallEdit } from '../utils/editorInteraction'
-import { createSvgBlob, resolveBackgroundColor } from '../utils/exportDiagram'
+import { createRasterBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import type { DocumentSettings } from '../utils/workDocuments'
-import { renderMermaidDiagram } from './useMermaidRenderer'
+import { renderMermaidDiagram, type RenderedMermaidDiagram } from './useMermaidRenderer'
 
 // Keep decoded images reusable while the document list or detail view is open.
 const previews = new Map<string, { url: string; users: number }>()
-function borrowImage(svg: string, color: string, signal: AbortSignal) {
+function borrowImage({ svg, dimensions }: RenderedMermaidDiagram, color: string, signal: AbortSignal) {
   const key = color + '\0' + svg
-  const image = previews.get(key) ?? { url: URL.createObjectURL(createSvgBlob(svg, color)), users: 0 }
+  const image = previews.get(key) ?? { url: URL.createObjectURL(createRasterBlob(svg, dimensions, color)), users: 0 }
   if (image.users === 0) previews.set(key, image)
   image.users++
   signal.addEventListener('abort', () => {
@@ -35,9 +35,9 @@ export function usePreviewImages(source: () => string, settings: () => Omit<Docu
       if (signal.aborted) return
       try {
         for (const text of diagrams(code)) {
-          const { svg } = await renderMermaidDiagram(text, theme, layout, sizing, { priority: 'thumbnail', signal })
+          const diagram = await renderMermaidDiagram(text, theme, layout, sizing, { priority: 'thumbnail', signal })
           if (signal.aborted) return
-          urls.push(borrowImage(svg, resolveBackgroundColor(background, theme), signal))
+          urls.push(borrowImage(diagram, resolveBackgroundColor(background, theme), signal))
         }
         images.value = urls
       } catch (e) {

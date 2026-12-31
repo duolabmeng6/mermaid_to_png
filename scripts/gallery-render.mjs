@@ -12,20 +12,32 @@ try {
     const { gallery } = await import('/src/data/gallery.ts')
     const { extractMermaidBlocks } = await import('/src/utils/extractMermaidBlocks.ts')
     const { renderMermaidDiagram } = await import('/src/composables/useMermaidRenderer.ts')
-    const { createSvgBlob } = await import('/src/utils/exportDiagram.ts')
+    const { createRasterBlob, createSvgBlob } = await import('/src/utils/exportDiagram.ts')
+    const pixels = async file => {
+      const image = new Image()
+      image.src = URL.createObjectURL(file)
+      try {
+        await image.decode()
+        const { naturalWidth: w, naturalHeight: h } = image
+        if (!w || !h) throw Error('空白图表')
+        const scale = Math.min(1, 420 / w, 280 / h)
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.ceil(w * scale)
+        canvas.height = Math.ceil(h * scale)
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+        return w + ',' + h + ',' + canvas.toDataURL()
+      } finally { URL.revokeObjectURL(image.src) }
+    }
     const output = []
     for (const { id, code } of gallery) {
       try {
         const blocks = extractMermaidBlocks(code)
         if (!blocks.length) throw Error('没有可渲染图表')
         for (const block of blocks) {
-          const { svg } = await renderMermaidDiagram(block.code, 'default')
-          const url = URL.createObjectURL(createSvgBlob(svg, '#ffffff'))
-          try {
-            const image = new Image()
-            image.src = url
-            await image.decode()
-          } finally { URL.revokeObjectURL(url) }
+          const { svg, dimensions } = await renderMermaidDiagram(block.code, 'default')
+          const color = '#f8fafc'
+          const reference = await pixels(createSvgBlob(svg, color))
+          if (await pixels(createRasterBlob(svg, dimensions, color)) !== reference) throw Error('预览与导出图像不一致')
         }
         output.push({ id, ok: true })
       } catch (error) { output.push({ id, ok: false, error: String(error) }) }
