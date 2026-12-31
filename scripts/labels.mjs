@@ -4,6 +4,39 @@ import * as fc from 'fast-check'
 import { readFile } from 'node:fs/promises'
 
 await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg }) => {
+  const expense = 'flowchart TD\nA[主管审核] -->|同意报销| B[财务打款]'
+  await load(expense)
+  const edgeLabel = page.locator('.diagram g.is-edge-label-editable')
+  const editLabel = page.getByLabel('连接线文字', { exact: true })
+  async function enterOn(action) {
+    await edgeLabel.dblclick()
+    await editLabel.waitFor()
+    assert.equal(await editLabel.evaluate(el => el === document.activeElement), true)
+    await page.keyboard.insertText('请不要保存这段')
+    const button = page.locator('.edge-inline-editor').getByRole('button', { name: action, exact: true })
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab')
+      if (await button.evaluate(el => el === document.activeElement)) break
+    }
+    assert.equal(await button.evaluate(el => el === document.activeElement), true)
+    await page.keyboard.press('Enter')
+    await editLabel.waitFor({ state: 'hidden' })
+  }
+  await enterOn('取消')
+  assert.equal(await editor.inputValue(), expense)
+  assert.equal(await edgeLabel.evaluate(el => el === document.activeElement), true)
+  await enterOn('驳回')
+  await edgeLabel.filter({ hasText: '驳回' }).waitFor()
+  await page.locator('.diagram g.is-edge-label-editable:focus').waitFor()
+  assert.doesNotMatch(await editor.inputValue(), /请不要保存/)
+  await page.keyboard.press('Enter')
+  await editLabel.waitFor()
+  assert.equal(await editLabel.inputValue(), '驳回')
+  await page.keyboard.press('Escape')
+  await editLabel.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Control+z')
+  await edgeLabel.filter({ hasText: '同意报销' }).waitFor()
+  assert.equal(await editor.inputValue(), expense)
   // Check scheduling, not a wall-clock threshold on a busy CI machine.
   const first = 'flowchart TD\nA["审核0"] --> B'
   await load(first)

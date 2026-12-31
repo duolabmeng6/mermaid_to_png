@@ -36,7 +36,7 @@ import type { ExportBackground } from '../types/diagram'
 import { previewTextEdit, type TextEdit } from '../utils/previewText'
 import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
 import { lineAtOffset, previewSourceLine, sourceSpan } from '../utils/previewSource'
-import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges } from '../utils/previewEdges'
+import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges, type EdgeTarget } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   flowchartStructure, indexFlowchartNodes,
@@ -70,7 +70,6 @@ import ExportNameField from './ExportNameField.vue'
 import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
 import CanvasMap from './CanvasMap.vue'
-import EdgeLabelDialog from './EdgeLabelDialog.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 import { focusMenu, isComposingKey, whenIdle, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
@@ -185,6 +184,7 @@ const BlankCanvas = defineAsyncComponent(() => import('./BlankCanvas.vue'))
 const LinkTargets = defineAsyncComponent(() => import('./LinkTargets.vue'))
 const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
 const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))
+const EdgeLabelDialog = lazyDialog(() => import('./EdgeLabelDialog.vue'))
 const BranchDialog = lazyDialog(() => import('./BranchDialog.vue'))
 const NodeColorBar = defineAsyncComponent(() => import('./NodeColorBar.vue'))
 const NodeAppearanceDialog = lazyDialog(() => import('./NodeAppearanceDialog.vue'))
@@ -238,7 +238,12 @@ function visitIssue(item: Omit<FlowIssue, 'message'>) {
   locateNode(item.id)
   if (item.connect) void nextTick(() => beginLink(item.id))
 }
-const edgeLabelDialog = ref<InstanceType<typeof EdgeLabelDialog> | null>(null)
+const labelEdge = shallowRef<EdgeTarget>()
+let editedEdge: { source: string; edge: FlowchartEdge } | undefined
+function applyEdgeLabel(edge: FlowchartEdge, label: string, restoreFocus: boolean) {
+  const source = props.commands.editEdgeLabel(edge, label)
+  if (source && restoreFocus) editedEdge = { source, edge }
+}
 const {
   locked, lockPadding, toggleViewLock, previewStage, diagramElement, previewZoom, isCustomPreviewZoom, previewZoomPercent,
   getPaintedDiagramRect, diagramStyle, updatePreviewZoom, resetPreviewPosition, rememberPreviewPosition,
@@ -462,6 +467,7 @@ function cancelPendingFocus() {
   // Moving away before the first paint must also discard the provisional graph.
   if (pendingNode?.insertion?.edit) props.commands.cancelInsert()
   historyNodeAnchor = undefined
+  editedEdge = undefined
   pendingNode = undefined
 }
 defineExpose({ snapshotViewport, restoreVisit, setPendingNodeFocus, toggleFullscreen, prepareHistoryNavigation, cancelPendingFocus, saveInlineNodeLabel, isFullscreen })
@@ -1146,7 +1152,7 @@ function openEdgeLabelEditor(target = getEditableEdge(contextMenu.value?.invoker
   if (!target || !isDiagramInteractionCurrent()) return
   closeContextMenu()
   clearNodeSelection()
-  edgeLabelDialog.value?.open(target.edge, target.anchor, target.element, target.wire)
+  labelEdge.value = target
 }
 
 function handlePreviewDoubleClick(event: MouseEvent) {
@@ -1644,8 +1650,7 @@ function prepareEditableNodes() {
   preparedDiagramCode = props.activeDiagramCode
 }
 
-type HoverEdge = NonNullable<ReturnType<typeof getEditableEdge>>
-const hoverEdge = shallowRef<{target: HoverEdge; left:number; top:number}>()
+const hoverEdge = shallowRef<{target: EdgeTarget; left:number; top:number}>()
 let hideActions: number | undefined
 function hideEdgeTools() {
   clearTimeout(hideActions)
@@ -1660,7 +1665,7 @@ function leaveEdge() {
 watch([svgMarkup, dragMode, contextMenu], hideEdgeTools)
 onBeforeUnmount(hideEdgeTools)
 function revealEdge(event: PointerEvent) {
-  if (event.buttons || dragMode.value || !isDiagramInteractionCurrent() || contextMenu.value || inlineEditingNode.value) return
+  if (event.buttons || dragMode.value || !isDiagramInteractionCurrent() || contextMenu.value || inlineEditingNode.value || labelEdge.value) return
   const hit = getEditableEdge(event.target)
   if (!hit) {
     if (hoverEdge.value && hideActions === undefined) leaveEdge()
@@ -1669,6 +1674,7 @@ function revealEdge(event: PointerEvent) {
   clearTimeout(hideActions)
   hideActions = undefined
   if (hit.element === hoverEdge.value?.target.element) return
+  EdgeLabelDialog.prepare()
   const bounds = previewStage.value!.getBoundingClientRect()
   hoverEdge.value = { target:hit, left:Math.min(bounds.right-190, Math.max(bounds.left+4,event.clientX-80)),
     top:event.clientY < bounds.top + 46 ? event.clientY+9 : event.clientY-42 }
@@ -1857,10 +1863,16 @@ watch(
   svgMarkup,
   async (nextSvg, previousSvg) => {
     releasePreviewInteractions()
-    edgeLabelDialog.value?.close()
+    labelEdge.value = undefined
     await nextTick()
     clearOffset()
     prepareEditableNodes()
+    if (editedEdge && diagramElement.value && editedEdge.source === props.activeDiagramCode && document.activeElement === document.body) {
+      const target = findEditableEdge(diagramElement.value, editedEdge.edge)
+      const trigger = target?.anchor.hasAttribute('tabindex') ? target.anchor : target?.element
+      trigger?.focus({ preventScroll: true })
+    }
+    editedEdge = undefined
     if (nextSvg && previousSvg) restorePreviewPosition()
     if (revealId) { locateNode(revealId, true); revealId = undefined }
     if (historyNodeAnchor !== undefined) {
@@ -1899,11 +1911,11 @@ watch(
 watch(() => props.activeDiagramIndex, () => {
   cancelPendingFocus()
   searchIndex.value = -1
-  edgeLabelDialog.value?.close()
 })
 watch(() => props.errorMessage, error => { if (error) { visit.value = undefined; cancelPendingFocus() } })
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source, index], [, previousIndex]) => {
   dismissPreviewTransientState()
+  labelEdge.value = undefined
   if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()
   closeInlineNodeEditor(false)
   if (locked.value && (!isFlowchart.value || index !== previousIndex)) updatePreviewZoom('fit')
@@ -2434,7 +2446,7 @@ onBeforeUnmount(() => {
         </div>
       </form>
     </dialog>
-    <EdgeLabelDialog ref="edgeLabelDialog" :source="activeDiagramCode" @apply="commands.editEdgeLabel" />
+    <EdgeLabelDialog v-if="labelEdge" :target="labelEdge" :source="activeDiagramCode" @close="labelEdge = undefined" @apply="applyEdgeLabel" />
     <NodeAnnotationDialog v-if="note" :target="note" :source="activeDiagramCode"
       @apply="commands.annotateNode" @close="note = undefined; schedulePendingNodeFocusRestore()" />
     <NodeAppearanceDialog v-if="appearance" :target="appearance" :source="activeDiagramCode"

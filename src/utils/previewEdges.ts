@@ -1,6 +1,6 @@
 import { getFlowchartEdgeFromDomId, type FlowchartEdge } from './editFlowchartNode'
 
-interface EdgeTarget {
+export interface EdgeTarget {
   edge: FlowchartEdge
   element: SVGElement
   anchor: SVGElement

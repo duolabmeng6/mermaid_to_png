@@ -124,3 +124,31 @@ await studio(async ({ page, button }) => {
   assert.equal(await pending.count(), 0)
   console.log('Table · hover and click share the pending stylesheet in production')
 })
+
+// Loading a cancelled editor must never steal focus from the next task.
+await studio(async ({ page, editor }) => {
+  const { promise: hold, resolve: resume } = Promise.withResolvers()
+  const source = await editor.inputValue()
+  await page.route(/\/EdgeLabelDialog(?:-[\w-]+\.js|\.vue)(?:\?.*)?$/, async route => {
+    await hold
+    await route.continue()
+  })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const edge = page.locator('.diagram g.is-edge-label-editable').first()
+  await edge.press('Enter')
+  const pending = page.locator('dialog[open].opening')
+  try {
+    await pending.waitFor()
+    await page.keyboard.press('Escape')
+    await pending.waitFor({ state: 'detached' })
+    await editor.focus()
+  } finally { resume() }
+  await page.waitForLoadState('networkidle')
+  assert.equal(await page.locator('.edge-inline-editor').count(), 0)
+  assert.ok(await editor.evaluate(el => el === document.activeElement))
+  await edge.press('Enter')
+  const label = page.getByLabel('连接线文字', { exact: true })
+  await label.waitFor()
+  await label.press('Escape')
+  assert.equal(await editor.inputValue(), source)
+})
