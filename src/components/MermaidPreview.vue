@@ -375,7 +375,7 @@ const menuContent = computed(() => {
   }
   if (mind && id) {
     const folded = contextFoldedCount.value
-    add(folded ? ChevronRight : ChevronDown, folded ? '展开分支（' + folded + ' 个节点）' : '折叠下级分支', toggleContextBranch, !canFoldContextNode.value)
+    add(folded ? ChevronRight : ChevronDown, folded ? '展开分支（' + folded + ' 个节点）' : '折叠下级分支', toggleBranch, !canFoldContextNode.value)
     add(ArrowUp, '分支上移', () => shiftContextNode(-1), !contextSibling(-1))
     add(ArrowDown, '分支下移', () => shiftContextNode(1), !contextSibling(1))
     add(ListPlus, '新增子节点', () => openInsertNodeEditor('rectangle'))
@@ -416,7 +416,7 @@ let preparedDiagramCode = ''
 let historyNodeAnchor: Array<HistoryNodeAnchor & { before: DOMRect; tree?: ReturnType<typeof findMindmapNodeRanges> }> | undefined
 // On creation the parent is a fallback if rendering changes the requested
 // ID. A standalone insertion has no parent and still needs to be revealed.
-let pendingNode: { id: string; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean; children?: string[] } } | undefined
+let pendingNode: { id: string; selectOnly?: boolean; insertion?: { parent: string | null; before?: DOMRect; edit?: boolean; children?: string[] } } | undefined
 const themeOptions = mermaidThemePresets.map(preset => ({
   value: preset.id, label: preset.name, group: themeGroupLabels[preset.group], hint: preset.description,
   colors: preset.palette, sample: preset.backgroundColor,
@@ -441,6 +441,7 @@ const colorBar = ref<InstanceType<typeof NodeColorBar>>()
 const colorButton = ref<HTMLButtonElement>()
 let styledSource: string | undefined
 const outlineOpen = ref(false)
+const outlineButton = ref<HTMLButtonElement>()
 const nodeSearch = ref('')
 interface EditableNode { id: string; label: string; offset: number; element: SVGGElement }
 const editableNodes = shallowRef(new Map<string, EditableNode>())
@@ -557,10 +558,6 @@ function zoomFromMenu(value: number | 'fit' | 'lock') {
   if (value === 'fit') return fitWholeChart()
   const hit = searchTarget(searchIndex.value < 0 && searchMatches.value.length === 1 ? 0 : searchIndex.value)
   updatePreviewZoom(value, hit?.source === props.activeDiagramCode ? findEditableNodeById(hit.id) : undefined)
-}
-
-function toggleOutlineBranch(id: string) {
-  if (isDiagramInteractionCurrent()) props.commands.toggleBranch(id)
 }
 
 function locateSearchResult(direction: number) {
@@ -779,6 +776,7 @@ function schedulePendingNodeFocusRestore() {
     const node = findEditableNodeById(request.id) ?? (fallback && findEditableNodeById(fallback))
     if (!node) return previewStage.value?.focus({ preventScroll: true })
     if (!selectedNodeIds.size) setNodeSelection(node.dataset.id!)
+    if (request.selectOnly) return
     node.focus({ preventScroll: true })
     if (request.insertion && !fallback) node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }))
@@ -1127,10 +1125,10 @@ const contextFoldedCount = computed(() => foldedBranches.value.get(contextIndex.
 const canFoldContextNode = computed(() =>
   contextFoldedCount.value > 0 || (mindmapNodeOptions.value[contextIndex.value]?.subtreeSize ?? 0) > 1,
 )
-function toggleContextBranch() {
-  const id = contextMenu.value?.nodeId
-  if (!id || !canFoldContextNode.value) return
-  setPendingNodeFocus(id)
+function toggleBranch(outlineId?: string) {
+  const id = outlineId ?? contextMenu.value?.nodeId
+  if (!id || !isDiagramInteractionCurrent() || (!outlineId && !canFoldContextNode.value)) return
+  pendingNode = { id, selectOnly: !!outlineId }
   closeContextMenu()
   clearNodeSelection()
   props.commands.toggleBranch(id)
@@ -2120,7 +2118,7 @@ onBeforeUnmount(() => {
             <Palette :size="15" aria-hidden="true" />颜色<ChevronDown :size="13" aria-hidden="true" />
           </button>
 
-          <button v-if="isMindmapDiagram" type="button" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
+          <button v-if="isMindmapDiagram" type="button" ref="outlineButton" class="reset-view-button" :aria-expanded="outlineOpen" aria-controls="mindmap-outline" @click="outlineOpen = !outlineOpen">{{ outlineOpen ? '收起大纲' : '脑图大纲' }}</button>
         </div>
 
         <div class="select-control zoom-control">
@@ -2215,8 +2213,9 @@ onBeforeUnmount(() => {
         <span v-if="!inlineEditingNode.text"><kbd>Shift + Enter</kbd> 换行</span>
         <span><kbd>Esc</kbd> 取消</span>
       </div>
-      <MindmapOutline v-if="outlineOpen && isMindmapDiagram" id="mindmap-outline" :nodes="mindmapNodeOptions" :folded="foldedBranches" :selected-id="selectedNodeIds.size === 1 ? [...selectedNodeIds][0] : null"
-        :disabled="isRendering || Boolean(errorMessage)" @locate="locateNode" @toggle="toggleOutlineBranch" @close="outlineOpen = false" />
+      <MindmapOutline v-if="outlineOpen && isMindmapDiagram" id="mindmap-outline" :nodes="mindmapNodeOptions" :folded="foldedBranches" :trigger="outlineButton"
+        :selected="selectedIds.length === 1 ? getMindmapNodeIndexFromDomId(selectedIds[0]) : null"
+        :disabled="isRendering || Boolean(errorMessage)" @locate="locateNode" @toggle="toggleBranch" @close="outlineOpen = false" />
     <div
       ref="previewStage"
       class="preview-stage"
