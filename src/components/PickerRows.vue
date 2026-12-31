@@ -20,7 +20,8 @@ const props = defineProps<{
   pending?: string
 }>()
 const emit = defineEmits<{ highlight: [index: number]; choose: [index: number] }>()
-const { list, start, rows, padding, reset, reveal } = useListWindow(() => props.items, 54)
+const height = 54
+const { list, start, rows, padding, reset, reveal, capacity } = useListWindow(() => props.items, height)
 
 // Inspect only a short prefix when opening the picker, even for multi-MiB documents.
 function describe(code: string) {
@@ -66,15 +67,28 @@ const visible = computed(() => rows.value.map((item, i) => ({
   index: start.value + i, ...('name' in item ? remoteInfo(item) : localInfo(item)),
 })))
 
+// The combobox keeps focus during wheel and scrollbar scrolling. Keep its
+// active option fully visible even if the previous row has been recycled.
+function alignCursor() {
+  const el = list.value
+  const { cursor, items } = props
+  if (!el?.clientHeight || cursor < 0 || cursor >= items.length) return false
+  const first = Math.min(items.length - 1, Math.ceil(el.scrollTop / height))
+  const last = Math.floor((el.scrollTop + el.clientHeight) / height) - 1
+  const next = Math.max(first, Math.min(cursor, last))
+  if (next === cursor) return true
+  emit('highlight', next)
+  return false
+}
 const showCurrent = () => reveal(props.cursor)
 watch(() => props.items, reset)
-watch([() => props.items, () => props.cursor], showCurrent, { flush: 'post' })
+watch([() => props.items, () => props.cursor, capacity], showCurrent, { flush: 'post' })
 onMounted(showCurrent)
-defineExpose({ reveal: showCurrent })
+defineExpose({ reveal: showCurrent, alignCursor, pageSize: () => Math.max(1, Math.floor((list.value?.clientHeight ?? 0) / height)) })
 </script>
 
 <template>
-  <div ref="list" class="rows" role="group" :aria-label="label" @mousedown.prevent>
+  <div ref="list" class="rows" role="group" :aria-label="label" @mousedown.prevent @scroll.passive="alignCursor">
     <ul role="presentation" :style="padding">
       <li v-for="row in visible" :id="prefix + row.index" :key="row.key" role="option"
         :aria-label="row.title" :aria-description="[row.detail, row.action].filter(Boolean).join(' · ')"

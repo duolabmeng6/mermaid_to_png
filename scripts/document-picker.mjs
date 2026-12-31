@@ -62,6 +62,33 @@ async function checkPicker(fallback) {
   await search.press('ArrowDown')
   await page.waitForFunction(() => document.querySelector('.choices .rows').scrollTop === 0)
   assert.ok(await panel.getByRole('listbox').evaluate(el => el.scrollWidth <= el.clientWidth))
+  // Scrolling can unmount the highlighted option while search retains focus.
+  // Enter must never open a document outside the visible group.
+  const rows = panel.getByRole('group', { name: '本地文档' })
+  const focusRow = () => search.evaluate(input => {
+    const active = document.getElementById(input.getAttribute('aria-activedescendant'))
+    if (!active?.classList.contains('highlighted')) return null
+    const rect = active.getBoundingClientRect()
+    const list = active.closest('[role=group]').getBoundingClientRect()
+    return rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1 ? active.getAttribute('aria-label') : null
+  })
+  await rows.evaluate(el => { el.scrollTop = 30 * 54 + 17 })
+  await rows.getByRole('option', { name: '项目 31', exact: true }).waitFor()
+  assert.equal(await focusRow(), '项目 31')
+  await search.press('PageDown')
+  assert.equal(await focusRow(), '项目 37')
+  await search.press('PageUp')
+  assert.equal(await focusRow(), '项目 31')
+  await search.press('Enter')
+  await panel.waitFor({ state: 'hidden' })
+  await idle()
+  assert.equal((await read()).activeId, 'd31')
+  await open()
+  await search.fill('项目 79')
+  await search.press('Enter')
+  await panel.waitFor({ state: 'hidden' })
+  await idle()
+  await open()
   await search.fill('没有这个名称')
   await panel.getByText('没有找到匹配的文档').waitFor()
   await search.press('Enter')

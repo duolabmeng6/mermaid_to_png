@@ -24,6 +24,7 @@ const trigger = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
 const localRows = ref<InstanceType<typeof PickerRows>>()
+const remoteRows = ref<InstanceType<typeof PickerRows>>()
 const open = ref(false)
 const query = ref('')
 const cursor = ref(0)
@@ -37,6 +38,7 @@ const remote = computed(() => {
 })
 const count = computed(() => locals.value.length + remote.value.length)
 const remoteIndex = computed(() => cursor.value - locals.value.length)
+const focusedRows = computed(() => remoteIndex.value < 0 ? localRows.value : remoteRows.value)
 const highlighted = computed(() => !count.value ? undefined :
   remoteIndex.value < 0 ? id + '-local-' + cursor.value : id + '-dav-' + remoteIndex.value)
 let read: AbortController | undefined
@@ -91,7 +93,7 @@ defineExpose({ showRemote })
 
 function focusSearch() {
   if (!open.value) return
-  localRows.value?.reveal()
+  focusedRows.value?.reveal()
   search.value?.focus({ preventScroll: true })
 }
 
@@ -150,7 +152,14 @@ function navigate(event: KeyboardEvent) {
       if (!event.shiftKey) return
       close(true)
       break
-    case 'Enter': choose(cursor.value); break
+    case 'Enter':
+      if (focusedRows.value?.alignCursor()) choose(cursor.value)
+      break
+    case 'PageDown': case 'PageUp': {
+      const step = focusedRows.value?.pageSize() ?? 1
+      cursor.value = Math.max(0, Math.min(count.value - 1, cursor.value + (event.key === 'PageDown' ? step : -step)))
+      break
+    }
     case 'ArrowDown': case 'ArrowUp':
       if (count.value) cursor.value = (cursor.value + (event.key === 'ArrowDown' ? 1 : -1) + count.value) % count.value
       break
@@ -240,7 +249,7 @@ function cancelRename(event: KeyboardEvent) {
             {{ expired ? '登录已失效，请重新连接。' : directory.warning.value }}
           </div>
           <DavTitleSearch v-if="connection && key && !error && !refreshing" :sync="sync" />
-          <PickerRows v-if="remote.length" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
+          <PickerRows v-if="remote.length" ref="remoteRows" label="远端 WebDAV" :items="remote" :sync="sync" :pending="loading"
             :cursor="remoteIndex" :prefix="id + '-dav-'" @highlight="cursor = locals.length + $event"
             @choose="choose(locals.length + $event)" />
           <div v-else-if="connection && !error" class="no-match" role="status">
@@ -248,7 +257,9 @@ function cancelRename(event: KeyboardEvent) {
           </div>
         </div>
         <div class="key-hints" aria-hidden="true" @mousedown.prevent>
-          <span><kbd>↑</kbd><kbd>↓</kbd>选择</span><span><kbd>Enter</kbd>打开</span><span><kbd>Esc</kbd>关闭</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+          <span v-if="count > 6"><kbd>PgUp</kbd><kbd>PgDn</kbd>翻页</span>
+          <span><kbd>Enter</kbd>打开</span><span><kbd>Esc</kbd>关闭</span>
         </div>
       </template>
     </section>
@@ -329,7 +340,7 @@ input:focus { outline: none; }
 .choices.split .rows { max-height: min(216px, (100dvh - 310px) / 2); }
 .no-match { justify-content: center; gap: 8px; padding: 17px 0; font-size: 12px; color: var(--text-muted); }
 .warning { border-radius: 7px; background: #fff5e6; color: #924b03; padding: 7px 10px; margin: 3px; font-size: 12px; line-height: 1.55; }
-.key-hints { gap: 16px; margin: 8px -8px 0; padding: 9px 15px; background: var(--surface-soft); border-top: var(--line); }
+.key-hints { gap: 12px; flex-wrap: wrap; margin: 8px -8px 0; padding: 9px 15px; background: var(--surface-soft); border-top: var(--line); }
 .key-hints span { gap: 4px; }
 kbd { border: var(--line-strong); border-radius: 4px; padding: 1px 4px; background: white; font: 11px var(--font-sans); }
 @media (prefers-reduced-motion: no-preference) {

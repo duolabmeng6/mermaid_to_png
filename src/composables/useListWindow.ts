@@ -48,5 +48,5 @@ export function useListWindow<T>(items: () => T[], height: number) {
     })
   }, { flush: 'post' })
   const visible = (index: number) => index >= offset.value && index <= offset.value + capacity.value
-  return { list, rows, padding, start, reset, reveal, visible }
+  return { list, rows, padding, start, reset, reveal, visible, capacity }
 }
