@@ -66,7 +66,7 @@ jobs:
           node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort &
           server=$!
           trap 'kill "$server" || true' EXIT
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$STUDIO_URL" -o /dev/null
+          curl --fail --retry 20 --retry-all-errors --retry-delay 1 "$STUDIO_URL" -o /dev/null
           pnpm test:gallery
           node scripts/preview-source.mjs
           node scripts/preview-text.mjs
@@ -82,7 +82,7 @@ jobs:
           fi
           server=$!
           trap 'kill "$server" || true' EXIT
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$STUDIO_URL" -o /dev/null
+          curl --fail --retry 20 --retry-all-errors --retry-delay 1 "$STUDIO_URL" -o /dev/null
           if [[ "$STUDIO_BROWSER" == chrome ]]; then
             pnpm test:browser
             node scripts/roadmap-demo.mjs
