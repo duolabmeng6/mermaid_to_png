@@ -513,13 +513,14 @@ defineExpose({ snapshotViewport, restoreVisit, setPendingNodeFocus, toggleFullsc
 function handleSearchKeydown(event: KeyboardEvent) {
   if (isComposingKey(event)) return
   if (event.key === 'Enter') { event.preventDefault(); locateSearchResult(event.shiftKey ? -1 : 1) }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    const hit = searchIndex.value >= 0 && selectedIds.value.length === 1 ? findEditableNodeById(selectedIds.value[0]) : null
-    nodeSearch.value = ''
-    const target = hit ?? previewStage.value
-    target?.focus({ preventScroll: true })
-  }
+  if (event.key !== 'Escape' && event.key !== 'F2') return
+  const id = searchTarget(searchIndex.value)?.id
+  const hit = id && selectedNodeIds.size === 1 && selectedNodeIds.has(id) ? selectedAnchor.value : undefined
+  if (event.key === 'F2') return hit && editPreviewLabel(event, hit)
+  event.preventDefault()
+  nodeSearch.value = ''
+  const target = hit ?? previewStage.value
+  target?.focus({ preventScroll: true })
 }
 function handleNodeDialogShortcut(event: KeyboardEvent) {
   if (isComposingKey(event)) return
@@ -751,7 +752,9 @@ function getInlineNodeEditorPosition(nodeId: string, text?: TextEdit, label = te
   }
 }
 
-watch(() => inlineEditingNode.value?.label, syncInlineNodeEditorPosition)
+watch(() => inlineEditingNode.value?.label, (label, previous) => {
+  if (label !== undefined && previous !== undefined) syncInlineNodeEditorPosition()
+})
 
 function syncInlineNodeEditorPosition() {
   const editor = inlineEditingNode.value
@@ -1008,21 +1011,26 @@ function handlePreviewPointerUp(event: PointerEvent) {
   }
 }
 
-function openNodeLabelEditor(nodeId?: string | null) {
-  if (!nodeId || !isDiagramInteractionCurrent() || isDraggingPreview.value) return
+function openNodeLabelEditor(nodeId = '', text?: TextEdit) {
+  if (!isDiagramInteractionCurrent() || isDraggingPreview.value) return
   const node = editableNodes.value.get(nodeId)
-  if (!node) return
-  const position = getInlineNodeEditorPosition(nodeId, undefined, node.label)
+  const label = text?.label ?? node?.label
+  if (label === undefined) return
+  const position = getInlineNodeEditorPosition(nodeId, text, label)
   if (!position) return
-
   closeInlineNodeEditor(false)
-  setPendingNodeFocus(nodeId)
-  closeContextMenu()
-  node.element.classList.add('is-inline-editing')
-  inlineEditingNode.value = { nodeId, label: node.label, ...position }
-  void nextTick().then(() => {
+  if (node) {
+    setPendingNodeFocus(nodeId)
+    closeContextMenu()
+    node.element.classList.add('is-inline-editing')
+  } else {
+    window.getSelection()?.removeAllRanges()
+    cancelPendingFocus()
+  }
+  inlineEditingNode.value = { nodeId, label, text, ...position }
+  nextTick(() => {
     syncInlineNodeEditorPosition()
-    inlineNodeEditorInput.value?.focus({ preventScroll: Boolean(props.draftNode) })
+    inlineNodeEditorInput.value?.focus({ preventScroll: !!text || !!props.draftNode })
     inlineNodeEditorInput.value?.select()
   })
 }
@@ -1189,34 +1197,26 @@ function openEdgeLabelEditor(target: EdgeTarget) {
   labelEdge.value = target
 }
 
-function handlePreviewDoubleClick(event: MouseEvent) {
+function editPreviewLabel(event: MouseEvent | KeyboardEvent, node = getEditableNode(event.target)) {
   if (connectionMode.value || sortMode.value || !isDiagramInteractionCurrent()) return
-  const node = getEditableNode(event.target)
+  if (event instanceof KeyboardEvent && (event.repeat || hasModifier(event))) return
   if (node) {
     event.preventDefault()
-    openNodeLabelEditor(node.dataset.id)
-    return
+    return openNodeLabelEditor(node.dataset.id)
   }
-  const edge = edgeAtPointer(event)
+  const edge = event instanceof MouseEvent ? edgeAtPointer(event) : getEditableEdge(event.target)
   if (edge) {
     event.preventDefault()
-    openEdgeLabelEditor(edge)
-    return
+    return openEdgeLabelEditor(edge)
   }
+  if (!(event instanceof MouseEvent) || props.draftNode || props.isExporting) return
   const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
-  if (!(hit instanceof Element) || !diagramElement.value?.contains(hit) || props.draftNode || props.isExporting) return
+  if (!(hit instanceof Element) || !diagramElement.value?.contains(hit)) return
   const text = previewTextEdit(props.activeDiagramCode, event, hit, sourceSpan(hit, props.preview?.ranges))
-  if (!text) return
-  const position = getInlineNodeEditorPosition('', text)
-  if (!position) return
-  event.preventDefault()
-  window.getSelection()?.removeAllRanges()
-  cancelPendingFocus()
-  inlineEditingNode.value = { nodeId: '', label: text.label, text, ...position }
-  nextTick(() => {
-    inlineNodeEditorInput.value?.focus({ preventScroll: true })
-    inlineNodeEditorInput.value?.select()
-  })
+  if (text) {
+    event.preventDefault()
+    openNodeLabelEditor('', text)
+  }
 }
 
 function closeNodeEditor() {
@@ -1791,6 +1791,7 @@ function handlePreviewKeydown(event: KeyboardEvent) {
   const { key, altKey, ctrlKey, metaKey, shiftKey } = event
   const stage = previewStage.value
   if (!stage || isComposingKey(event)) return
+  if (key === 'F2') return editPreviewLabel(event)
 
   if (key === 'Escape') {
     if (gesture.value) releaseDrag()
@@ -2129,7 +2130,7 @@ onBeforeUnmount(() => {
 
         <div v-if="supportsNodes" class="node-search" role="search">
           <Search :size="14" aria-hidden="true" />
-          <input v-model="nodeSearch" type="search" aria-label="查找节点" aria-keyshortcuts="Control+f Meta+f" title="在画布按 Ctrl / Cmd + F 查找，Enter 下一处，Shift + Enter 上一处，Esc 返回画布" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
+          <input v-model="nodeSearch" type="search" aria-label="查找节点" aria-keyshortcuts="Control+f Meta+f" title="在画布按 Ctrl / Cmd + F 查找，Enter 下一处，Shift + Enter 上一处，F2 改名，Esc 返回画布" :placeholder="foldedBranches.size ? '含折叠节点' : '查找节点'"
             @keydown="handleSearchKeydown" />
           <template v-if="nodeSearch.trim()">
             <span role="status">{{ !searchMatches.length ? '无匹配' : searchIndex < 0 ? '共 ' + searchMatches.length + ' 处' : (searchIndex + 1) + '/' + searchMatches.length }}</span>
@@ -2181,7 +2182,7 @@ onBeforeUnmount(() => {
     <span id="preview-scroll-help" class="visually-hidden">
       可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。
       <template v-if="supportsNodes">
-        Ctrl 或 Cmd 加 F 查找节点，Enter 定位，Esc 返回画布。双击节点或连线编辑文字，Shift+F10 打开菜单。聚焦节点后按 Tab 新建下级，Enter 新建同级{{ isMindmapDiagram ? '，中心主题按 Enter 也新建下级' : '。排序模式中可拖动到同级节点前方' }}。
+        Ctrl 或 Cmd 加 F 查找节点，Enter 定位，Esc 返回画布。双击节点或连线，或按 F2 编辑文字，Shift+F10 打开菜单。聚焦节点后按 Tab 新建下级，Enter 新建同级{{ isMindmapDiagram ? '，中心主题按 Enter 也新建下级' : '。排序模式中可拖动到同级节点前方' }}。
         按住 Shift、Ctrl 或 Cmd 点击可多选，Ctrl 或 Cmd 加退格删除选中节点。详细说明见顶部快捷键菜单。
       </template>
     </span>
@@ -2232,7 +2233,7 @@ onBeforeUnmount(() => {
       @pointermove="handlePreviewPointerMove" @pointerleave="leaveEdge(); clearLinkPointer()" @scroll="hideEdgeTools"
       @lostpointercapture="releaseDrag"
       @click="handlePreviewClick"
-      @dblclick="handlePreviewDoubleClick"
+      @dblclick="editPreviewLabel"
       @contextmenu="handlePreviewContextMenu"
       @keydown="handlePreviewKeydown"
       @scroll.passive="handlePreviewScroll"

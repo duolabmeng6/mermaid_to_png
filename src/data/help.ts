@@ -42,7 +42,7 @@ const guides: [string, string | string[], string?][] = [
 ]
 export const helpResults = (query: string) => searchHelp(guides, query)
 export const shortcuts = [
-  ['双击节点', '在画布内编辑文字'],
+  ['双击或 F2', '修改节点或连线文字，找到了节点也能直接按 F2'],
   ['Tab', '创建下级节点并编辑，长按只创建一次'],
   ['Enter', '创建同级节点，脑图根节点创建下级'],
   ['命名时 Enter / Esc', '确认名称或取消新增节点'],
