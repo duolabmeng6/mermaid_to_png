@@ -186,6 +186,10 @@ button.button--primary:hover:enabled, .dialog-actions > button.primary:hover:ena
 }
 
 .panel { container-type: inline-size; display: flex; flex-direction: column; overflow: hidden; }
+.panel-loading {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
+  padding: 12px; min-width: 0; color: var(--text-secondary); font-size: 13px;
+}
 .panel, .thumbnail-list {
   min-width: 0; min-height: 0; border: var(--line-strong); border-radius: 14px;
   background: var(--surface); box-shadow: 0 2px 5px #20305206;

@@ -152,3 +152,24 @@ await studio(async ({ page, editor }) => {
   await label.press('Escape')
   assert.equal(await editor.inputValue(), source)
 })
+
+// Only the remote panel fails. Stay in the same document manager and try
+// again with the keyboard once the connection comes back.
+await studio(async ({ page, button, editor, shot }) => {
+  const before = await editor.inputValue()
+  const chunk = /\/WebDavPanel(?:-[\w-]+\.js|\.vue)(?:\?.*)?$/
+  await page.route(chunk, route => route.abort())
+  await button('管理文档').click()
+  const tab = button('远端 WebDAV')
+  await tab.press('Enter')
+  const failed = page.getByRole('alert').filter({ hasText: '远端文档面板加载失败' })
+  await failed.waitFor()
+  await shot('retry-remote')
+  await page.unroute(chunk)
+  await failed.getByRole('button', { name: '重试' }).press('Enter')
+  await button('连接 WebDAV').waitFor()
+  assert.ok(await tab.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('Escape')
+  assert.equal(await editor.inputValue(), before)
+  console.log('WebDAV panel · keyboard retry in place after failed module load OK')
+})

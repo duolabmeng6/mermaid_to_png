@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { inject, computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { inject, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { lazyPanel } from '../composables/useLazyDialog'
 import { Presentation, Download, FileOutput, ListChecks, Globe, LoaderCircle, ShieldCheck, X } from '@lucide/vue'
 import { workflowDescription } from '../utils/libraryWorkflow'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
@@ -14,7 +15,7 @@ const props = defineProps<{
   diagram: number; links: number; source: string; svg: string; title: string; background: string; embedDisabled: boolean; imagePayload: (title: string) => string
 }>()
 defineEmits<{ close: [] }>()
-const PresentationDelivery = defineAsyncComponent(() => import('./PresentationDelivery.vue'))
+const PresentationDelivery = lazyPanel('幻灯片', () => import('./PresentationDelivery.vue'))
 const documents = inject(workDocumentsKey)!
 const scenarios = computed(() => documents.active.value?.scenarios?.filter(s => s.diagram === props.diagram).length ?? 0)
 const format = ref<'html' | 'sop' | 'ppt'>('html')

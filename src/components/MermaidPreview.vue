@@ -6,8 +6,8 @@ import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
 import { DeliveryDialog, FlowRun } from './studioDialogs'
-import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { lazyPanel, lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   SlidersHorizontal, AlertTriangle, CirclePlay, Link2, ArrowUpRight,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Palette, Pencil, StickyNote,
@@ -184,8 +184,8 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
-const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
-const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))
+const DiagramAppearancePanel = lazyPanel('图片排版', () => import('./DiagramAppearancePanel.vue'))
+const MindmapOutline = lazyPanel('脑图大纲', () => import('./MindmapOutline.vue'))
 const EdgeAppearanceDialog = lazyDialog(() => import('./EdgeAppearanceDialog.vue'))
 const EdgeLabelDialog = lazyDialog(() => import('./EdgeLabelDialog.vue'))
 const BranchDialog = lazyDialog(() => import('./BranchDialog.vue'))

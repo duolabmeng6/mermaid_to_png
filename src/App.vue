@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { SourceDialog, TableImport } from './components/studioDialogs'
-import { lazyDialog } from './composables/useLazyDialog'
+import { lazyPanel, lazyDialog } from './composables/useLazyDialog'
 import { encodeImageDocument } from './utils/editableImage'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import type { DiagramExample } from './types/diagram'
@@ -76,9 +76,9 @@ const isExporting = computed(() => !!exportingType.value)
 const activeDiagramIndex = ref(0)
 const batchProgress = ref({ current: 0, total: 0 })
 const toast = ref<{ message: string; type: 'success' | 'error'; undoVersion?: number } | null>(null)
-const BatchNotice = defineAsyncComponent(() => import('./components/BatchNotice.vue'))
-const MermaidThumbnailList = defineAsyncComponent(() => import('./components/MermaidThumbnailList.vue'))
-const thumbnails = ref<InstanceType<typeof MermaidThumbnailList>>()
+const BatchNotice = lazyPanel('导出结果', () => import('./components/BatchNotice.vue'))
+const thumbnails = shallowRef<InstanceType<typeof import('./components/MermaidThumbnailList.vue').default>>()
+const MermaidThumbnailList = lazyPanel('缩略图', () => import('./components/MermaidThumbnailList.vue'), thumbnails)
 const mermaidPreview = ref<InstanceType<typeof MermaidPreview> | null>(null)
 const mermaidEditor = ref<InstanceType<typeof MermaidEditor> | null>(null)
 const SystemSettings = lazyDialog(() => import('./components/SystemSettings.vue'))
@@ -292,7 +292,7 @@ async function undoClear() {
   }
 }
 const lastErrorTarget = ref('')
-const RestoredDocument = defineAsyncComponent(() => import('./components/RestoredDocument.vue'))
+const RestoredDocument = lazyPanel('恢复选项', () => import('./components/RestoredDocument.vue'))
 const RecoveryDialog = lazyDialog(() => import('./components/RecoveryDialog.vue'))
 const viewingRecovery = ref(false)
 const storedRecovery = computed(() => matchingRecovery(documents.active.value?.recovery,
@@ -440,7 +440,7 @@ function loadDocument(document: EditorDocument, external: boolean) {
   }
 }
 
-const TextDiagramPreview = defineAsyncComponent(() => import('./components/TextDiagramPreview.vue'))
+const TextDiagramPreview = lazyPanel('文字预览', () => import('./components/TextDiagramPreview.vue'))
 const conversion = computed(() => displayedErrorMessage.value && !isRendering.value && !openFence.value
   ? plainDiagram(code.value) : undefined)
 async function useTextDiagram(copy: boolean) {
@@ -914,7 +914,7 @@ onBeforeUnmount(() => {
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>
 
-        <MermaidThumbnailList ref="thumbnails"
+        <MermaidThumbnailList
           v-if="diagrams.length > 1"
           :active-diagram-index="activeDiagramIndex"
           @update:active-diagram-index="selectDiagram"

@@ -2,8 +2,8 @@
 import { isComposingKey } from '../utils/editorInteraction'
 import { modifiedAt } from '../utils/documentTime'
 import { ExampleGallery } from './studioDialogs'
-import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
-import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
+import { lazyPanel, lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { unzipSync } from 'fflate'
 import {
   ArrowUp, Box, ChartGantt, Cloud, CloudUpload, Copy, File, FileDown, FileText, FileUp, FolderOpen, MessagesSquare,
@@ -23,7 +23,6 @@ import { copyTitle, documentTypes, sameDocumentContent } from '../utils/document
 import { documentExcerpt } from '../utils/documentExcerpt'
 import { sharingOptions } from '../utils/documentSharing'
 import DocumentPicker from './DocumentPicker.vue'
-import DocumentPreview from './DocumentPreview.vue'
 import SourceCanvas from './SourceCanvas.vue'
 import type { ImportMode, LibraryFile } from '../utils/libraryFile'
 import { documentTemplates } from '../data/examples'
@@ -33,9 +32,10 @@ import {
 } from '../utils/workDocuments'
 
 const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean; diagramInvalid: boolean }>()
+const DocumentPreview = lazyPanel('文档预览', () => import('./DocumentPreview.vue'))
 const DocumentExportDialog = lazyDialog(() => import('./DocumentExportDialog.vue'))
 const LibraryTransfer = lazyDialog(() => import('./LibraryTransfer.vue'))
-const WebDavPanel = defineAsyncComponent(() => import('./WebDavPanel.vue'))
+const WebDavPanel = lazyPanel('远端文档面板', () => import('./WebDavPanel.vue'))
 const DavSyncDialog = lazyDialog(() => import('./DavSyncDialog.vue'))
 const offlineUrl = import.meta.env.MODE === 'production'
   ? import.meta.env.BASE_URL + 'mermaid-studio.zip?v=' + new URL(import.meta.url).pathname.split('/').pop() : ''
@@ -275,6 +275,7 @@ async function renameActive(event: Event) {
 }
 
 function changeList(next: Scope) {
+  if (next !== 'dav' && library.value.documents.length) DocumentPreview.prepare()
   scope.value = next
   transferError.value = ''
   transferNotice.value = ''

@@ -1,10 +1,10 @@
-import { defineComponent, h, nextTick, ref, shallowRef, type Component } from 'vue'
+import { defineComponent, h, nextTick, ref, shallowRef, type Component, type Ref } from 'vue'
 import { canPrepare } from '../utils/editorInteraction'
 import OpeningDialog from '../components/OpeningDialog.vue'
 
 // Keep the first request through stylesheet load. A second import can resolve
 // before the original stylesheet, causing an unstyled first frame.
-export function lazyTool<T extends Component>(load: () => Promise<{ default: T }>) {
+export function lazyTool<T extends Component>(load: Loader<T>) {
   const tool = shallowRef<T>()
   const failed = ref(false)
   let pending = false
@@ -22,16 +22,32 @@ export function lazyTool<T extends Component>(load: () => Promise<{ default: T }
   return { tool, failed, open, prepare }
 }
 
-// Esc dismisses the placeholder even while a slow import is in flight.
-export function lazyDialog<T extends Component>(load: () => Promise<{ default: T }>) {
+type Loader<T extends Component> = () => Promise<{ default: T }>
+
+// Esc dismisses a dialog while loading. Inline panels leave the rest of the
+// workspace usable, and can retry in place when the network comes back.
+function lazyView<T extends Component>(load: Loader<T>, label?: string, panel?: Ref) {
   const { tool, failed, open, prepare } = lazyTool(load)
   const view = defineComponent((_, { attrs, slots }) => {
+    const trigger = label && document.activeElement
+    function retry() {
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true })
+      void open()
+    }
     void open()
-    return () => tool.value ? h(tool.value, attrs, slots)
-      : h(OpeningDialog, { failed: failed.value, onClose: (attrs.onClose ?? attrs.onCancel) as () => void })
+    return () => {
+      if (tool.value) return h(tool.value, panel ? { ...attrs, ref: panel } : attrs, slots)
+      if (!label) return h(OpeningDialog, { failed: failed.value, onClose: (attrs.onClose ?? attrs.onCancel) as () => void })
+      return h('div', { class: 'panel-loading', role: failed.value ? 'alert' : 'status' }, failed.value
+        ? [label + '加载失败，请检查网络。', h('button', { type: 'button', class: 'button button--secondary', onClick: retry }, '重试')]
+        : '正在加载' + label + '…')
+    }
   }, { inheritAttrs: false }) as unknown as T
   return Object.assign(view, { prepare })
 }
+
+export const lazyPanel = <T extends Component>(label: string, load: Loader<T>, panel?: Ref) => lazyView(load, label, panel)
+export const lazyDialog = <T extends Component>(load: Loader<T>) => lazyView(load)
 
 /** Mount controls before showModal so native focus and Escape work on first use. */
 export function useLazyDialog(afterClose?: () => void, keepMounted = false) {
