@@ -8,7 +8,7 @@ import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import {
   SlidersHorizontal, AlertTriangle, CirclePlay, Link2, ArrowUpRight,
-  ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronRight, Palette, Pencil, StickyNote,
+  ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Palette, Pencil, StickyNote,
   ChevronDown, CodeXml, Network, GitFork, Scan, RectangleHorizontal, SquareRoundCorner, Circle,
   FileArchive, FileOutput,
   FileDown,
@@ -60,7 +60,7 @@ import {
   isMindmapSource,
 } from '../utils/editMindmapNode'
 import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
-import type { ToRefs } from 'vue'
+import type { Component, ToRefs } from 'vue'
 import type { DocumentSettings } from '../utils/workDocuments'
 import FlowPaths from './FlowPaths.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
@@ -71,7 +71,6 @@ import { downloadBase } from '../utils/exportNames'
 import PngExportPreview from './PngExportPreview.vue'
 import CanvasMap from './CanvasMap.vue'
 import EdgeLabelDialog from './EdgeLabelDialog.vue'
-import DiagramMenuItem from './DiagramMenuItem.vue'
 import { readFlowchartNodeAnnotation, type NodeAnnotation } from '../utils/nodeAnnotation'
 import { focusMenu, isComposingKey, whenIdle, resolveHistoryNode, type HistoryNodeAnchor } from '../utils/editorInteraction'
 import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
@@ -108,6 +107,7 @@ interface MindmapMoveState {
 }
 
 interface DiagramContextMenu {
+  shapes: boolean
   width: number
   height: number
   invoker: HTMLElement | SVGElement | null
@@ -270,13 +270,87 @@ function nodeCaption(id: string | null) {
   return label.length > 30 ? label.slice(0, 30) + '…' : label
 }
 
-const menuTitle = computed(() => {
+type MenuAction = { icon: Component | FlowchartNodeShape; label: string; run: () => void; disabled: boolean; title?: string }
+
+const protectsRoot = computed(() => isMindmapDiagram.value && contextMenu.value?.nodeIds.includes('node_0'))
+const menuContent = computed(() => {
   const menu = contextMenu.value
-  if (!menu) return ''
-  if (menu.edge) return '连线操作'
-  if (menu.nodeIds.length > 1) return '批量节点操作'
-  if (menu.nodeId) return isMindmapDiagram.value ? '脑图节点操作' : '节点操作'
-  return isMindmapDiagram.value ? '脑图操作' : '画布操作'
+  if (!menu) return
+  const { nodeId: id, nodeIds, edge } = menu
+  const mind = isMindmapDiagram.value, flow = isFlowchart.value
+  const actions: (MenuAction | null)[] = []
+  function add(icon: MenuAction['icon'], label: string, run: () => void, disabled = false, title?: string) {
+    actions.push({ icon, label, run, disabled, title })
+  }
+  const panel = (name: string, title = name, hint = '') => ({ name, title, actions, hint })
+  if (menu.shapes && id) {
+    add(ChevronLeft, '返回节点操作', toggleShapeMenu)
+    for (const { value, label } of nodeShapeOptions) {
+      const current = currentShape.value === value
+      add(value, label + (current ? '（当前）' : ''), () => changeShape(id, value), current)
+    }
+    return panel('更换形状', nodeCaption(id))
+  }
+  if (edge) {
+    const canSplit = canInsertFlowchartStep(props.activeDiagramCode, edge)
+    if (canSplit) add(ListPlus, '在此插入步骤', () => openInsertNodeEditor('rectangle'))
+    else add(CodeXml, '定位连线源码', locateContextEdge)
+    add(Palette, '连线外观', () => openEdgePaint(edge))
+    add(Pencil, '编辑连接线文字', () => openEdgeLabelEditor())
+    add(Trash2, '删除这条连线', deleteContextEdge)
+    let hint = nodeCaption(edge.fromNodeId) + ' → ' + nodeCaption(edge.toNodeId)
+    if ((edge.parallelCount ?? 1) > 1) hint += ' · 第 ' + ((edge.occurrence ?? 0) + 1) + '/' + edge.parallelCount + ' 条同向连线'
+    hint += canSplit ? ' · 插入和删除均可撤销' : ' · 此连线请在源码中拆分'
+    return panel('连线操作', undefined, hint)
+  }
+
+  const many = nodeIds.length > 1
+  if (id && !many) {
+    const linked = nodeLinks.value.has(id)
+    add(StickyNote, '备注与链接', openNodeAnnotation)
+    if (linked && destination(id)) add(ArrowUpRight, '打开子流程', () => openLink(id))
+    if (flow || mind) add(Link2, linked ? '管理文档关联' : '子流程与关联文档', () => manageLink(id))
+  }
+  if (id || many) {
+    if (!mind) add(Palette, many ? '设置选中节点外观' : '设置节点外观', openNodeAppearance)
+    if (id && !many) add(Pencil, '编辑节点文字', () => openNodeLabelEditor(id))
+    if (flow) add(Sparkles, 'AI 修改选中内容', editSelection)
+  }
+  const protect = protectsRoot.value
+  if (many) {
+    add(Trash2, '删除选中节点（' + nodeIds.length + '）', requestDeletion, protect, protect ? '脑图根节点不能删除，请取消根节点选择' : undefined)
+    return panel('批量节点操作', '已选 ' + nodeIds.length + ' 个节点', protect ? '选中集合包含脑图根节点，批量删除已禁用'
+      : mind ? '选中父节点时会连同整棵子树删除，删除后可撤销' : '节点及相关连线会一次删除，删除后可撤销')
+  }
+  if (id) {
+    if (flow) {
+      add(RectangleHorizontal, '更换形状', toggleShapeMenu, !currentShape.value)
+      if (!currentShape.value) add(CodeXml, '需单一常用形状 · 定位源码', () => locateShapeSource(id))
+    }
+    add(Info, '查看节点信息', openNodeInspector)
+    actions.push(null)
+  }
+  if (mind && id) {
+    const folded = contextFoldedCount.value
+    add(folded ? ChevronRight : ChevronDown, folded ? '展开分支（' + folded + ' 个节点）' : '折叠下级分支', toggleContextBranch, !canFoldContextNode.value)
+    add(ArrowUp, '分支上移', () => shiftContextNode(-1), !contextSibling(-1))
+    add(ArrowDown, '分支下移', () => shiftContextNode(1), !contextSibling(1))
+    add(ListPlus, '新增子节点', () => openInsertNodeEditor('rectangle'))
+    if (id !== 'node_0') {
+      add(ListPlus, '新增同级节点', () => openInsertNodeEditor('rectangle', 'sibling'))
+      const canMove = moveTargetOptions.value.length > 0
+      add(MoveRight, '移动到其他父节点…', openMoveNodeDialog, !canMove,
+        canMove ? '选择另一个节点作为新父节点' : '当前没有可移动到的其他父节点')
+    }
+  } else if (!mind) {
+    if (!id) add(ListPlus, '快速添加并命名', quickInsert)
+    for (const { value, label } of nodeShapeOptions) add(value, (id ? '后接' : '插入') + label, () => openInsertNodeEditor(value))
+  }
+  if (!id) return mind ? panel('脑图操作', undefined, '请先右键一个节点，再插入子节点') : panel('画布操作', '插入独立节点', '位置由 Mermaid 自动排版')
+  actions.push(null)
+  add(Trash2, mind ? '删除节点及子树' : '删除节点及连线', requestDeletion, protect, protect ? '脑图根节点不能删除' : undefined)
+  return panel(mind ? '脑图节点操作' : '节点操作', nodeCaption(id),
+    !mind ? '新节点会自动连接到当前节点' : id === 'node_0' ? '根节点受保护，可继续新增子节点' : '结构变化会保留整棵子树，并可撤销')
 })
 const selectedNodeIds = shallowReactive(new Set<string>())
 const nodeAction = computed(() => isFlowchart.value && !selectedNodeIds.size ? '插入节点' : '节点操作')
@@ -293,7 +367,6 @@ const fullscreenHeaderHidden = ref(false)
 const isFullscreen = computed(
   () => nativeFullscreenActive.value || fallbackFullscreenActive.value,
 )
-const protectsRoot = computed(() => isMindmapDiagram.value && contextMenu.value?.nodeIds.includes('node_0'))
 let fullscreenHeaderTimer: number | undefined
 let suppressNextDragClick = false
 let preparedDiagramCode = ''
@@ -487,7 +560,6 @@ const moveTargetOptions = computed(() => {
 const parentOptions = computed(() => moveTargetOptions.value.map(option => ({
   value: option.index, label: option.label.replace(/\s+/g, ' '), depth: option.depth,
 })))
-const canMoveContextMindmapNode = computed(() => moveTargetOptions.value.length > 0)
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
@@ -1151,16 +1223,17 @@ function isDiagramInteractionCurrent() {
   return previewReady.value && preparedDiagramCode === props.activeDiagramCode
 }
 
-const shapeMenu = ref(false)
 const currentShape = computed(() => {
   const id = contextMenu.value?.nodeId
   return id && isFlowchart.value ? flowchartShapeRange(props.activeDiagramCode, id)?.shape : undefined
 })
 
-function showShapeMenu() {
-  contextMenuElement.value?.focus({ preventScroll: true })
-  shapeMenu.value = true
-  void nextTick(() => focusMenu(contextMenuElement.value))
+function toggleShapeMenu() {
+  const current = contextMenu.value, menu = contextMenuElement.value
+  if (!current || !menu) return
+  const { left, top } = menu.getBoundingClientRect()
+  menu.focus({ preventScroll: true })
+  void openContextMenu(left, top, current.nodeId, null, current.invoker, current.shapes ? 'back' : 'shapes')
 }
 
 async function changeShape(id: string, shape: FlowchartNodeShape) {
@@ -1258,7 +1331,8 @@ function openSelectedNodeMenu(event: Event, shapes = false) {
   }
   const rect = event.currentTarget.getBoundingClientRect()
   const keyboard = !(event instanceof MouseEvent) || !event.detail
-  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget, keyboard || shapes || !!event.currentTarget.closest(".node-quick"), shapes)
+  const target = shapes ? 'shapes' : keyboard || event.currentTarget.closest('.node-quick') ? 'first' : 'opener'
+  void openContextMenu(rect.left, rect.bottom + 4, id, null, event.currentTarget, target)
 }
 
 async function openContextMenu(
@@ -1267,11 +1341,9 @@ async function openContextMenu(
   nodeId: string | null,
   edge: FlowchartEdge | null,
   invoker: HTMLElement | SVGElement | null,
-  enter = true,
-  shapes = false,
+  target: 'first' | 'opener' | 'shapes' | 'back' = 'first',
 ) {
-  const current = { width: innerWidth, height: innerHeight, invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
-  shapeMenu.value = shapes
+  const current = { shapes: target === 'shapes', width: innerWidth, height: innerHeight, invoker, nodeId, edge, nodeIds: !edge && nodeId ? [...selectedNodeIds] : [] }
   contextMenu.value = current
   await nextTick()
   const menu = contextMenuElement.value
@@ -1291,8 +1363,9 @@ async function openContextMenu(
     Math.max(Math.max(0, start) + 8, Math.min(point, end - size - 8))
   menu.style.left = clamp(clientX, rect.left, Math.min(rect.right, innerWidth), menu.offsetWidth) + 'px'
   menu.style.top = clamp(clientY, rect.top, bottom, menu.offsetHeight) + 'px'
-  if (enter) focusMenu(menu)
-  else invoker?.focus({ preventScroll: true })
+  if (target === 'first') focusMenu(menu)
+  else if (target === 'opener') invoker?.focus({ preventScroll: true })
+  else menu.querySelector<HTMLButtonElement>(current.shapes ? 'button:enabled:not([data-shapes])' : '[data-shapes]')?.focus()
 }
 
 function closeContextMenu(restoreFocus = false) {
@@ -1371,10 +1444,6 @@ watch(() => props.activeDiagramCode, () => {
   finishPanel.value?.close()
 })
 
-const canSplitEdge = computed(() => {
-  const edge = contextMenu.value?.edge
-  return edge && canInsertFlowchartStep(props.activeDiagramCode, edge)
-})
 function locateContextEdge() {
   const edge = contextMenu.value?.edge
   closeContextMenu()
@@ -1479,6 +1548,12 @@ function handleContextMenuKeydown(event: KeyboardEvent) {
     return
   }
 
+  if (event.key === 'ArrowLeft' && contextMenu.value?.shapes ||
+      event.key === 'ArrowRight' && !contextMenu.value?.shapes && event.target instanceof Element && event.target.matches('[data-shapes]')) {
+    event.preventDefault()
+    event.stopPropagation()
+    return void toggleShapeMenu()
+  }
   if (event.key === 'Tab') return closeContextMenu(true)
   if (!nativeFocusGroup) focusMenu(menu, event)
 }
@@ -2266,101 +2341,20 @@ onBeforeUnmount(() => {
       @keydown="handleContextMenuKeydown"
       @focusout="handleContextMenuFocusout"
     >
-      <div role="menu" :focusgroup="nativeFocusGroup ? 'menu nomemory' : undefined" :aria-label="menuTitle">
-        <p class="diagram-context-menu__title">
-          {{ contextMenu.nodeIds.length > 1 ? '已选 ' + contextMenu.nodeIds.length + ' 个节点'
-             : contextMenu.nodeId ? nodeCaption(contextMenu.nodeId)
-             : !contextMenu.edge && !isMindmapDiagram ? '插入独立节点' : menuTitle }}
-        </p>
-        <template v-if="shapeMenu && contextMenu.nodeId">
-          <DiagramMenuItem v-for="option in nodeShapeOptions" :key="option.value"
-            :disabled="currentShape === option.value" @click="changeShape(contextMenu.nodeId, option.value)">
-            <span class="node-shape-icon" :class="'node-shape-icon--' + option.value" />
-            {{ option.label }}{{ currentShape === option.value ? '（当前）' : '' }}
-          </DiagramMenuItem>
+      <div v-if="menuContent" role="menu" :focusgroup="nativeFocusGroup ? 'menu nomemory' : undefined" :aria-label="menuContent.name">
+        <p class="diagram-context-menu__title">{{ menuContent.title }}</p>
+        <template v-for="(item, i) in menuContent.actions" :key="item?.label ?? i">
+          <hr v-if="!item" aria-hidden="true" />
+          <button v-else type="button" role="menuitem" class="diagram-context-menu__item"
+            :class="{ 'diagram-context-menu__item--danger': item.icon === Trash2 }"
+            :disabled="item.disabled" :title="item.title" :data-shapes="item.run === toggleShapeMenu || undefined" @click="item.run()">
+            <span v-if="typeof item.icon === 'string'" class="node-shape-icon" :class="'node-shape-icon--' + item.icon" aria-hidden="true" />
+            <component v-else :is="item.icon" :size="15" aria-hidden="true" />
+            {{ item.label }}
+            <ChevronRight v-if="item.run === toggleShapeMenu && !contextMenu?.shapes" :size="14" aria-hidden="true" />
+          </button>
         </template>
-        <template v-else-if="contextMenu.edge">
-          <DiagramMenuItem v-if="canSplitEdge" :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">在此插入步骤</DiagramMenuItem>
-          <DiagramMenuItem v-else :icon="CodeXml" @click="locateContextEdge">定位连线源码</DiagramMenuItem>
-          <DiagramMenuItem :icon="Palette" @click="openEdgePaint(contextMenu.edge)">连线外观</DiagramMenuItem>
-          <DiagramMenuItem :icon="Pencil" @click="openEdgeLabelEditor()">编辑连接线文字</DiagramMenuItem>
-          <DiagramMenuItem :icon="Trash2" danger @click="deleteContextEdge">删除这条连线</DiagramMenuItem>
-          <p class="diagram-context-menu__hint">
-            {{ nodeCaption(contextMenu.edge.fromNodeId) }} → {{ nodeCaption(contextMenu.edge.toNodeId) }}
-            <template v-if="(contextMenu.edge.parallelCount ?? 1) > 1">
-              · 第 {{ (contextMenu.edge.occurrence ?? 0) + 1 }}/{{ contextMenu.edge.parallelCount }} 条同向连线
-            </template>
-            · {{ canSplitEdge ? '插入和删除均可撤销' : '此连线请在源码中拆分' }}
-          </p>
-        </template>
-        <template v-else-if="contextMenu.nodeIds.length > 1">
-          <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置选中节点外观</DiagramMenuItem>
-          <DiagramMenuItem v-if="isFlowchart" :icon="Sparkles" @click="editSelection">AI 修改选中内容</DiagramMenuItem>
-          <DiagramMenuItem :icon="Trash2" danger :disabled="protectsRoot" @click="requestDeletion"
-            :title="protectsRoot ? '脑图根节点不能删除，请取消根节点选择' : undefined">
-            删除选中节点（{{ contextMenu.nodeIds.length }}）
-          </DiagramMenuItem>
-          <p class="diagram-context-menu__hint">
-            {{ protectsRoot ? '选中集合包含脑图根节点，批量删除已禁用'
-               : isMindmapDiagram ? '选中父节点时会连同整棵子树删除，删除后可撤销'
-               : '节点及相关连线会一次删除，删除后可撤销' }}
-          </p>
-        </template>
-        <template v-else>
-          <template v-if="contextMenu.nodeId">
-            <DiagramMenuItem :icon="StickyNote" @click="openNodeAnnotation">备注与链接</DiagramMenuItem>
-            <DiagramMenuItem v-if="nodeLinks.has(contextMenu.nodeId) && destination(contextMenu.nodeId)" :icon="ArrowUpRight"
-              @click="openLink(contextMenu.nodeId)">打开子流程</DiagramMenuItem>
-            <DiagramMenuItem v-if="isFlowchart || isMindmapDiagram" :icon="Link2" @click="manageLink(contextMenu.nodeId)">
-              {{ nodeLinks.has(contextMenu.nodeId) ? '管理文档关联' : '子流程与关联文档' }}
-            </DiagramMenuItem>
-            <DiagramMenuItem v-if="!isMindmapDiagram" :icon="Palette" @click="openNodeAppearance">设置节点外观</DiagramMenuItem>
-            <DiagramMenuItem :icon="Pencil" @click="openNodeLabelEditor(contextMenu.nodeId)">编辑节点文字</DiagramMenuItem>
-            <DiagramMenuItem v-if="isFlowchart" :icon="Sparkles" @click="editSelection">AI 修改选中内容</DiagramMenuItem>
-            <template v-if="isFlowchart">
-              <DiagramMenuItem :icon="RectangleHorizontal" :disabled="!currentShape" @click="showShapeMenu">更换形状</DiagramMenuItem>
-              <DiagramMenuItem v-if="!currentShape" :icon="CodeXml" @click="locateShapeSource(contextMenu.nodeId)">需单一常用形状 · 定位源码</DiagramMenuItem>
-            </template>
-            <DiagramMenuItem :icon="Info" @click="openNodeInspector">查看节点信息</DiagramMenuItem>
-            <hr aria-hidden="true" />
-          </template>
-          <template v-if="isMindmapDiagram && contextMenu.nodeId">
-            <DiagramMenuItem :icon="contextFoldedCount ? ChevronRight : ChevronDown" :disabled="!canFoldContextNode" @click="toggleContextBranch">
-              {{ contextFoldedCount ? '展开分支（' + contextFoldedCount + ' 个节点）' : '折叠下级分支' }}
-            </DiagramMenuItem>
-            <DiagramMenuItem :icon="ArrowUp" :disabled="!contextSibling(-1)" @click="shiftContextNode(-1)">分支上移</DiagramMenuItem>
-            <DiagramMenuItem :icon="ArrowDown" :disabled="!contextSibling(1)" @click="shiftContextNode(1)">分支下移</DiagramMenuItem>
-            <DiagramMenuItem :icon="ListPlus" @click="openInsertNodeEditor('rectangle')">新增子节点</DiagramMenuItem>
-            <template v-if="contextMenu.nodeId !== 'node_0'">
-              <DiagramMenuItem :icon="ListPlus" @click="openInsertNodeEditor('rectangle', 'sibling')">新增同级节点</DiagramMenuItem>
-              <DiagramMenuItem :icon="MoveRight" :disabled="!canMoveContextMindmapNode" @click="openMoveNodeDialog"
-                :title="canMoveContextMindmapNode ? '选择另一个节点作为新父节点' : '当前没有可移动到的其他父节点'">
-                移动到其他父节点…
-              </DiagramMenuItem>
-            </template>
-          </template>
-          <template v-else-if="!isMindmapDiagram">
-            <DiagramMenuItem v-if="!contextMenu.nodeId" :icon="ListPlus" @click="quickInsert">快速添加并命名</DiagramMenuItem>
-            <DiagramMenuItem v-for="option in nodeShapeOptions" :key="option.value" @click="openInsertNodeEditor(option.value)">
-              <span class="node-shape-icon" :class="'node-shape-icon--' + option.value" aria-hidden="true" />
-              {{ contextMenu.nodeId ? '后接' : '插入' }}{{ option.label }}
-            </DiagramMenuItem>
-          </template>
-          <template v-if="contextMenu.nodeId">
-            <hr aria-hidden="true" />
-            <DiagramMenuItem :icon="Trash2" danger :disabled="protectsRoot"
-              :title="protectsRoot ? '脑图根节点不能删除' : undefined" @click="requestDeletion">
-              {{ isMindmapDiagram ? '删除节点及子树' : '删除节点及连线' }}
-            </DiagramMenuItem>
-            <p class="diagram-context-menu__hint">
-              {{ !isMindmapDiagram ? '新节点会自动连接到当前节点'
-                : contextMenu.nodeId === 'node_0' ? '根节点受保护，可继续新增子节点' : '结构变化会保留整棵子树，并可撤销' }}
-            </p>
-          </template>
-          <p v-else class="diagram-context-menu__hint">
-            {{ isMindmapDiagram ? '请先右键一个节点，再插入子节点' : '位置由 Mermaid 自动排版' }}
-          </p>
-        </template>
+        <p v-if="menuContent.hint" class="diagram-context-menu__hint">{{ menuContent.hint }}</p>
       </div>
     </div>
 
@@ -2835,8 +2829,7 @@ onBeforeUnmount(() => {
 .diagram-context-menu {
   position: fixed; z-index: 1200; inset: auto; margin: 0; width: 224px;
   padding: 6px; overflow-y: auto; color: var(--text-primary); border: var(--line-strong);
-  border-radius: 11px; background: rgb(255 255 255 / 98%); box-shadow: 0 12px 32px rgb(25 31 58 / 15%);
-  backdrop-filter: blur(10px);
+  border-radius: 11px; background: var(--surface); box-shadow: 0 12px 32px rgb(25 31 58 / 15%);
 }
 .diagram-context-menu__title, .diagram-context-menu__hint {
   margin: 0; padding: 6px 9px; color: var(--text-faint); font-size: 11px; font-weight: 650;
@@ -2851,7 +2844,7 @@ onBeforeUnmount(() => {
 }
 .diagram-context-menu hr { border: 0; height: 1px; margin: 5px 4px; background: var(--border); }
 .diagram-context-menu__item {
-  display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 8px; width: 100%;
+  display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; width: 100%;
   min-height: 34px; padding: 6px 9px; color: var(--text-secondary); border: 0; border-radius: 7px;
   outline: none; background: transparent; font: 500 13px/1.2 var(--font-sans); text-align: left;
   cursor: pointer;
