@@ -241,6 +241,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       if (window.pngFailure === 'denied') return native.call(this, blob => setTimeout(() => callback(blob), 400), ...args)
       if (window.pngFailure !== 'late') return native.call(this, callback, ...args)
       const job = window.snapshot++
+      window.peak = Math.max(window.peak, window.snapshot - window.finished.length)
       // Hold the first result until a later snapshot is ready.
       return native.call(this, blob => {
         const done = () => { window.finished.push(job); callback(blob) }
@@ -395,7 +396,9 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       window.pngFailure = mode
       if (mode === 'stall') window.pendingPNG = 0
       if (mode === 'late') {
-        window.snapshot = 0
+        window.savedWorker = window.Worker
+        window.Worker = undefined
+        window.snapshot = window.peak = 0
         window.finished = []
       } else if (mode === 'denied') {
         window.savedWorker = window.Worker
@@ -405,7 +408,11 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     }, mode)
     await load(mixed(mode))
     const fallback = unzipSync(await downloadBytes(zip))
-    if (mode === 'late') assert.ok(await page.evaluate(() => window.finished.indexOf(0) > 0))
+    if (mode === 'late') {
+      assert.ok(await page.evaluate(() => window.finished.indexOf(0) > 0))
+      assert.equal(await page.evaluate(() => window.peak), 2)
+      await page.evaluate(() => { window.Worker = window.savedWorker })
+    }
     if (mode === 'stall') assert.equal(await page.evaluate(() => window.pendingPNG), new Set(syntax).size)
     if (mode === 'denied' && backup) assert.ok(await page.evaluate(() => window.denied > 0))
     assert.deepEqual(Object.values(fallback).map(bytes => Buffer.from(bytes)), standalone)

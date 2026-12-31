@@ -604,13 +604,13 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
   exportingType.value = 'zip'
   batchProgress.value = { current: 1, total: batch.length }
 
-  // Reserve pixels until each snapshot has been written. Never hold more
-  // than 32 MB of small bitmaps or one large bitmap, even on slow downloads.
+  // Encode at most two drawings at a time, writing in document order.
+  // Keep bitmap storage under 32 MB unless one drawing needs more.
   const adjustments: string[] = []
   const queue: { pixels: number; adjusted?: boolean; result: Promise<Awaited<ReturnType<typeof createPngBlob>> | { error: unknown }> }[] = []
-  let reserved = 0, written = 0
+  let written = 0
   async function writeNext() {
-    const { pixels, adjusted, result } = queue.shift()!
+    const { adjusted, result } = queue.shift()!
     const index = indices[written++]
     const { title } = blocks[index]
     try {
@@ -631,14 +631,13 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
     } catch (error) {
       failures.push({ index, title, message: getErrorMessage(error) })
     } finally {
-      reserved -= pixels
       batchProgress.value.current = Math.min(written + 1, batch.length)
     }
   }
   try {
     let started = performance.now()
     for (const [position, diagram] of batch.entries()) {
-      if (queue.length === 4) await writeNext()
+      if (queue.length === 2) await writeNext()
       // Let the progress bar paint during a burst of synchronous canvas snapshots.
       else if (position && !document.hidden && performance.now() - started > 7) {
         const { scheduler } = globalThis as { scheduler?: { yield?: () => Promise<void> } }
@@ -650,9 +649,8 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
         const { exportSvg, dimensions } = await renderMermaidDiagram(diagram.code, palette, direction, sizing, { priority: 'export' })
         const plan = pngPlan(dimensions, scale, padding)
         const pixels = plan.width * plan.height
-        while (!limitError && reserved && reserved + pixels > 8_000_000) await writeNext()
+        if (queue.length && queue[0].pixels + pixels > 8_000_000) await writeNext()
         if (limitError) break
-        reserved += pixels
         const image = thumbnails.value?.imageFor(indices[position], exportSvg)
         const result = createPngBlob(exportSvg, plan.ratio, color, plan.padding, image).catch(error => ({ error }))
         queue.push({ pixels, adjusted: plan.adjusted, result })
