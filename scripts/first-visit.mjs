@@ -108,18 +108,23 @@ await studio(async ({ page, editor, load, node }) => {
   await page.addInitScript(() => {
     const original = Storage.prototype.getItem
     window.libraryReads = 0
+    window.blankShown = false
+    new MutationObserver(records => {
+      for (const record of records) for (const el of record.addedNodes) {
+        if (el instanceof Element && (el.matches('.empty-state.starter') || el.querySelector('.empty-state.starter')))
+          window.blankShown = true
+      }
+    }).observe(document, { childList: true, subtree: true })
     Storage.prototype.getItem = function (key) {
       if (key === 'mermaid-image-studio:documents:v1') window.libraryReads++
       return original.call(this, key)
     }
   })
-  const requests = []
-  page.on('request', request => { if (/\/BlankCanvas(-.*\.js|\.vue)(\?|$)/.test(request.url())) requests.push(request.url()) })
   await reloadSaved(page, reimbursement)
   await node('Mine').waitFor()
   assert.equal(await editor.inputValue(), reimbursement)
   assert.equal(await page.evaluate(() => window.libraryReads), 1)
-  assert.deepEqual(requests, [])
+  assert.equal(await page.evaluate(() => window.blankShown), false)
   await node('Paid').dblclick()
   await page.locator('.inline-node-editor').fill('出纳付款')
   await page.keyboard.press('Enter')

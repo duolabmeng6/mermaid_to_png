@@ -62,6 +62,7 @@ import {
 import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePreviewViewport'
 import type { Component, ToRefs } from 'vue'
 import type { DocumentSettings } from '../utils/workDocuments'
+import BlankCanvas from './BlankCanvas.vue'
 import FlowPaths from './FlowPaths.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
@@ -179,7 +180,6 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
-const BlankCanvas = defineAsyncComponent(() => import('./BlankCanvas.vue'))
 const LinkTargets = defineAsyncComponent(() => import('./LinkTargets.vue'))
 const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
 const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))

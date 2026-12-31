@@ -44,6 +44,14 @@ async function create(title) {
   assert.ok(await dialog.getByLabel('联网后保存至云端').isChecked())
   await click('创建并等待上传', dialog)
   await dialog.waitFor({ state: 'hidden' })
+  // The first blank document may be opened after connectivity is lost.
+  if (title === '保密草稿') {
+    await click('画第一个节点')
+    const name = page.getByLabel('节点名称', { exact: true })
+    await name.fill('核对差旅凭证')
+    await name.press('Enter')
+    await page.locator('.diagram .is-node-editable').filter({ hasText: '核对差旅凭证' }).waitFor()
+  }
   await editor.fill(code)
   await editor.press('Control+s')
   await state('离线 · 待上传')
