@@ -27,6 +27,26 @@ await studio(async ({ page, node, nodes, editor, ready, shot }) => {
         assert.equal(await nodes.count(), 6)
         await shot('starter-pending')
       } finally { engine.resolve() }
+
+      // Shell remains editable without a speculative engine download.
+      await page.waitForLoadState('networkidle')
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } })
+      })
+      const requests = []
+      page.on('request', request => {
+        if (request.url().includes('/mermaid-default-')) requests.push(request.url())
+      })
+      await page.reload()
+      await node('A').waitFor()
+      await page.waitForLoadState('networkidle')
+      assert.deepEqual(requests, [])
+      await node('A').dblclick()
+      const label = page.locator('.inline-node-editor')
+      await label.fill('提交报销申请')
+      await label.press('Enter')
+      await node('A').filter({ hasText: '提交报销申请' }).waitFor()
+      assert.equal(requests.length, 1)
     }
     const source = 'flowchart LR\n    Mine[我的报销单] --> Paid[已支付]'
     await editor.fill(source)

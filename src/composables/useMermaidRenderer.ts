@@ -33,7 +33,7 @@ type Template = Diagram & { id: string }
 const templates = new RenderCache<Template>(12 * 1024 * 1024)
 // Only the bundled example can reuse a pre-rendered SVG. A stored document
 // with different text, theme, layout or font metrics still renders normally.
-function starterPreview(key: string) {
+function starterPreview(key: string, source: string, selectedTheme: MermaidTheme, sizing: NodeSizing) {
   if (import.meta.env.MODE !== 'production' || key !== starter.key || typeof OffscreenCanvas === 'undefined') return
   try {
     const ctx = new OffscreenCanvas(1, 1).getContext('2d')
@@ -46,9 +46,17 @@ function starterPreview(key: string) {
   const { id, svg } = starter
   const result = { id, svg, dimensions: getSvgDimensions(svg) }
   templates.set(key, result, svg.length * 2)
-  // Prepare for the first edit after paint. A failed prefetch can be retried by a real edit.
+  // Keep module evaluation and first layout in separate idle periods.
+  // Only the bundled sample is prepared. A real render takes priority and
+  // still owns the visible SVG, even if this optional work fails.
   whenIdle(() => {
-    if (!engine) import('../utils/mermaidEngine').then(m => engine = m).catch(() => {})
+    if (!engine) import('../utils/mermaidEngine').then(m => {
+      whenIdle(() => {
+        if (engine) return
+        engine = m
+        void renderQueue.enqueue(() => renderDiagram(source, selectedTheme, sizing)).catch(() => {})
+      })
+    }).catch(() => {})
   })
   return result
 }
@@ -152,7 +160,7 @@ export function useMermaidRenderer(
       // tear down the previous SVG and its controls before replacing them.
       if (empty) { isRendering.value = false; return }
       const key = renderKey(source, selectedTheme, selectedLayout, readDiagramAppearance(sizing))
-      const hit = canReuse(source) && (templates.get(key) ?? (!previous.length && starterPreview(key)))
+      const hit = canReuse(source) && (templates.get(key) ?? (!previous.length && starterPreview(key, source, selectedTheme, sizing)))
       if (hit) return publish(materialize(hit, true))
 
       const controller = new AbortController()
