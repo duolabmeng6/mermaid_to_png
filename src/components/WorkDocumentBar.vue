@@ -122,8 +122,9 @@ watch(thumbnails, enabled => {
   catch { /* The toggle still works for this session. */ }
 })
 const choosing = ref(false)
-const picked = shallowRef<import('../types/diagram').DiagramExample>()
-const templateId = ref('blank')
+const blank = documentTemplates[0]
+const picked = shallowRef(blank)
+const builtIn = computed(() => documentTemplates.includes(picked.value))
 const customTitle = ref(false)
 const actions = { match: '这份文档已存在', preview: '查看文档', create: '新建文档', rename: '重命名文档', remove: '移到回收站',
   clear: '清空本地文档', purge: '永久删除', empty: '清空回收站' }
@@ -376,10 +377,8 @@ const office = [
   B -->|否| E[补充材料] --> A`,
 }))
 function chooseTemplate(example: typeof office[number]) {
-  if (title.value === availableTitle(library.value.documents, picked.value?.name ?? '未命名文档'))
-    title.value = availableTitle(library.value.documents, example.name)
   picked.value = example
-  templateId.value = 'custom'
+  if (!customTitle.value) title.value = availableTitle(library.value.documents, example === blank ? '未命名文档' : example.name)
 }
 const suggested = computed(() => aiSource.value
   ? availableTitle(library.value.documents, assistantDocumentTitle(aiSource.value))
@@ -390,8 +389,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   actionError.value = ''
   action.value = next
   target.value = document
-  picked.value = undefined
-  templateId.value = 'blank'
+  picked.value = blank
   customTitle.value = false
   createInCloud.value = next === 'create' && !!destination.value && sync.directory.defaults.value.createInCloud
   title.value = document?.title ?? suggested.value ?? availableTitle(library.value.documents, '未命名文档')
@@ -425,7 +423,7 @@ async function submitAction() {
     return
   }
   if (action.value === 'match') return resolveImport(false)
-  const source = aiSource.value ?? picked.value?.code
+  const source = aiSource.value ?? (builtIn.value ? undefined : picked.value.code)
   let account: string | undefined
   if (action.value === 'create' && createInCloud.value && destination.value) {
     const selected = destination.value
@@ -443,7 +441,7 @@ async function submitAction() {
   function applyAction() {
     switch (action.value) {
       case 'create': return source ? documents.createFromDiagram(source, title.value, { account })
-        : newDocument(title.value, templateId.value, account, !customTitle.value)
+        : newDocument(title.value, picked.value.id, account, !customTitle.value)
       case 'clear': return clearDocuments()
       case 'empty': return emptyTrash()
       case 'remove': return id && removeDocument(id)
@@ -468,7 +466,7 @@ async function submitAction() {
   if (action.value === 'clear') emit('cleared', count)
   if (action.value === 'preview' || action.value === 'create' || action.value === 'clear') manager.value?.close()
   if (action.value !== 'create') return
-  if (!source && templateId.value === 'blank') emit('blankCreated')
+  if (!source && picked.value === blank) emit('blankCreated')
   if (account && account === connection.value?.account && readyForCloud.value) void saveToCloud()
   else if (account) emit('imported', '已保存到本地，连接原目录后自动上传')
   else if (source) emit('imported', '已另存为「' + active.value?.title + '」，保存在本地')
@@ -698,7 +696,7 @@ async function submitAction() {
           <fieldset v-else-if="action === 'create'">
             <legend>初始内容</legend>
             <label v-for="item in documentTemplates" :key="item.id">
-              <input v-model="templateId" @change="picked = undefined" type="radio" name="template" :value="item.id" class="visually-hidden" />
+              <input :checked="picked === item" @change="chooseTemplate(item)" type="radio" name="template" :value="item.id" class="visually-hidden" />
               <component :is="templateIcons[item.id]" :size="18" aria-hidden="true" />{{ item.name }}
             </label>
             <div class="office" role="group" aria-label="办公流程">
@@ -710,7 +708,7 @@ async function submitAction() {
               <button type="button" class="pick-template" @click="openIntake('table')"><Table2 :size="15" />表格转流程图</button>
               <button type="button" class="pick-template" @click="openIntake('screenshot')"><ImagePlus :size="15" />截图识别</button>
             </div>
-            <span v-if="picked" class="chosen-template">已选模板 · {{ picked.name }}</span>
+            <span v-if="!builtIn" class="chosen-template">已选模板 · {{ picked.name }}</span>
           </fieldset>
           <p v-if="action === 'create' && !destination" class="details">保存位置 · 当前浏览器。跨电脑编辑可在系统设置中连接 WebDAV。</p>
           <label v-if="action === 'create' && destination" class="cloud-choice">
