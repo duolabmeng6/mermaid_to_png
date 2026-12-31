@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { Copy, Download, ListChecks } from '@lucide/vue'
 import { useSopDraft } from '../composables/useSopDraft'
 import { makeSop, sopHeadings, sopMarkdown } from '../utils/flowSop'
@@ -19,23 +19,31 @@ const working = ref(false)
 const locked = computed(() => working.value || waiting.value || confirming.value)
 async function discard() {
   working.value = true
+  message.value = ''
   try { await flush(true) }
   finally { working.value = false }
 }
 const message = ref('')
-const fallback = ref('')
+const source = computed(() => sopMarkdown(doc, notes.value))
+const manual = ref<HTMLTextAreaElement>()
+const copyButton = ref<HTMLButtonElement>()
+const fallback = ref(false)
 const base = computed(() => downloadBase(doc.title, '流程', 200) + '-SOP')
 function markdown() {
-  saveBlob(new Blob([sopMarkdown(doc, notes.value)], { type: 'text/markdown;charset=utf-8' }), base.value + '.md')
+  saveBlob(new Blob([source.value], { type: 'text/markdown;charset=utf-8' }), base.value + '.md')
 }
 async function copy() {
-  const content = sopMarkdown(doc, notes.value)
+  const content = source.value
+  message.value = ''
   try {
     await navigator.clipboard.writeText(content)
-    message.value = '已复制 Markdown'
+    fallback.value = false
+    if (content === source.value) message.value = '已复制 Markdown'
   } catch {
-    fallback.value = content
-    message.value = '浏览器没有允许自动复制，请在文本框中手动复制。'
+    fallback.value = true
+    await nextTick()
+    manual.value?.focus()
+    manual.value?.select()
   }
 }
 async function word() {
@@ -62,7 +70,7 @@ async function word() {
     <div class="draft" v-if="draft || dirty || error" role="status">
       <span v-if="error">本机草稿未保存。请先下载文件，检查空间或其他标签页的改动。</span>
       <span v-else-if="confirming">放弃填写内容并恢复默认值？</span>
-      <span v-else-if="waiting">这张图有一份本机草稿，可恢复上次填写的内容。</span>
+      <span v-else-if="waiting">这张图有本机草稿。当前复制和下载不含草稿，恢复后可继续填写。</span>
       <span v-else>{{ dirty ? '正在保存草稿…' : '草稿已保存在此浏览器' }}<template v-if="skipped"> · {{ skipped }} 个步骤已更改或移除，未套用旧内容</template></span>
       <template v-if="confirming">
         <button type="button" :disabled="working" @click="confirming = false">取消</button>
@@ -70,10 +78,10 @@ async function word() {
       </template>
       <template v-else>
         <button type="button" :disabled="working" @click="confirming = true">放弃草稿</button>
-        <button v-if="waiting" type="button" class="restore" :disabled="working" @click="restore">恢复草稿</button>
+        <button v-if="waiting" type="button" class="restore" :disabled="working" @click="message = ''; restore()">恢复草稿</button>
       </template>
     </div>
-    <div class="editor" @input="changed">
+    <div class="editor" @input="message = ''; changed($event)">
       <aside>
         <strong><ListChecks :size="18" />标准操作流程</strong>
         <p>按流程生成执行表。可以直接在右侧填写每一步的负责人和操作说明。</p>
@@ -104,14 +112,14 @@ async function word() {
           </div>
         </article>
         <template v-else>
-          <button type="button" class="button button--secondary" @click="fallback = ''; message = ''">返回表格</button>
-          <textarea readonly aria-label="手动复制 Markdown" :value="fallback" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
+          <button type="button" class="button button--secondary" @click="fallback = false; copyButton?.focus()">返回表格</button>
+          <textarea ref="manual" readonly aria-label="手动复制 Markdown" :value="source" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
         </template>
       </div>
     </div>
     <footer>
-      <span role="status">{{ message || '填写 SOP 不会修改流程图。' }}</span>
-      <button class="button button--secondary" :disabled="working" @click="copy"><Copy :size="15" />复制 Markdown</button>
+      <span role="status">{{ message || (fallback ? '浏览器未允许自动复制，请在文本框中手动复制。' : '填写 SOP 不会修改流程图。') }}</span>
+      <button ref="copyButton" class="button button--secondary" :disabled="working" @click="copy"><Copy :size="15" />复制 Markdown</button>
       <button class="button button--secondary" :disabled="working" @click="markdown">下载 Markdown</button>
       <button class="button button--primary" :disabled="working" @click="word"><Download :size="15" />{{ working ? '正在生成…' : '下载 Word' }}</button>
     </footer>
