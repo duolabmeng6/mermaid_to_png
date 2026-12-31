@@ -119,6 +119,39 @@ await studio(async ({ page, button, shot }) => {
   assert.match(await steps.last().innerText(), /7 个节点、7 条连线/)
   assert.match(await panel.innerText(), /虚线连回/)
   await shot('help-expense')
+  const keys = button('快捷键')
+  const guide = panel.locator('.guides')
+  const words = await field.inputValue()
+  const scrolled = await guide.evaluate(el => {
+    const viewport = el.parentElement
+    viewport.scrollTop = 30
+    return viewport.scrollTop
+  })
+  await keys.click()
+  await panel.locator('kbd').first().waitFor({ timeout: 2500 })
+  assert.ok(!await field.isVisible())
+  const last = panel.locator('dd').last()
+  const inView = el => {
+    const box = el.closest('.shortcut-help__panel').getBoundingClientRect()
+    const row = el.getBoundingClientRect()
+    return row.top >= box.top && row.bottom <= box.bottom
+  }
+  assert.ok(await last.evaluate(inView))
+  await help.click()
+  await field.and(page.locator(':focus')).waitFor()
+  assert.equal(await field.inputValue(), words)
+  assert.equal(await steps.count(), 6)
+  assert.equal(await guide.evaluate(el => el.parentElement.scrollTop), scrolled)
+  await keys.click()
+  await keys.click()
+  await panel.waitFor({ state: 'hidden' })
+  await keys.press('Enter')
+  await panel.locator('kbd').first().waitFor()
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  assert.ok(await keys.evaluate(el => el === document.activeElement))
+  await help.click()
+  await field.and(page.locator(':focus')).waitFor()
   for (const [query, expected] of [
     ['演练 回放', '未走分支'],
     ['AI 对比图形', '生成修改预览'],
@@ -147,9 +180,15 @@ await studio(async ({ page, button, shot }) => {
   }
   await field.fill('不存在的问法xyz')
   await panel.getByText(/没有匹配的问题/).waitFor()
-  // Escape in a native search field clears its value before closing a popover.
-  await field.fill('')
+  await page.keyboard.press('Escape')
+  assert.equal(await field.inputValue(), '')
   await panel.getByText('从零画报销审批，驳回后重新提交').waitFor()
+  const articles = panel.locator('.help-articles')
+  await articles.evaluate(el => { el.scrollTop = el.scrollHeight })
+  assert.ok(await field.evaluate(inView))
+  await page.keyboard.insertText('驳回')
+  await page.waitForFunction(() => document.querySelector('.help-articles').scrollTop === 0)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
   await button('画流程图').click()

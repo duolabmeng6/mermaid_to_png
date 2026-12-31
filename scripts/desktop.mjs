@@ -23,6 +23,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
       await page.setViewportSize(screen)
       const initial = await stage.boundingBox()
       await keyHelp.click()
+      await sheet.locator('kbd').first().waitFor()
       const bounds = await sheet.boundingBox()
       assert.ok(
         bounds &&
