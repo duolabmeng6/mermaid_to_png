@@ -1,28 +1,28 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { DavSync } from '../composables/useDavSync'
 
 const props = defineProps<{ sync: DavSync }>()
-const { titles, directory, connection } = props.sync
+const { titles, directory } = props.sync
+const { available } = directory
 const { unknown } = titles
-const running = ref(false)
+const task = shallowRef<AbortController>()
 const skipped = ref(new Set<string>())
 const remaining = computed(() => unknown.value.filter(item => !skipped.value.has(item.name)))
-let task: AbortController | undefined
 function cancel() {
-  task?.abort()
-  task = undefined
-  running.value = false
+  task.value?.abort()
+  task.value = undefined
 }
-watch([connection, directory.entries], () => { cancel(); skipped.value.clear() })
+// A failure from either worker can pause the entire directory. Stop before
+// another queued GET can start, including while the device is going offline.
+watch([available, directory.entries], () => { cancel(); skipped.value.clear() }, { flush: 'sync' })
 onBeforeUnmount(cancel)
 async function lookup() {
-  const session = connection.value
-  if (!session || running.value) return
+  const session = available.value
+  if (!session || task.value) return
   if (!remaining.value.length) skipped.value.clear()
   const list = remaining.value.slice(0, 10)
-  const controller = task = new AbortController()
-  running.value = true
+  const controller = task.value = new AbortController()
   async function worker() {
     while (list.length && !controller.signal.aborted) {
       const entry = list.shift()!
@@ -32,20 +32,20 @@ async function lookup() {
       } catch (error) {
         if (controller.signal.aborted) return
         skipped.value.add(entry.name)
-        if (directory.handleFailure(session!, error)) { cancel(); return }
+        directory.handleFailure(session!, error)
       }
     }
   }
   try { await Promise.all([worker(), worker()]) }
-  finally { if (task === controller) cancel() }
+  finally { if (task.value === controller) cancel() }
 }
 </script>
 
 <template>
-  <div v-if="unknown.length || running" class="lookup" role="status">
+  <div v-if="unknown.length || task" class="lookup" role="status">
     <span>{{ skipped.size ? skipped.size + ' 份未能读取' : '已查文件名和已知标题' }}</span>
-    <button v-if="running" type="button" @click="cancel">停止读取</button>
-    <button v-else type="button" :disabled="!sync.canRequest.value" aria-label="读取远端标题"
+    <button v-if="task" type="button" @click="cancel">停止读取</button>
+    <button v-else type="button" :disabled="!available" aria-label="读取远端标题"
       title="仅读取本目录中的文档以匹配标题，每批最多 10 份，不会导入或修改文件" @click="lookup">
       {{ remaining.length ? '读取标题 · ' + Math.min(10, remaining.length) + ' 份' : '重试' }}
     </button>

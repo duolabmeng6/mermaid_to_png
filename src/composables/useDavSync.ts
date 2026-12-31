@@ -43,7 +43,7 @@ function linked(account: string, name: string, digest: string, auto = true): Dav
 export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'success' | 'error') => void) {
   const { active, library, findDocument, applySync, temporary } = docs
   const directory = useDavDirectory(reconnect)
-  const { connection, online, retrying, canRequest } = directory
+  const { connection, online, retrying, canRequest, available } = directory
   const timers = new Map<string, number>()
   const scheduled = new Map<string, string>()
   const jobs = shallowReactive(new Map<string, AbortController>())
@@ -239,7 +239,6 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
 
   // Only resume requested creations, never ordinary local documents. Existing
   // remote files are protected by the listing check plus If-None-Match: *.
-  const available = computed(() => canRequest.value && !retrying.value ? connection.value : undefined)
   watch(available, async session => {
     if (!session || temporary.value) return
     const waiting = library.value.documents.filter(doc => doc.pendingUpload === session.account)

@@ -22,6 +22,9 @@ export function useDavDirectory(onRecovered: () => void) {
   })
   // Keep the HTTP transport out of local-only sessions. It is never persisted.
   const connection = shallowRef<DavSession & { client: typeof import('../utils/webDav') }>()
+  // Manual recovery can run between probes. Background reads and uploads
+  // share one session and stop together while the directory reconnects.
+  const available = computed(() => canRequest.value && !retrying.value ? connection.value : undefined)
   const expired = shallowRef(false)
   const entries = shallowRef<DavEntry[]>([])
   const hasSettings = shallowRef(false)
@@ -282,7 +285,7 @@ export function useDavDirectory(onRecovered: () => void) {
     window.removeEventListener('offline', networkChanged)
   })
 
-  return { connection, entries, hasSettings, connect, disconnect, expired, handleFailure, refresh, invalidate,
+  return { connection, available, entries, hasSettings, connect, disconnect, expired, handleFailure, refresh, invalidate,
     online, canRequest, retrying, retryText, retryReason, retryNow, verified,
     profile, defaults, setCreateInCloud, saving, restoring, remember, forget, warning,
     isFresh: () => retrying.value || restoring.value || performance.now() - readAt < 10_000 }

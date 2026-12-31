@@ -19,14 +19,13 @@ const changed = '配置已变化，请重新核对后再操作。'
 
 export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: ShallowRef<AiSettings | null>,
   notify: (message: string, type: 'success' | 'error') => void) {
-  const { connection, defaults, hasSettings, retrying, canRequest } = directory
+  const { connection, defaults, hasSettings, available } = directory
   const { systemPrompt, refresh } = useAiPrompt()
   const link = shallowRef(configLink(''))
   const busy = shallowRef<Action | 'auto'>()
   const review = shallowRef<Review>()
   const status = shallowRef('')
   const warning = shallowRef(false)
-  const available = computed(() => !!connection.value && canRequest.value && !retrying.value)
   const local = computed(() => systemConfig(ai.value, systemPrompt.value, defaults.value.createInCloud, link.value.includeKey))
   const hasKey = computed(() => !!ai.value?.remember && !!ai.value?.apiKey)
   let timer: number | undefined
@@ -66,8 +65,8 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
     } catch (e) { message((e as Error).message, true) }
   }
   async function transfer(intent: Action | 'auto', approved?: Review) {
-    const session = connection.value
-    if (!session || !available.value || busy.value || (review.value && !approved)) return
+    const session = available.value
+    if (!session || busy.value || (review.value && !approved)) return
     const prefs = link.value
     const auto = intent === 'auto'
     if (auto && !prefs.automatic) return

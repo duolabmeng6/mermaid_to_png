@@ -3,7 +3,7 @@ import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
-import { app, base, calls, files, options, password, pauseNext, server, store, storeDoc, metaName, username } from './dav-fixture.mjs'
+import { app, base, calls, files, options, password, pauseNext, requests, server, store, storeDoc, metaName, username } from './dav-fixture.mjs'
 
 const browser = await launch()
 const key = 'mermaid-image-studio:documents:v1'
@@ -232,6 +232,32 @@ try {
   for (const secret of [base, username, password, credential]) assert.ok(secret && !archive.includes(secret))
   await click('关闭文档管理', manager)
   console.log('Manager · large remote and local lists scroll to last item and search every row OK')
+
+  // A title lookup may start two requests, but a Retry-After response
+  // from either must stop the rest of the ten-file batch immediately.
+  await open()
+  await search.fill('异地改名')
+  await picker.getByText('已知名称中暂无匹配').waitFor()
+  const titlesButton = picker.getByRole('button', { name: '读取远端标题' })
+  const startRead = requests.length
+  options.unavailable = 429
+  options.retryAfter = '3'
+  try {
+    await titlesButton.click()
+    await picker.getByText(/后自动重连/).waitFor()
+    await titlesButton.waitFor()
+    assert.ok(await titlesButton.isDisabled())
+    const batchReads = requests.slice(startRead).filter(r => r.method === 'GET' && r.name.endsWith('.mermaid-studio.json'))
+    assert.ok(batchReads.length >= 1 && batchReads.length <= 2, 'Title reads after rate limit: ' + batchReads.length)
+  } finally {
+    options.unavailable = 0
+    options.retryAfter = ''
+  }
+  await picker.getByRole('button', { name: '刷新远端列表' }).waitFor()
+  await titlesButton.click({ trial: true })
+  await search.press('Escape')
+  await closed()
+  console.log('Picker · Retry-After stops both title workers, the next batch requires an explicit click OK')
 
   storeDoc(filename('损坏文件'), doc('损坏文件'))
   files.set(metaName(filename('损坏文件')), { source: 'not JSON', etag: '"broken"' })
