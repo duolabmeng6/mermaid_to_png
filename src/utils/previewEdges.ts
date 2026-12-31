@@ -11,11 +11,15 @@ export interface EdgeTarget {
 // releases its entries without a second scan to remove interaction metadata.
 const targets = new WeakMap<SVGElement, EdgeTarget>()
 
-export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, boolean>, caption: (id: string) => string) {
+export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, SVGGElement | null>, caption: (id: string) => string) {
   const labels = new Map<string, SVGGElement>()
   for (const label of diagram.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id], .edgeLabel[data-id]')) {
     if (label.textContent?.trim()) labels.set(label.dataset.id!, label.closest('g.edgeLabel') ?? label)
   }
+  const handle = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  handle.classList.add('edge-hit-area')
+  handle.tabIndex = 0
+  handle.setAttribute('role', 'button')
   const groups = new Map<string, Array<{ path: SVGPathElement; edge: FlowchartEdge }>>()
   const paths = diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight)')
   for (const path of paths) {
@@ -39,12 +43,9 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
       edge.occurrence = occurrence
       edge.parallelCount = group.length
       edge.renderedCount = paths.length
-      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      const hit = handle.cloneNode() as SVGPathElement
       hit.setAttribute('d', path.getAttribute('d') ?? '')
       if (path.hasAttribute('transform')) hit.setAttribute('transform', path.getAttribute('transform')!)
-      hit.classList.add('edge-hit-area')
-      hit.tabIndex = 0
-      hit.setAttribute('role', 'button')
       const count = group.length > 1 ? '；第 ' + (occurrence + 1) + ' 条同向连线' : ''
       const label = labels.get(path.dataset.id ?? '') ?? labels.get(path.id)
       const text = label?.textContent?.trim()

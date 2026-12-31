@@ -1576,19 +1576,16 @@ function releasePreviewInteractions() {
 }
 
 function prepareEditableNodes() {
-  const nodes = diagramElement.value?.querySelectorAll<SVGGElement>('g.node[id], g.rough-node[id], g.node[data-id], g.mindmap-node[data-id]') ?? []
+  const canvas = diagramElement.value
   const mindmap = isMindmapDiagram.value
-  const candidates = Array.from(nodes, (node, index) => ({
-    node,
-    nodeId: mindmap
-      ? (node.id ? getMindmapNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id) : `node_${index}`)
-      : (node.dataset.id ?? getFlowchartNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id)),
-  }))
+  const nodes = canvas?.querySelectorAll<SVGGElement>('g.node[id], g.rough-node[id], g.node[data-id], g.mindmap-node[data-id]')
+  const ids = indexFlowchartNodes(nodes ?? [], (node, index) => mindmap
+    ? (node.id ? getMindmapNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id) : 'node_' + index)
+    : node.dataset.id ?? getFlowchartNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id))
   const prepared = new Map<string, EditableNode>()
-  const ids = indexFlowchartNodes(candidates.flatMap(({ nodeId }) => nodeId ? [nodeId] : []))
-  const ranges = mindmap ? null : flowchartLabelRanges(props.activeDiagramCode, new Set(ids.keys()))
-  for (const { node, nodeId } of candidates) {
-    if (!nodeId || !ids.get(nodeId) || node.closest('a') || (!mindmap && !isEditableFlowchartNodeId(nodeId))) continue
+  const ranges = mindmap ? null : flowchartLabelRanges(props.activeDiagramCode, ids)
+  for (const [nodeId, node] of ids) {
+    if (!node || node.closest('a') || (!mindmap && !isEditableFlowchartNodeId(nodeId))) continue
     // Reuse the parsed location for every click until this SVG is replaced.
     const range = mindmap ? mindmapNodeOptions.value[getMindmapNodeIndexFromDomId(nodeId) ?? -1] : ranges?.get(nodeId)
     if (!range) continue
@@ -1608,12 +1605,12 @@ function prepareEditableNodes() {
     }
   }
   // A static image role can hide interactive descendants in accessibility trees.
-  if (prepared.size) diagramElement.value?.querySelector('svg')?.setAttribute('role', 'group')
+  if (prepared.size) canvas?.querySelector('svg')?.setAttribute('role', 'group')
   editableNodes.value = prepared
   for (const id of selectedNodeIds) if (!prepared.has(id)) selectedNodeIds.delete(id)
-  if (!mindmap && diagramElement.value) {
-    for (const id of ids.keys()) if (!prepared.has(id)) ids.set(id, false)
-    prepareEditableEdges(diagramElement.value, ids, id => prepared.get(id)?.label.trim() || id)
+  if (!mindmap && canvas) {
+    for (const id of ids.keys()) if (!prepared.has(id)) ids.set(id, null)
+    prepareEditableEdges(canvas, ids, id => prepared.get(id)?.label.trim() || id)
   }
   preparedDiagramCode = props.activeDiagramCode
 }

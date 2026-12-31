@@ -52,16 +52,21 @@ export function getFlowchartNodeIdFromDomId(svgId: string, nodeDomId: string): s
   return nodeDomId.slice(prefix.length).match(/^(.+)-\d+$/)?.[1] ?? null
 }
 
-// A duplicate ID makes any pair containing it ambiguous.
-export function indexFlowchartNodes(ids: readonly string[]) {
-  const unique = new Map<string, boolean>()
-  for (const id of ids) unique.set(id, !unique.has(id))
+// Keep an ambiguous ID in the index. An edge whose name also has a
+// different, valid split must still be rejected rather than edited by mistake.
+export function indexFlowchartNodes<T>(nodes: Iterable<T>, identify: (node: T, index: number) => string | null = String) {
+  const unique = new Map<string, T | null>()
+  let index = 0
+  for (const node of nodes) {
+    const id = identify(node, index++)
+    if (id) unique.set(id, unique.has(id) ? null : node)
+  }
   return unique
 }
 
-export function getFlowchartEdgeFromDomId(
+export function getFlowchartEdgeFromDomId<T>(
   edgeDomId: string,
-  nodeIds: string[] | ReadonlyMap<string, boolean>,
+  nodeIds: string[] | ReadonlyMap<string, T | null>,
 ): FlowchartEdge | null {
   const body = edgeDomId.match(/(?:^|-)L[_-](.+)[_-]\d+$/)?.[1]
   if (!body) return null
@@ -275,7 +280,7 @@ export function flowchartForms(source: string) {
   return forms
 }
 
-export function flowchartLabelRanges(source: string, ids: ReadonlySet<string>) {
+export function flowchartLabelRanges(source: string, ids: Pick<ReadonlySet<string>, 'has'>) {
   const ranges = new Map<string, NodeLabelRange>()
   // Callers may mutate their copy. Never expose the cached parser objects.
   for (const [id, { range }] of flowchart(source).nodes) if (ids.has(id)) ranges.set(id, { ...range })

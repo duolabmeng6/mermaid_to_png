@@ -51,6 +51,8 @@ it('含分隔符、重名、自环的 SVG 边与穷举唯一匹配一致', async
       expect(getFlowchartEdgeFromDomId('L_' + body + '_0', indexFlowchartNodes(ids))).toEqual(
         matches.length === 1 ? matches[0] : null,
       )
+      const elements = indexFlowchartNodes(ids.map(key => ({ key })), node => node.key)
+      expect(getFlowchartEdgeFromDomId('L_' + body + '_0', elements)).toEqual(matches.length === 1 ? matches[0] : null)
     }),
     { numRuns: 1000 },
   )

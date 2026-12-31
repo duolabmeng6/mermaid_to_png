@@ -112,7 +112,7 @@ export function restoreNodeAppearances(original: string, generated: string, from
   const local = readBlock(original)
   const target = readBlock(generated)
   const matches = !fromScratch && local.styles.size
-    ? flowchartLabelRanges(generated, new Set(local.styles.keys())) : new Map()
+    ? flowchartLabelRanges(generated, local.styles) : new Map()
   for (const [id, value] of local.styles) if (matches.has(id)) target.styles.set(id, value)
   return { kept: matches.size, total: local.styles.size,
     source: matches.size ? writeBlock(target) : generated, oldBase: local.base, newBase: target.base }

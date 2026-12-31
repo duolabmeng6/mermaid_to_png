@@ -61,7 +61,7 @@ export function restoreAnnotations(original: string, generated: string) {
     for (const { nodeId, annotation } of flowEntries(local)) notes.set(nodeId, annotation)
     total = notes.size
     if (total) {
-      const matches = flowchartLabelRanges(result, new Set(notes.keys()))
+      const matches = flowchartLabelRanges(result, notes)
       for (const [id, annotation] of notes) {
         if (!matches.has(id)) continue
         result = updateFlowchartNodeAnnotation(result, id, annotation)
