@@ -42,6 +42,8 @@ export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? '/mermaid_to_png/' : '/',
   plugins: [vue(), svgRegistry, mode !== 'offline' && diagramAssets()],
   build: {
+    // Supported desktop browsers preload native modules. Start from the workspace itself.
+    modulePreload: { polyfill: false },
     // Keep the editor entry under budget without changing the standalone HTML.
     rolldownOptions: mode === 'offline' ? {} : {
       output: {
@@ -50,7 +52,7 @@ export default defineConfig(({ mode }) => ({
             // Keep Vue and compression shared with optional tools. A separate
             // group keeps the dynamic import helper out of the engine.
             { name: 'runtime', test: /\/(@vue|fflate)\/|vite\/preload-helper\.js$/, priority: 30 },
-            { name: 'workspace', test: /\/src\/App\.vue/, priority: 20 },
+            { name: 'workspace', test: /\/src\/(?:App\.vue|main\.ts)|\/index\.html$/, priority: 20 },
             // Merge the static dependencies of the default Mermaid 13 pipeline.
             // Other diagrams and hand-drawn styling stay lazy.
             {
