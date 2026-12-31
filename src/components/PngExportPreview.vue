@@ -89,7 +89,7 @@ function prepareImage() {
 }
 function png(ratio: number, padding: PngPadding) {
   prepareImage()
-  return createPngBlob(props.svg, ratio, props.backgroundColor, padding, { image: raster })
+  return createPngBlob(props.svg, ratio, props.backgroundColor, padding, raster)
 }
 function prepare() {
   cancelPrepare()

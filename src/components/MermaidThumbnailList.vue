@@ -122,7 +122,6 @@ function prepareZip(scale: PngScale, padding: PngPadding, delay?: number) {
   clearTimeout(pending)
   if (delay === undefined || props.isExporting || !HTMLCanvasElement.prototype.toBlob) return
   const sources = keys.value, color = props.backgroundColor
-  let canvas: HTMLCanvasElement | undefined
   let index = 0, remaining = 8_000_000
   function next() {
     if (document.hidden || props.isExporting || keys.value !== sources || props.backgroundColor !== color) return
@@ -134,8 +133,7 @@ function prepareZip(scale: PngScale, padding: PngPadding, delay?: number) {
       const plan = pngPlan(getSvgDimensions(svg), scale, padding)
       remaining -= plan.width * plan.height
       if (remaining < 0) return
-      canvas ??= document.createElement('canvas')
-      void createPngBlob(svg, plan.ratio, color, plan.padding, { canvas, image }).catch(() => {})
+      void createPngBlob(svg, plan.ratio, color, plan.padding, image).catch(() => {})
       if (++index < Math.min(4, sources.length)) pending = window.setTimeout(next, 0)
     } catch { /* Report size errors only during export. */ }
   }

@@ -100,6 +100,31 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   const other = await download(link)
   assert.deepEqual(dimensions(other), dimensions(original))
   assert.ok(!other.equals(original), 'different chart with the same size must render its own labels')
+  // Chromium's idle encoder can stay pending for seconds during continuous
+  // interaction. Hold its callback until the other preset is visible.
+  const backup = await page.evaluate(() =>
+    typeof Worker === 'function' && typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function' &&
+    !!new OffscreenCanvas(1, 1).getContext('bitmaprenderer'))
+  if (backup) {
+    await page.evaluate(() => {
+      const native = HTMLCanvasElement.prototype.toBlob
+      HTMLCanvasElement.prototype.toBlob = function (done, ...args) {
+        HTMLCanvasElement.prototype.toBlob = native
+        window.slowExport = true
+        native.call(this, blob => { window.releasePreview = () => done(blob) }, ...args)
+      }
+    })
+    await dialog.getByRole('button', { name: '微信分享', exact: true }).click()
+    await page.waitForFunction(() => window.slowExport)
+    await link.waitFor({ timeout: 3000 })
+    const share = await download(link)
+    assert.deepEqual(dimensions(share), pixels(viewport, 2, 16))
+    await dialog.getByRole('button', { name: 'PPT', exact: true }).click()
+    await link.waitFor()
+    await page.waitForFunction(() => window.releasePreview)
+    await page.evaluate(() => window.releasePreview())
+    assert.deepEqual(await download(link), other)
+  }
   await close()
   for (const config of ['---\nconfig:\n  htmlLabels: true\n---', '%%{init: {"htmlLabels":true}}%%']) {
     const source = config + '\nflowchart LR\n  A["发货<br/>复核"] -->|申报| B[退回]'
@@ -210,9 +235,14 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     const native = HTMLCanvasElement.prototype.toBlob
     HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
       window.encodes++
+      if (window.pngFailure === 'stall') {
+        window.pendingPNG++
+        return
+      }
+      if (window.pngFailure === 'denied') return native.call(this, blob => setTimeout(() => callback(blob), 400), ...args)
       if (window.pngFailure !== 'late') return native.call(this, callback, ...args)
       const job = window.snapshot++
-      // Hold the first result until a later snapshot from this canvas is ready.
+      // Hold the first result until a later snapshot is ready.
       return native.call(this, blob => {
         const done = () => { window.finished.push(job); callback(blob) }
         if (!job && !window.finished.length) window.held = done
@@ -293,9 +323,8 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     endOnFailure: true,
   })
   console.log('Reopened PNG, isolated DOM IDs and shared ZIP bytes OK')
-  // A cold batch reuses its drawing surface. Equal-size transparent
-  // images must not retain pixels from another entry, and simultaneous
-  // requests for the same diagram must share one encoding.
+  // Equal-size transparent images must not retain pixels from another entry.
+  // Simultaneous requests for the same diagram must share one encoding.
   const shapes = ['圆形', '菱形', '圆形', '矩形', '宽矩形']
   const syntax = ['A((甲))', 'A{乙}', 'A((甲))', 'A[甲]', 'A[较长的内容]']
   const mixed = (prefix) => syntax.map((shape, i) =>
@@ -349,20 +378,24 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   console.log('Cold transparent batch matches standalone PNGs and coalesces duplicate diagrams')
   // Complete snapshots out of order, then block or disable workers entirely.
   // Every entry must still have the original pixels and source order.
-  for (const mode of ['late', 'denied', 'unsupported']) {
+  for (const mode of ['late', ...(backup ? ['stall'] : []), 'denied', 'unsupported']) {
     await page.evaluate(mode => {
       window.pngFailure = mode
+      if (mode === 'stall') window.pendingPNG = 0
       if (mode === 'late') {
         window.snapshot = 0
         window.finished = []
       } else if (mode === 'denied') {
         window.savedWorker = window.Worker
-        window.Worker = class { constructor() { throw new DOMException('Denied', 'SecurityError') } }
+        window.denied = 0
+        window.Worker = class { constructor() { window.denied++; throw new DOMException('Denied', 'SecurityError') } }
       } else if (mode === 'unsupported') window.Worker = undefined
     }, mode)
     await load(mixed(mode))
     const fallback = unzipSync(await download(zip))
     if (mode === 'late') assert.ok(await page.evaluate(() => window.finished.indexOf(0) > 0))
+    if (mode === 'stall') assert.equal(await page.evaluate(() => window.pendingPNG), new Set(syntax).size)
+    if (mode === 'denied' && backup) assert.ok(await page.evaluate(() => window.denied > 0))
     assert.deepEqual(Object.values(fallback).map(bytes => Buffer.from(bytes)), standalone)
   }
   await page.evaluate(() => {

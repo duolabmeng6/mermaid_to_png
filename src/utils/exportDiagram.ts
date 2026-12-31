@@ -1,3 +1,4 @@
+import PngWorker from './png.worker?worker&inline'
 import { metadataId } from './editableImage'
 import { Zip, ZipPassThrough } from 'fflate'
 import { downloadBase } from './exportNames'
@@ -149,7 +150,7 @@ const encoding = new Map<string, Promise<Png>>()
 
 export async function createPngBlob(
   svg: string, scale: number, background: string, padding: PngPadding = 0,
-  prepared?: { canvas?: HTMLCanvasElement; image?: HTMLImageElement | Promise<HTMLImageElement> },
+  prepared?: HTMLImageElement | Promise<HTMLImageElement>,
 ) {
   const key = `${scale}:${padding}:${background}\0${svg}`
   const { blob, size } = pngCache.get(key) ?? await (encoding.get(key) ?? start())
@@ -165,35 +166,30 @@ export async function createPngBlob(
     // Thumbnails and standalone PNGs decode the same full-size SVG.
     const dimensions = getSvgDimensions(svg)
     const size = calculateCanvasSize(dimensions, scale, padding)
-    const canvas = prepared?.canvas ?? document.createElement('canvas')
+    const canvas = document.createElement('canvas')
     const alpha = !/^#[0-9a-f]{6}$/i.test(background)
     try {
-      const source = prepared?.image
-      const image = source instanceof HTMLImageElement ? source : await (source ?? loadRaster(svg, dimensions))
-      if (canvas.width !== size.width) canvas.width = size.width
-      if (canvas.height !== size.height) canvas.height = size.height
+      const image = prepared instanceof HTMLImageElement ? prepared : await (prepared ?? loadRaster(svg, dimensions))
+      canvas.width = size.width
+      canvas.height = size.height
       const ctx = canvas.getContext('2d', { alpha, willReadFrequently: true })
       if (!ctx) throw new Error('浏览器无法创建图片画布。')
-      if (alpha) ctx.clearRect(0, 0, size.width, size.height)
       if (background !== 'transparent') {
         ctx.fillStyle = background
         ctx.fillRect(0, 0, size.width, size.height)
       }
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(image, padding * scale, padding * scale, dimensions.width * scale, dimensions.height * scale)
-      // toBlob snapshots synchronously. The next ZIP entry can reuse this
-      // canvas while the browser encodes the previous picture asynchronously.
-      const blob = await canvasToBlob(canvas)
+      const blob = await canvasToBlob(canvas, alpha)
       const png = { blob, size }
       pngCache.set(key, png, blob.size)
       return png
     } catch (error) {
       if (error instanceof DOMException && error.name === 'SecurityError') {
-        canvas.width = 0
         throw new Error('图表包含浏览器不允许导出的外部资源，请移除远程图片或字体后重试。')
       }
       throw error
-    }
+    } finally { canvas.width = 0 }
   }
 }
 
@@ -304,12 +300,30 @@ export function loadRaster(source: string, dimensions: DiagramDimensions) {
   }).finally(() => URL.revokeObjectURL(image.src))
 }
 
-function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
+// Chromium can postpone native encoding for seconds during continuous input.
+// Each in-flight image owns its canvas. Late retries cannot read the next ZIP entry.
+function canvasToBlob(canvas: HTMLCanvasElement, alpha: boolean) {
+  let worker: Worker | undefined, timer: number | undefined
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => {
       if (blob) resolve(blob)
       else reject(new Error('PNG 图片生成失败，请降低导出倍率后重试。'))
     }, 'image/png')
+    if (canvas.width * canvas.height > 8_000_000 || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return
+    timer = window.setTimeout(async () => {
+      try {
+        worker = new PngWorker()
+        worker.onerror = event => event.preventDefault()
+        worker.onmessage = ({ data }) => { if (data instanceof Blob) resolve(data) }
+        const image = await createImageBitmap(canvas)
+        if (worker) worker.postMessage({ image, alpha }, [image])
+        else image.close()
+      } catch { /* Workers are optional. The original snapshot is still pending. */ }
+    }, 180)
+  }).finally(() => {
+    clearTimeout(timer)
+    worker?.terminate()
+    worker = undefined
   })
 }
 

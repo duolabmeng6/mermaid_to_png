@@ -589,7 +589,6 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
   const archiveName = downloadBase(documents.active.value?.title ?? '图表') + (retryFailed ? '-补导.zip' : '.zip')
   const palette = theme.value, direction = layout.value, sizing = { ...nodeSizing.value }
   const scale = pngScale.value, color = backgroundColor.value, padding = pngPadding.value
-  const canvas = document.createElement('canvas')
   const archive = createZipArchive()
   const failures: BatchFailure[] = []
   let totalBytes = 0
@@ -634,7 +633,8 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
       if (queue.length === 4) await writeNext()
       // Let the progress bar paint during a burst of synchronous canvas snapshots.
       else if (position && !document.hidden && performance.now() - started > 7) {
-        await new Promise(resolve => setTimeout(resolve, 0))
+        const { scheduler } = globalThis as { scheduler?: { yield?: () => Promise<void> } }
+        await (scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)))
         started = performance.now()
       }
       if (limitError) break
@@ -646,7 +646,7 @@ async function exportAllAsZip(retryFailed = false, sources?: string[]) {
         if (limitError) break
         reserved += pixels
         const image = thumbnails.value?.imageFor(indices[position], exportSvg)
-        const result = createPngBlob(exportSvg, plan.ratio, color, plan.padding, { canvas, image }).catch(error => ({ error }))
+        const result = createPngBlob(exportSvg, plan.ratio, color, plan.padding, image).catch(error => ({ error }))
         queue.push({ pixels, adjusted: plan.adjusted, result })
       } catch (error) {
         queue.push({ pixels: 0, result: Promise.resolve({ error }) })
