@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 await studio(async({page,button,ready,node,inline,editor})=>{
  await ready()
  await node('A').click()
- await button('拖动连接节点').dragTo(node('E'))
+ await button('连接到…').dragTo(node('E'))
  await page.waitForFunction(()=> /A\s*-->\s*E/.test(document.querySelector('.code-input').value))
  await ready()
  await node('A').click()
@@ -44,7 +44,7 @@ assert.ok((await editor.inputValue()).includes(name))
 })
 await studio(async({page,node,button,load,editor})=>{
  await load('flowchart TD\n A[主管审批] --> B[补交] --> C[重新提交]')
- const link = button('拖动连接节点')
+ const link = button('连接到…')
  await node('C').click()
  const initial = await node('A').boundingBox()
  await link.click()

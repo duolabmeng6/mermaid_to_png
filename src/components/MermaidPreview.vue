@@ -65,6 +65,7 @@ import { PRESET_PREVIEW_ZOOMS, usePreviewViewport } from '../composables/usePrev
 import type { Component, ToRefs } from 'vue'
 import type { DocumentSettings } from '../utils/workDocuments'
 import BlankCanvas from './BlankCanvas.vue'
+import LinkTargets from './LinkTargets.vue'
 import FlowPaths from './FlowPaths.vue'
 import NodeQuickBar from './NodeQuickBar.vue'
 import StudioSelect, { type StudioOption } from './StudioSelect.vue'
@@ -182,7 +183,6 @@ const emit = defineEmits<{
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
-const LinkTargets = defineAsyncComponent(() => import('./LinkTargets.vue'))
 const DiagramAppearancePanel = defineAsyncComponent(() => import('./DiagramAppearancePanel.vue'))
 const MindmapOutline = defineAsyncComponent(() => import('./MindmapOutline.vue'))
 const EdgeAppearanceDialog = lazyDialog(() => import('./EdgeAppearanceDialog.vue'))
@@ -684,8 +684,9 @@ function endLink(to?: string, asReturn = false) {
   const from = linking.value?.id
   linking.value = undefined
   if (!from || !isDiagramInteractionCurrent()) return
-  findEditableNodeById(from)?.focus({ preventScroll: true })
-  if (to && to !== from && findEditableNodeById(to)) props.commands.connectNodes(from, to, asReturn)
+  if (to && to !== from && findEditableNodeById(to) && props.commands.connectNodes(from, to, asReturn))
+    setPendingNodeFocus(from)
+  else findEditableNodeById(from)?.focus({ preventScroll: true })
   startFullscreenHeaderTimer()
 }
 watch([svgMarkup, dragMode, contextMenu, () => props.activeDiagramCode, () => props.activeDiagramIndex], () => { linking.value = undefined })

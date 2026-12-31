@@ -195,11 +195,11 @@ await studio(async ({ page, button, nodes, inline, shot }) => {
   console.log('Editable expense PNG: isolated import, locate a step, rename and verify the return path OK')
 })
 
-await studio(async ({ page, node, button, load, editor, ready }) => {
+await studio(async ({ page, node, button, load, editor, ready, inline }) => {
   const original = 'flowchart TD\n A[主管审批] --> B[处理] --> C[财务审批] --> D[处理] --> E[重新提交]'
   await load(original)
   await node('E').click()
-  const link = button('拖动连接节点')
+  const link = button('连接到…')
   const field = page.getByRole('combobox', { name: '查找连接目标' })
   await link.click()
   await field.fill('处理')
@@ -210,6 +210,7 @@ await studio(async ({ page, node, button, load, editor, ready }) => {
   await field.fill('不存在')
   await page.getByText(/找不到可连接的节点/).waitFor()
   await field.press('Escape')
+  await node('E').and(page.locator(':focus')).waitFor()
   assert.equal(await editor.inputValue(), original)
   await link.click()
   await field.fill('主管')
@@ -217,6 +218,11 @@ await studio(async ({ page, node, button, load, editor, ready }) => {
   await page.getByText('已连接「重新提交」→「主管审批」').waitFor()
   await ready()
   assert.match(await editor.inputValue(), /E --> A/)
+  await node('E').and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('F2')
+  await inline.waitFor()
+  assert.equal(await inline.inputValue(), '重新提交')
+  await inline.press('Escape')
   await button('撤销上一步操作').click()
   await ready()
   assert.equal(await editor.inputValue(), original)
@@ -228,6 +234,7 @@ await studio(async ({ page, node, button, load, editor, ready }) => {
   await page.getByRole('option').filter({ hasText: '上一步 财务审批' }).click()
   await ready()
   assert.match(await editor.inputValue(), /A --> D/)
+  await node('A').and(page.locator(':focus')).waitFor()
 })
 
 await studio(async ({ page, button, ready, load, editor }) => {
@@ -318,7 +325,7 @@ await studio(async ({ page, node, button, load, editor, ready, shot }) => {
   const field = page.getByRole('combobox', { name: '查找连接目标' })
   const current = targets.getByRole('option', { selected: true })
   await node('A').click()
-  await button('拖动连接节点').click()
+  await button('连接到…').click()
   await field.click()
   await targets.hover({ position: { x: 30, y: 24 } })
   await page.mouse.wheel(0, 6500)

@@ -52,7 +52,7 @@ await studio(async ({ page, editor, node, ready, button }) => {
     assert.equal(await editor.inputValue(), unchanged)
   }
   await node('C').click()
-  await cancelDrag(button('拖动连接节点'), 'B', 'edge', source)
+  await cancelDrag(button('连接到…'), 'B', 'edge', source)
   await mode('排序模式')
   await cancelDrag(node('C'), 'B', 'sort', source)
   await drag('C', 'B')

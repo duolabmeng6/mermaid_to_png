@@ -98,7 +98,7 @@ watchEffect(cleanup => {
       <button v-else type="button" @click="$emit('decision')" title="添加判断"><Diamond />添加判断</button>
       <button v-if="shape && shape !== 'diamond'" type="button" title="将当前节点转换为判断" @click="$emit('convert')"><Diamond />转为判断</button>
       <button v-if="shape === 'diamond'" type="button" title="从当前节点引出新分支" @click="$emit('branch')"><GitBranch />自定义分支</button>
-      <button type="button" class="port" title="点击后选择目标节点，或直接拖动连接" aria-label="拖动连接节点"
+      <button type="button" class="port" title="点击后选择目标节点，或直接拖动连接"
         @pointerdown.left.prevent="$emit('connect', $event)" @click="!$event.detail && $emit('mode')"><Waypoints />连接到…</button>
     </template>
     <button v-if="!multiple && association" type="button" class="open-page" aria-label="打开子流程"
