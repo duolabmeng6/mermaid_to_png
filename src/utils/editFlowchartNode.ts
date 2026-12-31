@@ -497,9 +497,27 @@ function findLink(lines: FlowLine[], edge: FlowchartEdge) {
   return match
 }
 
+const forwardArrow = /^(?:-{2,}|={2,}|-\.+-)>$/
+
+// Count all links to the same destination, including unsupported operators,
+// so the selected route identifies the same occurrence as a click on its wire.
+export function insertionRoutes(source: string, fromNodeId: string) {
+  const { edges, partial } = flowchartStructure(source)
+  if (partial) return []
+  const seen = new Map<string, number>()
+  const routes = []
+  for (const { from, to, arrow, grouped, label } of edges) {
+    if (from !== fromNodeId || from === to) continue
+    const occurrence = seen.get(to) ?? 0
+    seen.set(to, occurrence + 1)
+    if (!grouped && forwardArrow.test(arrow)) routes.push({ fromNodeId, toNodeId: to, occurrence, label })
+  }
+  return routes.map(route => ({ ...route, parallelCount: seen.get(route.toNodeId)! }))
+}
+
 function forwardLink(lines: FlowLine[], edge: FlowchartEdge) {
   const match = findLink(lines, edge)
-  return match && /^(?:-{2,}|={2,}|-\.+-)>$/.test(match.link.arrow) ? match : null
+  return match && forwardArrow.test(match.link.arrow) ? match : null
 }
 
 export function canInsertFlowchartStep(source: string, edge: FlowchartEdge) {
@@ -511,7 +529,7 @@ export function locateFlowchartEdge(source: string, edge: FlowchartEdge) {
   return match ? source.slice(0, match.offset + match.link.start).split(/\r\n?|\n/).length : 1
 }
 
-export function insertFlowchartStep(source: string, edge: FlowchartEdge, label: string) {
+export function insertFlowchartStep(source: string, edge: FlowchartEdge, label: string, shape: FlowchartNodeShape = 'rectangle') {
   if (!label.trim() || label.length > 5000 || edge.fromNodeId === edge.toNodeId) return null
   const lines = flowchart(source).lines
   const match = forwardLink(lines, edge)
@@ -520,7 +538,7 @@ export function insertFlowchartStep(source: string, edge: FlowchartEdge, label: 
   const position = match.offset + match.link.end
   // Insert into the chain, keeping the original condition byte-for-byte
   // on the first half, including inline labels and quoted delimiters.
-  const second = ' ' + createNodeDeclaration(nodeId, 'rectangle', label.trim()) + ' ' + match.link.arrow
+  const second = ' ' + createNodeDeclaration(nodeId, shape, label.trim()) + ' ' + match.link.arrow
   const suffix = source.slice(position)
   const next = source.slice(0, position) + second + (/^\s/.test(suffix) ? '' : ' ') + suffix
   const result = preserveLinkStyles(lines, next, match.link, nodeId)

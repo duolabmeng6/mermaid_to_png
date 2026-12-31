@@ -40,7 +40,7 @@ import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges,
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
   flowchartStructure, indexFlowchartNodes,
-  canInsertFlowchartStep,
+  canInsertFlowchartStep, hasFlowchartChildren, insertionRoutes,
   insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
   insertDecisionPair, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
   getFlowchartEdgeLabel, getFlowchartNodeIdFromDomId,
@@ -253,10 +253,38 @@ const previewPanel = ref<HTMLElement | null>(null)
 const fullscreenButton = ref<HTMLButtonElement | null>(null)
 const note = shallowRef<{ id: string; label: string; value: NodeAnnotation | null; original: string }>()
 const appearance = shallowRef<{ ids: string[]; label: string; initial: NodeStyle; original: string }>()
-const nodeEditorDialog = ref<HTMLDialogElement | null>(null)
 const insertShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl + Enter'
 const nodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const editingNode = ref<NodeEditorState | null>(null)
+const hasNext = computed(() => isFlowchart.value && selectedIds.value.length === 1 &&
+  hasFlowchartChildren(props.activeDiagramCode, selectedIds.value[0]))
+const insertAt = ref<number | null>(-1)
+const positionField = ref<{ focus(): void }>()
+const positions = computed(() => {
+  const edit = editingNode.value
+  if (edit?.mode !== 'insert' || !edit.afterNodeId || !isFlowchart.value || !hasNext.value) return []
+  const routes = insertionRoutes(props.activeDiagramCode, edit.afterNodeId)
+  return [...routes.map((edge, value) => ({
+    value, edge, label: '插在「' + nodeCaption(edge.toNodeId) + '」之前' + (edge.label ? ' · ' + edge.label : ''),
+    hint: edge.toNodeId + (edge.parallelCount > 1 ? ' · 第 ' + (edge.occurrence + 1) + ' 条连线' : ''),
+  })), { value: -1, label: '另开分支，保留原路线', edge: undefined }]
+})
+const insertEdge = computed(() => {
+  const edit = editingNode.value
+  return edit?.mode === 'insert' ? edit.edge ?? positions.value[insertAt.value ?? -1]?.edge : undefined
+})
+const insertHint = computed(() => {
+  const edit = editingNode.value
+  if (edit?.mode !== 'insert') return
+  const edge = insertEdge.value
+  if (edge) return [nodeCaption(edge.fromNodeId), shortCaption(edit.label) || '新步骤', nodeCaption(edge.toNodeId)].join(' → ')
+  if (!edit.afterNodeId) return '将作为独立节点插入'
+  const name = '「' + nodeCaption(edit.afterNodeId) + '」'
+  if (isMindmapDiagram.value) return '在' + name + (edit.relation === 'sibling' ? '后新增同级节点' : '下新增子节点')
+  if (!positions.value.length) return '连接到' + name + '之后'
+  return insertAt.value === null ? '请选择要拆分的路线，或从' + name + '另开分支。'
+    : '从' + name + '另开一条分支，原有的后续步骤不变。'
+})
 const inlineNodeEditorInput = ref<HTMLTextAreaElement | null>(null)
 const inlineEditingNode = ref<InlineNodeEditorState | null>(null)
 const keyHint = ref<HTMLElement>()
@@ -271,7 +299,10 @@ const menuCommand = !menuPopover ? {} : 'commandForElement' in HTMLButtonElement
 const selectedMenuOpen = computed(() => contextMenu.value?.invoker instanceof HTMLButtonElement)
 function nodeCaption(id: string | null) {
   if (!id) return '当前节点'
-  const label = editableNodes.value.get(id)?.label.trim().replace(/\s+/g, ' ') || id
+  return shortCaption(editableNodes.value.get(id)?.label ?? '') || id
+}
+function shortCaption(text: string) {
+  const label = text.trim().replace(/\s+/g, ' ')
   return label.length > 30 ? label.slice(0, 30) + '…' : label
 }
 
@@ -1142,16 +1173,6 @@ function openNodeInspector() {
   editingNode.value = { mode: 'view', nodeId, label }
 }
 
-// Native dialogs focus the first control (Cancel for deletion). Select the
-// placeholder for insertion only, once Vue has mounted the matching form.
-watch(editingNode, async action => {
-  if (!action) return
-  await nextTick() // v-model assigns the initial value in the mounted hook.
-  if (editingNode.value !== action) return
-  nodeEditorDialog.value?.showModal()
-  if (action.mode === 'insert') nodeEditorInput.value?.select()
-})
-
 function openEdgeLabelEditor(target: EdgeTarget) {
   hideEdgeTools()
   if (!isDiagramInteractionCurrent()) return
@@ -1191,36 +1212,29 @@ function handlePreviewDoubleClick(event: MouseEvent) {
 }
 
 function closeNodeEditor() {
-  nodeEditorDialog.value?.close()
-}
-
-function handleNodeEditorClose() {
-  if (nodeEditorDialog.value?.open) return
   const mode = editingNode.value?.mode
   editingNode.value = null
   if (mode === 'view' || mode === 'insert') schedulePendingNodeFocusRestore()
 }
 
-function switchNodeInspectorToEdit() {
-  const edit = editingNode.value
-  if (!edit || edit.mode !== 'view') return
-  closeNodeEditor()
-  openNodeLabelEditor(edit.nodeId)
-}
-
 function submitNodeDialog() {
   const edit = editingNode.value
   if (!edit || !isDiagramInteractionCurrent()) return
+  if (edit.mode === 'view') {
+    closeNodeEditor()
+    return openNodeLabelEditor(edit.nodeId)
+  }
   if (edit.mode === 'move') return confirmMoveNode(edit)
   if (edit.mode === 'delete') {
     closeNodeEditor()
     return props.commands.deleteNodes(edit.nodeIds)
   }
-  if (edit.mode !== 'insert' || !edit.label.trim()) return
+  if (insertAt.value === null) return positionField.value?.focus()
+  if (!edit.label.trim()) return
   // Keep intentional internal line breaks, dropping accidental empty edge lines.
   const label = edit.label.trim()
-  if (edit.edge) {
-    const id = props.commands.insertStep(edit.edge, label)
+  if (insertEdge.value) {
+    const id = props.commands.insertStep(insertEdge.value, label, edit.shape)
     if (id) setPendingNodeFocus(id)
   } else if (!insertAndFocus(edit.shape, label, edit.afterNodeId, edit.relation)) return nodeEditorInput.value?.focus()
   closeNodeEditor()
@@ -1420,13 +1434,21 @@ function openEdgePaint(target: EdgeTarget) {
   paintTarget.value = target
 }
 
-function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child', edge?: FlowchartEdge) {
-  const afterNodeId = contextMenu.value?.nodeId ?? null
+function openInsertNodeEditor(shape: FlowchartNodeShape, relation: 'child' | 'sibling' = 'child',
+  edge?: FlowchartEdge, afterNodeId = contextMenu.value?.nodeId ?? null) {
   if (isMindmapDiagram.value && (!afterNodeId || (relation === 'sibling' && afterNodeId === 'node_0'))) return
   if (afterNodeId) setPendingNodeFocus(afterNodeId)
   closeContextMenu()
   const label = edge ? '' : relation === 'child' ? '新节点' : '新同级节点'
   editingNode.value = { mode: 'insert', edge, afterNodeId, shape, label, relation }
+  const count = positions.value.length
+  insertAt.value = count > 2 ? null : count === 2 ? 0 : -1
+}
+
+function addNext() {
+  const id = selectedIds.value[0]
+  if (hasNext.value) openInsertNodeEditor('rectangle', 'child', undefined, id)
+  else createKeyboardNode(id, 'child')
 }
 
 function quickInsert() {
@@ -1544,10 +1566,7 @@ function handleDocumentPointerDown(event: PointerEvent) {
 function dismissPreviewTransientState() {
   closeContextMenu()
   releaseDrag()
-  if (editingNode.value?.mode === 'move' || editingNode.value?.mode === 'delete') {
-    closeNodeEditor()
-    editingNode.value = null
-  }
+  if (editingNode.value?.mode === 'move' || editingNode.value?.mode === 'delete') closeNodeEditor()
 }
 
 function releasePreviewInteractions() {
@@ -1874,7 +1893,7 @@ watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], ([source,
   dismissPreviewTransientState()
   labelEdge.value = paintTarget.value = undefined
   finishPanel.value?.close()
-  if (editingNode.value?.mode === 'insert' && editingNode.value.edge) closeNodeEditor()
+  editingNode.value = null
   closeInlineNodeEditor(false)
   if (locked.value && (!isFlowchart.value || index !== previousIndex)) updatePreviewZoom('fit')
   const id = locked.value && selectedIds.value[0]
@@ -2215,7 +2234,7 @@ onBeforeUnmount(() => {
       <NodeQuickBar v-if="quickAnchor" :anchor="quickAnchor" :multiple="selectedIds.length > 1"
         :association="nodeLinks.has(selectedIds[0]) ? destination(selectedIds[0])?.title || '' : undefined"
         @link="openLink(selectedIds[0])"
-        :mindmap="isMindmapDiagram" @child="createKeyboardNode(selectedIds[0], 'child')"
+        :mindmap="isMindmapDiagram" :has-next="hasNext" @child="addNext"
         @decision="insertAndFocus('diamond', '是否通过？', selectedIds[0], 'child', true)"
         @branch="branchFrom = selectedIds[0]"
         @connect="quickAnchor && startDrag($event, quickAnchor, 'edge')" @mode="beginLink(selectedIds[0])"
@@ -2372,13 +2391,13 @@ onBeforeUnmount(() => {
       @apply="styleSelectedNodes" @close="appearance = undefined; schedulePendingNodeFocusRestore()" />
 
     <dialog
-      ref="nodeEditorDialog"
+      v-if="editingNode" v-modal
       class="node-edit-dialog"
       :class="{ 'delete-confirm-dialog': editingNode?.mode === 'delete' }"
       aria-labelledby="node-edit-title"
-      @close="handleNodeEditorClose"
+      @cancel.prevent="closeNodeEditor"
     >
-      <form v-if="editingNode" class="node-edit-form" @submit.prevent="submitNodeDialog">
+      <form class="node-edit-form" @submit.prevent="submitNodeDialog">
         <div v-if="editingNode.mode === 'delete'">
           <h3 id="node-edit-title">确认删除节点？</h3>
           <p>将删除“{{ editingNode.label.replace(/\s+/g, ' ') }}”{{ editingNode.suffix }}。可通过顶部的「撤销」恢复。</p>
@@ -2400,28 +2419,19 @@ onBeforeUnmount(() => {
                 editingNode.mode === 'insert' ? (editingNode.edge ? '在此插入步骤' : '插入新节点') : '查看节点信息'
               }}
             </h3>
-            <p v-if="editingNode.mode === 'insert' && editingNode.edge">
-              {{ nodeCaption(editingNode.edge.fromNodeId) }} → 新步骤 → {{ nodeCaption(editingNode.edge.toNodeId) }}
-              <br />原条件保留在前半段，两段沿用原连线样式。
-            </p>
-            <p v-else-if="editingNode.mode === 'insert'">
-              {{
-                isMindmapDiagram
-                  ? editingNode.relation === 'sibling'
-                    ? `在「${nodeCaption(editingNode.afterNodeId)}」后新增同级节点`
-                    : `在「${nodeCaption(editingNode.afterNodeId)}」下新增子节点`
-                  : editingNode.afterNodeId
-                    ? `连接到「${nodeCaption(editingNode.afterNodeId)}」之后`
-                    : '将作为独立节点插入'
-              }}
-              · 位置由 Mermaid 自动排版
+            <p v-if="editingNode.mode === 'insert'">{{ insertHint }}<br v-if="insertEdge" />
+              <template v-if="insertEdge">原条件保留在前半段，两段沿用原连线样式。</template>
             </p>
             <p v-else>
               {{ isMindmapDiagram ? '脑图节点' : '节点 ' + editingNode.nodeId }} · 点击「编辑此节点」可在画布上修改文字。
             </p>
           </div>
+          <div v-if="positions.length > 1" class="node-edit-field">
+            <span>插入位置</span>
+            <StudioSelect ref="positionField" v-model="insertAt" label="插入位置" :options="positions" />
+          </div>
           <textarea
-            ref="nodeEditorInput"
+            ref="nodeEditorInput" autofocus @focus.once="editingNode.mode === 'insert' && nodeEditorInput?.select()"
             v-model="editingNode.label"
             :readonly="editingNode.mode === 'view'"
             :aria-describedby="editingNode.mode === 'insert' ? 'insert-keys' : undefined"
@@ -2441,22 +2451,18 @@ onBeforeUnmount(() => {
             <StudioSelect v-model="editingNode.shape" label="脑图节点形状" :options="mindmapShapeOptions" />
           </div>
         </template>
-        <div class="node-edit-actions">
-          <button class="button button--secondary" type="button" @click="closeNodeEditor">
-            {{ editingNode.mode === 'view' ? '关闭' : '取消' }}
+        <div class="dialog-actions">
+          <button type="button" @click="closeNodeEditor">{{ editingNode.mode === 'view' ? '关闭' : '取消' }}</button>
+          <button v-if="editingNode.mode === 'delete'" class="danger" type="submit">
+            <Trash2 :size="15" aria-hidden="true" />确认删除
           </button>
-          <button v-if="editingNode.mode === 'view'" class="button button--primary" type="button" @click="switchNodeInspectorToEdit">
-            编辑此节点
-          </button>
-          <button v-else-if="editingNode.mode === 'delete'" class="button button--danger" type="submit">
-            <Trash2 :size="15" aria-hidden="true" /> 确认删除
-          </button>
-          <button v-else-if="editingNode.mode === 'move'" class="button button--primary" type="submit"
+          <button v-else-if="editingNode.mode === 'move'" class="primary" type="submit"
             :disabled="editingNode.targetIndex === null || !moveTargetOptions.length">
-            <MoveRight :size="15" aria-hidden="true" /> 移动并重绘
+            <MoveRight :size="15" aria-hidden="true" />移动并重绘
           </button>
-          <button v-else class="button button--primary" type="submit" :disabled="!editingNode.label.trim()">
-            {{ editingNode.edge ? '插入步骤' : !isMindmapDiagram ? '插入并重绘' : editingNode.relation === 'sibling' ? '插入同级节点并重绘' : '插入子节点并重绘' }}
+          <button v-else-if="editingNode.mode === 'view'" class="primary" type="submit">编辑此节点</button>
+          <button v-else class="primary" type="submit" :disabled="insertAt === null || !editingNode.label.trim()">
+            {{ insertAt === null ? '请选择位置' : insertEdge ? '插入步骤' : positions.length ? '新增分支' : !isMindmapDiagram ? '插入并重绘' : editingNode.relation === 'sibling' ? '插入同级节点并重绘' : '插入子节点并重绘' }}
           </button>
         </div>
       </form>
@@ -2808,8 +2814,8 @@ onBeforeUnmount(() => {
 }
 .node-edit-form textarea:focus { border-color: #8b87ed; box-shadow: 0 0 0 3px rgb(99 102 241 / 12%); }
 .node-edit-form textarea:read-only { cursor: default; background: #f6f6fa; }
+.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .node-edit-field { display: grid; gap: 7px; color: var(--text-secondary); font-size: 12px; font-weight: 700; }
-.node-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .empty-state {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   justify-content: center; padding: 30px; text-align: center;

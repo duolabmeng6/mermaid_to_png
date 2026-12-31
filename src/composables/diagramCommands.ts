@@ -108,10 +108,10 @@ export function diagramCommands({ view, draft, version, commit, toast, validate,
       if (message) success(message)
       return true
     },
-    insertStep(edge: flow.FlowchartEdge, label: string) {
+    insertStep(edge: flow.FlowchartEdge, label: string, shape: flow.FlowchartNodeShape) {
       const block = view.value
       if (!block) return null
-      const step = flow.insertFlowchartStep(block.code, edge, label)
+      const step = flow.insertFlowchartStep(block.code, edge, label, shape)
       if (!step || !commit(block, step.source, '')) {
         toast('无法安全拆分这条连线，请在源码中编辑。', 'error')
         navigation.locateEdge(edge)

@@ -5,7 +5,7 @@ import { ArrowUpRight, Link2, CornerDownRight, Diamond, GitBranch, Waypoints, Pl
 import { toolbarGap, diagramBounds, coveredArea, type Obstacle } from '../utils/toolbarGap'
 import type { decisionTools } from '../utils/flowReview'
 
-const props = defineProps<{ anchor: SVGElement; association?: string; multiple: boolean; mindmap: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
+const props = defineProps<{ anchor: SVGElement; association?: string; multiple: boolean; mindmap: boolean; hasNext: boolean; shape?: string; tools?: ReturnType<typeof decisionTools> }>()
 defineEmits<{ link: []; menu: [event: MouseEvent, shapes: boolean]; child: []; decision: []; pair: []; follow: [id: string]; named: [label: string]; convert: []; branch: []; connect: [event: PointerEvent]; mode: []; colors: []; appearance: []; dismiss: [] }>()
 const bar = ref<HTMLElement>()
 watchEffect(cleanup => {
@@ -82,7 +82,7 @@ watchEffect(cleanup => {
     <button v-if="!multiple && !mindmap" type="button" :disabled="!shape" @click="$emit('menu', $event, true)" title="形状"><Shapes />形状</button>
     <button v-if="!mindmap" type="button" aria-label="修改选中节点颜色" @click="$emit('colors')" title="颜色"><Palette />颜色</button>
     <button v-if="!mindmap" type="button" @click="$emit('appearance')" title="外观"><SlidersHorizontal />外观</button>
-    <button v-if="!multiple && shape !== 'diamond'" type="button" class="add-child"  title="添加子节点 (Tab)" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : '下一步' }}</button>
+    <button v-if="!multiple && shape !== 'diamond'" type="button" class="add-child" :title="hasNext ? '在原路线中插入步骤，或另开分支' : '添加子节点 (Tab)'" @click="$emit('child')"><Plus />{{ mindmap ? '添加分支' : hasNext ? '插入步骤' : '下一步' }}</button>
     <template v-if="!multiple && !mindmap">
       <template v-if="tools">
         <button v-if="tools.pair" type="button" title="一键生成是和否两条分支，双击可改名" @click="$emit('pair')"><GitBranch />生成是/否</button>

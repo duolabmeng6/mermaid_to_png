@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
+import { insertionRoutes, updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
 
 const edge = { fromNodeId: 'A', toNodeId: 'B' }
 describe('在指定连线上插入步骤', () => {
+  it('同向边只列出可拆分的路线，保留原始序号、线型和指定形状', () => {
+    const source = 'flowchart TD\nA & C --> B\nA <-->|双向| B\nA -.->|补件| B\nA --> A'
+    const choices = insertionRoutes(source, 'A')
+    expect(choices).toEqual([{ fromNodeId: 'A', toNodeId: 'B', occurrence: 2, parallelCount: 3, label: '补件' }])
+    expect(insertFlowchartStep(source, choices[0], '还缺发票吗', 'diamond')?.source)
+      .toBe(source.replace('|补件| B', '|补件| newNode1{"还缺发票吗"} -.-> B'))
+    expect(insertionRoutes(source, 'C')).toEqual([])
+  })
   it('条件保留在前段，连线两段继承原样式，其他路径和行尾不变', () => {
     const original = 'flowchart TD\r\n A{审核} -->|通过| B[原路退款]\r\n A -->|驳回| C --> A\r\n linkStyle 0,2 stroke:red\r\n linkStyle 1 stroke:blue'
     const result = insertFlowchartStep(original, edge, '主管复核')!
