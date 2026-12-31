@@ -32,7 +32,7 @@ import MermaidPreview from './components/MermaidPreview.vue'
 import { suggestedDiagramTitle } from './utils/diagramTitle'
 import { canRetryBatch, diagramName, downloadBase, type BatchFailure, type BatchReport } from './utils/exportNames'
 import { batchItem, moveChartViews, type BatchItem, type ChartView } from './utils/batchScope'
-import { defaultDiagramCode, diagramExamples, documentTemplates } from './data/examples'
+import { defaultDiagramCode, diagramExamples } from './data/examples'
 import {
   renderMermaidDiagram,
   useMermaidRenderer,
@@ -236,18 +236,17 @@ function selectDiagram(index: number, failure?: string) {
   if (error) void locateSource(diagnoseDiagram(error, activeDiagram.value, index, diagrams.value.length)?.line)
 }
 
-function firstNode(source: string, id: string, title: string) {
+function firstNode(source: string, id: string, title?: string) {
   if (!canStart.value) return
   updateSource(source)
-  void documents.rename(documents.library.value.activeId, title)
+  if (title) void documents.rename(documents.library.value.activeId, title)
   editorCollapsed.value = true
   mermaidPreview.value?.setPendingNodeFocus(id)
 }
-function startWelcome(kind: 'flowchart' | 'mindmap' | 'blank') {
+function startBlank() {
   if (!canStart.value) return
-  updateSource(documentTemplates.find(item => item.id === kind)!.code)
-  if (kind === 'blank') locateSource(1)
-  else editorCollapsed.value = true
+  updateSource('')
+  locateSource(1)
 }
 provide(workDocumentsKey, documents)
 const { steps: flowTrail, busy: navigating, back: returnToFlow, follow: openLink, dismiss: endNavigation } =
@@ -911,7 +910,7 @@ onBeforeUnmount(() => {
           @clear="openSourceAction('clear')"
         >
           <WelcomeCard v-if="canStart" @table="tableInput = { text: $event }" @first="firstNode" @generate="updateSource($event)" :disabled="isExporting" :configured="aiReady"
-            @start="startWelcome" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
+            @blank="startBlank" @dismiss="welcome = false" @templates="mermaidEditor?.openGallery()"
             @assistant="assistant?.show()" @import-file="documentBar?.importFile()" />
         </MermaidEditor>
 

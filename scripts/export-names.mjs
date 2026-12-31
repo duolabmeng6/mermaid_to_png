@@ -101,6 +101,11 @@ await studio(async ({ page, button, node, inline, shot }) => {
   }
   const title = '出差报销指南'
   await button('画思维导图').click()
+  const topic = page.getByLabel('中心主题', { exact: true })
+  await topic.fill('出差准备')
+  await topic.press('Enter')
+  await root.and(page.locator(':focus')).waitFor()
+  await page.waitForFunction(() => document.querySelector('.document-title input').value === '出差准备')
   await edit(title)
   await shot('mindmap-title')
   assert.equal(await doc.inputValue(), title)

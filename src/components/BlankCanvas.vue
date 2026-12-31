@@ -1,49 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowRight, Network, Sparkles, Workflow, X } from '@lucide/vue'
-import { insertFlowchartNode } from '../utils/editFlowchartNode'
-import { updateMindmapNodeLabel } from '../utils/editMindmapNode'
-import { isComposingKey } from '../utils/editorInteraction'
+import { useFirstNode } from '../composables/useFirstNode'
 
 const props = defineProps<{ aiReady: boolean; fullscreen: boolean; canvasOnly?: boolean; suggestTitle: (step: string) => string | undefined }>()
 const emit = defineEmits<{ start: [source: string, id: string, nameFrom?: string, canvas?: boolean]; assistant: [] }>()
-const kind = ref<'flow' | 'mind'>()
-const label = ref('')
 const useTitle = ref(false)
 const useCanvas = ref(false)
+const { kind, label, input, begin, cancel, create, keydown } = useFirstNode(
+  (source, id) => emit('start', source, id, useTitle.value && suggestion.value ? label.value : undefined, useCanvas.value),
+  () => { useTitle.value = useCanvas.value = false },
+)
 const suggestion = computed(() => kind.value === 'flow' && props.suggestTitle(label.value))
-const input = ref<HTMLInputElement>()
-let previous: HTMLElement | undefined
-function begin(event: MouseEvent, type: 'flow' | 'mind') {
-  previous = event.currentTarget as HTMLElement
-  kind.value = type
-  nextTick(() => input.value?.focus())
-}
-function cancel() {
-  kind.value = undefined
-  label.value = ''
-  useTitle.value = false
-  useCanvas.value = false
-  nextTick(() => previous?.focus())
-}
-function create() {
-  if (!label.value.trim()) return
-  if (kind.value === 'mind') {
-    const source = updateMindmapNodeLabel('mindmap\n  root((中心主题))', 0, label.value)
-    if (source) emit('start', source, 'node_0', undefined, useCanvas.value)
-  } else {
-    const first = insertFlowchartNode('flowchart TD', 'rectangle', label.value)
-    if (first) emit('start', first.source, first.nodeId, useTitle.value && suggestion.value ? label.value : undefined, useCanvas.value)
-  }
-}
-function keydown(event: KeyboardEvent) {
-  if (isComposingKey(event)) return
-  if (event.key === 'Escape') { event.preventDefault(); cancel() }
-  else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-    event.preventDefault()
-    if (!event.repeat) create()
-  }
-}
 </script>
 
 <template>

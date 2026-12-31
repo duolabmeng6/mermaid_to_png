@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ExampleGallery, TableImport } from './studioDialogs'
 import { plainDiagram } from "../utils/plainDiagram"
-import { computed, ref, nextTick, onBeforeUnmount } from 'vue'
+import { computed, ref, onBeforeUnmount } from 'vue'
 import { flowDocumentTitle, MAX_TITLE_LENGTH } from '../utils/workDocuments'
-import { isComposingKey, whenIdle } from '../utils/editorInteraction'
-import { insertFlowchartNode } from '../utils/editFlowchartNode'
+import { whenIdle } from '../utils/editorInteraction'
+import { useFirstNode } from '../composables/useFirstNode'
 import { Workflow, Network, LayoutGrid, Sparkles, FileUp, Table2 } from '@lucide/vue'
 defineProps<{ disabled: boolean; configured: boolean }>()
-const emit = defineEmits<{ generate: [source: string]; first: [source: string, id: string, title: string]; start: [kind: 'flowchart' | 'mindmap' | 'blank']; templates: []; table: [text: string]; assistant: []; importFile: []; dismiss: [] }>()
+const emit = defineEmits<{ generate: [source: string]; first: [source: string, id: string, title?: string]; blank: []; templates: []; table: [text: string]; assistant: []; importFile: []; dismiss: [] }>()
 onBeforeUnmount(whenIdle(TableImport.prepare, 350))
 const text = ref('')
 const hint = ref('')
@@ -18,46 +18,30 @@ function generate() {
   }
   emit('generate', text.value)
 }
-const naming = ref(false)
-const field = ref<HTMLInputElement>()
-const label = ref('')
-const trigger = ref<HTMLButtonElement>()
 const customTitle = ref<string>()
+const { kind, label, input, begin, cancel, create, keydown } = useFirstNode(
+  (source, id) => emit('first', source, id, mind.value ? undefined : title.value.trim() || flowDocumentTitle(label.value)),
+  () => { customTitle.value = undefined },
+)
+const mind = computed(() => kind.value === 'mind')
 const title = computed({
   get: () => customTitle.value ?? flowDocumentTitle(label.value),
   set: value => { customTitle.value = value },
 })
-function cancel() {
-  naming.value = false
-  nextTick(() => trigger.value?.focus())
-}
-function onKey(event: KeyboardEvent) {
-  if (isComposingKey(event)) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    cancel()
-  } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-    event.preventDefault()
-    if (!event.repeat) create()
-  }
-}
-function create() {
-  if (!label.value.trim()) return
-  const node = insertFlowchartNode('flowchart TD', 'rectangle', label.value.trim())
-  if (node) emit('first', node.source, node.nodeId, title.value.trim() || flowDocumentTitle(label.value))
-}
 </script>
 
 <template>
   <section aria-label="首次使用" class="welcome">
-    <header v-if="naming"><strong>从第一步开始</strong></header>
+    <header v-if="kind"><strong>{{ mind ? '从中心主题开始' : '从第一步开始' }}</strong></header>
     <header v-else><strong>今天想画点什么？</strong><button @click="$emit('dismiss')">跳过，直接编辑</button></header>
-    <form v-if="naming" @submit.prevent="create" @keydown.stop="onKey">
-      <p>输入一个动作，开始绘图后点「下一步」继续添加。</p>
-      <label>第一步做什么？
-        <input ref="field" v-model="label" maxlength="5000" aria-label="第一个节点名称" placeholder="例如，提交报销申请" />
+    <form v-if="kind" @submit.prevent="create" @keydown.stop="keydown">
+      <p>{{ mind ? '输入中心主题，开始绘图后按 Tab 添加分支。' : '输入一个动作，开始绘图后点「下一步」继续添加。' }}</p>
+      <label>{{ mind ? '想梳理什么主题？' : '第一步做什么？' }}
+        <input ref="input" v-model="label" maxlength="5000" :aria-label="mind ? '中心主题' : '第一个节点名称'"
+          :placeholder="mind ? '例如，出差准备' : '例如，提交报销申请'" />
       </label>
-      <div class="title-field"><label for="welcome-title">文档名称</label>
+      <p v-if="mind">文档默认跟随中心主题命名，创建后可单独改名。</p>
+      <div v-else class="title-field"><label for="welcome-title">文档名称</label>
         <small v-if="customTitle === undefined">自动命名，可修改</small>
         <button v-else type="button" class="reset" @click="customTitle = undefined">恢复自动命名</button>
         <input id="welcome-title" v-model="title" aria-label="流程图文档名称" :maxlength="MAX_TITLE_LENGTH"
@@ -68,11 +52,11 @@ function create() {
         <button :disabled="disabled || !label.trim()">开始绘图</button>
       </footer>
     </form>
-    <template v-else>
+    <div v-show="!kind">
       <p>点「画流程图」从零开始。也可以双击右侧示例的节点改名。</p>
       <div class="choices">
-        <button ref="trigger" :disabled="disabled" @click="naming = true; nextTick(() => field?.focus())"><Workflow />画流程图</button>
-        <button :disabled="disabled" @click="$emit('start', 'mindmap')"><Network />画思维导图</button>
+        <button :disabled="disabled" @click="begin($event, 'flow')"><Workflow />画流程图</button>
+        <button :disabled="disabled" @click="begin($event, 'mind')"><Network />画思维导图</button>
         <button @pointerenter.once="ExampleGallery.prepare" @focus.once="ExampleGallery.prepare" @click="$emit('templates')"><LayoutGrid />挑选模板</button>
         <button @click="$emit('assistant')"><Sparkles />AI 帮我画<small v-if="!configured">需配置</small></button>
       </div>
@@ -80,12 +64,12 @@ function create() {
       <small v-if="hint" role="status">{{ hint }}</small>
       <button class="generate" :disabled="disabled || !text.trim()" @click="generate">立即生成 · 本地预览</button>
       <footer>
-        <button :disabled="disabled" @click="$emit('start', 'blank')">新建空白稿粘贴代码</button>
+        <button :disabled="disabled" @click="$emit('blank')">新建空白稿粘贴代码</button>
         <button :disabled="disabled" @pointerenter.once="TableImport.prepare" @focus.once="TableImport.prepare"
           @click="$emit('table', text)"><Table2 />表格转流程图</button>
         <button :disabled="disabled" @click="$emit('importFile')"><FileUp />导入文件</button>
       </footer>
-    </template>
+    </div>
   </section>
 </template>
 
