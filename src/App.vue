@@ -482,9 +482,19 @@ function navigateHistory(action: 'undo' | 'redo') {
 
 // Inline node editing intentionally stops bubbling. Capture this shortcut so
 // it commits that text and never opens the browser's "Save page" dialog.
-function saveShortcut(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
-    event.key.toLowerCase() !== 's' || event.defaultPrevented || isComposingKey(event)) return
+function workspaceShortcut(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || isComposingKey(event)) return
+  const key = event.key.toLowerCase()
+  if (key === 'f' && event.target instanceof Element) {
+    const panel = event.target.closest('dialog, [role="dialog"]')
+    const field = panel?.querySelector<HTMLInputElement>('input[type=search]:enabled')
+    if (!field?.getClientRects().length) return
+    event.preventDefault()
+    field.focus()
+    field.select()
+    return
+  }
+  if (key !== 's') return
   event.preventDefault()
   if (event.repeat || document.querySelector('dialog[open]') ||
     (event.target instanceof Element && event.target.closest('#ai-chat, [contenteditable="true"]'))) return
@@ -764,7 +774,7 @@ onMounted(() => {
   window.addEventListener('paste', onPaste)
   window.addEventListener('keydown', handleGlobalHistoryShortcut)
   window.addEventListener('storage', updateAssistant)
-  window.addEventListener('keydown', saveShortcut, true)
+  window.addEventListener('keydown', workspaceShortcut, true)
 })
 
 onBeforeUnmount(() => {
@@ -772,7 +782,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('paste', onPaste)
   window.removeEventListener('keydown', handleGlobalHistoryShortcut)
   window.removeEventListener('storage', updateAssistant)
-  window.removeEventListener('keydown', saveShortcut, true)
+  window.removeEventListener('keydown', workspaceShortcut, true)
 })
 </script>
 

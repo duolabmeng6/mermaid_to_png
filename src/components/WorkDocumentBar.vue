@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isComposingKey } from '../utils/editorInteraction'
 import { modifiedAt } from '../utils/documentTime'
 import { ExampleGallery } from './studioDialogs'
 import { lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
@@ -74,9 +75,8 @@ watch([() => destination.value?.base, () => destination.value?.username], () => 
 const syncAction = ref<'bind' | 'compare' | 'unlink' | 'tabs'>()
 defineExpose({ importFile: () => chooseFile(false), navigate, askAiCopy })
 const picker = ref<InstanceType<typeof DocumentPicker>>()
-const manager = ref<HTMLDialogElement>()
+const { dialog: manager, mounted: managerOpen, show: showManager, closed: managerClosed } = useLazyDialog(sync.afterDialogClose)
 const searchField = ref<HTMLInputElement>()
-const managerOpen = ref(false)
 const { dialog: prompt, mounted: promptMounted, show: showPrompt, closed: promptClosed } = useLazyDialog(resetPrompt)
 const nameInput = ref<HTMLInputElement>()
 // A title change is dispatched on pointer down. Disabling the button that
@@ -107,6 +107,7 @@ const results = computed(() => {
   const list = searchDocuments(ordered.value, query.value)
   return filter.value === 'all' ? list : list.filter(doc => !!doc.sync === (filter.value === 'linked'))
 })
+const match = computed(() => !busy.value && query.value.trim() && results.value.length === 1 ? results.value[0] : undefined)
 const { list, rows, start, padding, reset, reveal, visible } = useListWindow(() => results.value, 70)
 
 const templateIcons: Record<string, typeof File> = { blank: File, mindmap: Network, flowchart: Workflow,
@@ -272,9 +273,7 @@ async function openManager(next: Scope = 'local') {
   changeList(next)
   if (manager.value?.open) return
   downloadZip.value = false
-  managerOpen.value = true
-  await nextTick()
-  manager.value?.showModal()
+  await showManager()
 }
 function navigate(destination: SettingsDestination) {
   if (destination === 'picker') return picker.value?.showRemote()
@@ -327,10 +326,12 @@ async function linkDocument(doc: WorkDocument) {
   if (!connection.value) emit('settings', 'bind')
   else syncAction.value = 'bind'
 }
-function managerClosed() {
-  if (manager.value?.open) return
-  managerOpen.value = false
-  sync.afterDialogClose()
+function openMatch(event: KeyboardEvent) {
+  const doc = match.value
+  if (!doc || event.repeat || isComposingKey(event)) return
+  event.preventDefault()
+  if (showTrash.value) void ask('preview', doc)
+  else void openDocument(selectDocument(doc.id))
 }
 
 async function recover(id: string) {
@@ -544,7 +545,8 @@ async function submitAction() {
             <div v-if="items.length || showTrash" class="filters">
               <label class="search">
                 <Search :size="16" aria-hidden="true" />
-                <input ref="searchField" v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus />
+                <input ref="searchField" v-model="query" type="search" aria-label="搜索文档名称或源码" placeholder="搜索文档名称或源码" autofocus
+                  @keydown.enter.exact="openMatch" />
               </label>
               <label class="thumbnail-toggle" title="预览每份文档的第一张图">
                 <input v-model="thumbnails" type="checkbox" />显示缩略图
@@ -646,7 +648,7 @@ async function submitAction() {
                 <button type="button" :disabled="busy || !items.length" @click="requestExport"><Download :size="15" />导出全部文档</button>
                 <button type="button" :disabled="busy" @click="chooseFile(true)"><Upload :size="15" />导入全部文档</button>
               </div>
-              <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}共 {{ items.length }} 份</span>
+              <span class="count">{{ query.trim() || filter !== 'all' ? '找到 ' + results.length + ' 份 · ' : '' }}共 {{ items.length }} 份{{ match ? (showTrash ? ' · 回车预览' : ' · 回车打开') : '' }}</span>
               <span v-if="transferError && !transfer" role="alert" class="danger">{{ transferError }}</span>
               <span v-else-if="typeof feedback === 'string'" role="status" :title="feedback">{{ feedback }}</span>
               <span v-else role="status" class="locate">已改名，不再匹配搜索

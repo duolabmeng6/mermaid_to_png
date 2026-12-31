@@ -89,10 +89,16 @@ try {
   assert.equal(JSON.parse(archived).documents[0].code, original)
   for (const value of [username, password, base]) assert.ok(!archived.includes(value))
   const search = page.getByRole('searchbox', { name: '搜索远端文件' })
+  await panel.getByRole('button', { name: '刷新', exact: true }).press('Meta+f')
+  assert.ok(await search.evaluate(s => document.activeElement === s))
   await search.fill('迁移')
   assert.equal(await panel.locator('.remote-row').count(), 1)
   await search.fill('')
   await more('查看', row1)
+  // Browser find in a nested file view must never steal focus back to the directory.
+  assert.ok(await dialog.evaluate(d => d.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'f', ctrlKey: true, cancelable: true, bubbles: true
+  }))))
   assert.equal(await dialog.locator('pre').textContent(), original)
   if (process.env.SHOTS) await dialog.screenshot({ path: process.env.SHOTS + '/dav-view-files.png' })
   const [download] = await Promise.all([page.waitForEvent('download'), click('下载 Markdown', dialog)])
