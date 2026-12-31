@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowReactive, shallowRef, watch } from 'vue'
+import { canPrepare } from '../utils/editorInteraction'
 import { type NodeSizing, renderKey, renderMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { MermaidTheme, PngPadding, PngScale } from '../types/diagram'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
@@ -72,6 +73,7 @@ function releaseUnused(keep: Set<string>) {
 }
 onBeforeUnmount(() => {
   clearTimeout(pending)
+  pending = undefined
   releaseUnused(new Set())
 })
 
@@ -115,29 +117,33 @@ function imageFor(index: number, svg: string) {
   return img?.complete && img.naturalWidth && img.currentSrc === item.url ? img : undefined
 }
 
-// Warm only the first few fully loaded thumbnails, yielding after each bitmap.
-// A click still validates scope, dimensions and document state before download.
-let pending: number
-function prepareZip(scale: PngScale, padding: PngPadding, delay?: number) {
+// A brief press and a deliberate pause over ZIP share the normal PNG cache.
+// Keep just one bitmap in flight, and stop as soon as the user moves on.
+let pending: number | undefined
+function prepareZip(scale: PngScale, padding: PngPadding, intent?: 'dwell' | 'press') {
   clearTimeout(pending)
-  if (delay === undefined || props.isExporting || !HTMLCanvasElement.prototype.toBlob) return
+  pending = undefined
+  if (!intent || !canPrepare() || !HTMLCanvasElement.prototype.toBlob) return
   const sources = keys.value, color = props.backgroundColor
-  let index = 0, remaining = 8_000_000
-  function next() {
-    if (document.hidden || props.isExporting || keys.value !== sources || props.backgroundColor !== color) return
-    const svg = thumbnails.get(sources[index])?.svg
-    if (!svg || svg.length > 256_000) return
-    const image = imageFor(index, svg)
-    if (!image) return
-    try {
-      const plan = pngPlan(getSvgDimensions(svg), scale, padding)
-      remaining -= plan.width * plan.height
-      if (remaining < 0) return
-      void createPngBlob(svg, plan.ratio, color, plan.padding, image).catch(() => {})
-      if (++index < Math.min(4, sources.length)) pending = window.setTimeout(next, 0)
-    } catch { /* Report size errors only during export. */ }
-  }
-  pending = window.setTimeout(next, delay)
+  const count = intent === 'press' ? 4 : 8
+  const token = window.setTimeout(async () => {
+    let remaining = count * 2_000_000
+    for (let index = 0; index < Math.min(count, sources.length); index++) {
+      if (pending !== token || !canPrepare() || props.isExporting || keys.value !== sources || props.backgroundColor !== color) return
+      const svg = thumbnails.get(sources[index])?.svg
+      if (!svg || svg.length > 256_000) return
+      const image = imageFor(index, svg)
+      if (!image) return
+      try {
+        const plan = pngPlan(getSvgDimensions(svg), scale, padding)
+        const pixels = plan.width * plan.height
+        if (pixels > 8_000_000 || pixels > remaining) return
+        remaining -= pixels
+        await createPngBlob(svg, plan.ratio, color, plan.padding, image)
+      } catch { return } // Only report errors during export.
+    }
+  }, intent === 'press' ? 16 : 140)
+  pending = token
 }
 defineExpose({ imageFor, prepareZip })
 

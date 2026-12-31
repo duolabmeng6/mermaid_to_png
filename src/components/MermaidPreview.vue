@@ -180,7 +180,7 @@ const emit = defineEmits<{
   assistant: []
   exportSvg: [name: string, editable?: boolean]
   exportZip: []
-  prepareZip: [delay?: number]
+  prepareZip: [intent?: 'dwell' | 'press']
 }>()
 
 const { dialog: finishPanel, mounted: reviewing, show: showReview, closed: reviewClosed } = useLazyDialog(() => { paths.value = [] })
@@ -2056,9 +2056,10 @@ onBeforeUnmount(() => {
           type="button"
           :disabled="!canExportAll"
           title="打包全部 PNG。超出浏览器限制的图会单独调整，尺寸说明随 ZIP 下载。"
-          @pointerenter="emit('prepareZip', 140)" @pointerleave="emit('prepareZip')"
-          @pointerdown.left="emit('prepareZip', 16)" @pointercancel="emit('prepareZip')"
-          @keydown.space="!$event.repeat && emit('prepareZip', 16)" @blur="emit('prepareZip')"
+          @pointerenter="emit('prepareZip', 'dwell')" @pointerleave="emit('prepareZip')"
+          @focus="($event.target as HTMLElement).matches(':focus-visible') && emit('prepareZip', 'dwell')" @blur="emit('prepareZip')"
+          @pointerdown.left="emit('prepareZip', 'press')" @pointercancel="emit('prepareZip')"
+          @keydown.space="!$event.repeat && emit('prepareZip', 'press')"
           @click="emit('prepareZip'); emit('exportZip')"
         >
           <LoaderCircle v-if="exportingType === 'zip'" class="spinning" :size="16" />

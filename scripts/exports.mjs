@@ -357,9 +357,22 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     assert.deepEqual(Object.values(warm).map(bytes => Buffer.from(bytes)), standalone)
     assert.equal(await page.evaluate(() => window.encodes), count + 4)
   }
-  await load(mixed('批量'))
-  await page.locator('.thumbnail-svg').nth(4).waitFor()
-  await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
+  const loadForZip = async label => {
+    await page.mouse.move(20, 20)
+    await load(mixed(label))
+    await page.locator('.thumbnail-svg').nth(4).waitFor()
+    await page.locator('.thumbnail-svg').evaluateAll(images => Promise.all(images.map(image => image.decode())))
+  }
+  await loadForZip('键盘准备')
+  const countBefore = await page.evaluate(() => window.encodes)
+  await png.press('Tab')
+  assert.ok(await zip.evaluate(el => document.activeElement === el))
+  const expected = countBefore + new Set(syntax).size
+  await page.waitForFunction(n => window.encodes >= n, expected)
+  const keyboard = await captureDownload(page, () => page.keyboard.press('Enter'))
+  assert.deepEqual(Object.values(unzipSync(await readFile(await keyboard.path()))).map(b => Buffer.from(b)), standalone)
+  assert.equal(await page.evaluate(() => window.encodes), expected)
+  await loadForZip('批量')
   const before = await page.evaluate(() => {
     window.drawnThumbnails = new Set()
     Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 4 })

@@ -569,9 +569,9 @@ function confirmBatch(sources: string[]) {
   void exportAllAsZip(retry, sources)
 }
 
-function prepareZip(delay?: number) {
+function prepareZip(intent?: 'dwell' | 'press') {
   const ready = diagrams.value.length <= MAX_BATCH_DIAGRAMS && !openFence.value && !localView.value && !chartViews.size
-  thumbnails.value?.prepareZip(pngScale.value, pngPadding.value, ready ? delay : undefined)
+  thumbnails.value?.prepareZip(pngScale.value, pngPadding.value, ready ? intent : undefined)
 }
 
 async function exportAllAsZip(retryFailed = false, sources?: string[]) {
