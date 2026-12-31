@@ -50,3 +50,25 @@ export function useListWindow<T>(items: () => T[], height: number) {
   const visible = (index: number) => index >= offset.value && index <= offset.value + capacity.value
   return { list, rows, padding, start, reset, reveal, visible, capacity }
 }
+
+// A wheel can move the active option outside a virtual list while focus stays
+// in its search input. Check again on Enter in case scroll hasn't fired yet.
+export function useOptionWindow<T>(items: () => T[], height: number, cursor: () => number, highlight: (index: number) => void) {
+  const { list, rows, start, padding, reset, reveal, capacity } = useListWindow(items, height)
+  const showCurrent = () => reveal(cursor())
+  const pageSize = () => Math.max(1, Math.floor((list.value?.clientHeight ?? 0) / height))
+  function alignCursor() {
+    const el = list.value
+    const index = cursor()
+    if (!el?.clientHeight || index < 0 || index >= items().length) return false
+    const first = Math.min(items().length - 1, Math.ceil(el.scrollTop / height))
+    const last = Math.floor((el.scrollTop + el.clientHeight) / height) - 1
+    const next = Math.max(first, Math.min(index, last))
+    if (next === index) return true
+    highlight(next)
+    return false
+  }
+  watch(items, reset)
+  watch([items, cursor, list, capacity], showCurrent, { flush: 'post' })
+  return { list, rows, start, padding, reveal: showCurrent, pageSize, alignCursor }
+}

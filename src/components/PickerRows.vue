@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { pickerTime } from '../utils/documentTime'
-import { computed, onMounted, watch } from 'vue'
+import { computed } from 'vue'
 import {
   Box, ChartGantt, Check, Cloud, File, Files, FileText, LoaderCircle, MessagesSquare, Network, Workflow,
 } from '@lucide/vue'
-import { useListWindow } from '../composables/useListWindow'
+import { useOptionWindow } from '../composables/useListWindow'
 import type { DavSync } from '../composables/useDavSync'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { diagramHeader } from '../utils/mermaidSourceLines'
@@ -20,8 +20,9 @@ const props = defineProps<{
   pending?: string
 }>()
 const emit = defineEmits<{ highlight: [index: number]; choose: [index: number] }>()
-const height = 54
-const { list, start, rows, padding, reset, reveal, capacity } = useListWindow(() => props.items, height)
+const { list, start, rows, padding, reveal, alignCursor, pageSize } =
+  useOptionWindow(() => props.items, 54, () => props.cursor, i => emit('highlight', i))
+defineExpose({ reveal, alignCursor, pageSize })
 
 // Inspect only a short prefix when opening the picker, even for multi-MiB documents.
 function describe(code: string) {
@@ -66,25 +67,6 @@ function remoteInfo(item: DavEntry) {
 const visible = computed(() => rows.value.map((item, i) => ({
   index: start.value + i, ...('name' in item ? remoteInfo(item) : localInfo(item)),
 })))
-
-// The combobox keeps focus during wheel and scrollbar scrolling. Keep its
-// active option fully visible even if the previous row has been recycled.
-function alignCursor() {
-  const el = list.value
-  const { cursor, items } = props
-  if (!el?.clientHeight || cursor < 0 || cursor >= items.length) return false
-  const first = Math.min(items.length - 1, Math.ceil(el.scrollTop / height))
-  const last = Math.floor((el.scrollTop + el.clientHeight) / height) - 1
-  const next = Math.max(first, Math.min(cursor, last))
-  if (next === cursor) return true
-  emit('highlight', next)
-  return false
-}
-const showCurrent = () => reveal(props.cursor)
-watch(() => props.items, reset)
-watch([() => props.items, () => props.cursor, capacity], showCurrent, { flush: 'post' })
-onMounted(showCurrent)
-defineExpose({ reveal: showCurrent, alignCursor, pageSize: () => Math.max(1, Math.floor((list.value?.clientHeight ?? 0) / height)) })
 </script>
 
 <template>

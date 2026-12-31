@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { ArrowRight, CornerLeftUp, Search, Waypoints, X } from '@lucide/vue'
 import { isComposingKey } from '../utils/editorInteraction'
+import { useOptionWindow } from '../composables/useListWindow'
 import { connectionChoices, suggestedReview } from '../utils/flowReview'
 import { flowchartStructure } from '../utils/editFlowchartNode'
 
@@ -14,7 +15,6 @@ const props = defineProps<{
 const emit = defineEmits<{ choose: [id: string, asReturn?: boolean]; cancel: [] }>()
 const listId = useId()
 const field = ref<HTMLInputElement>()
-const results = ref<HTMLElement>()
 const query = ref('')
 const open = ref(false)
 const index = ref(0)
@@ -28,6 +28,8 @@ const matches = computed(() => {
   const value = query.value.trim().toLocaleLowerCase()
   return value ? choices.value.filter(item => item.search.includes(value)) : choices.value
 })
+const { list, rows, start, padding, pageSize, alignCursor } =
+  useOptionWindow(() => matches.value, 46, () => index.value, i => { index.value = i })
 const emptyMessage = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase()
   if (!needle) return '没有可选终点，请先添加其他节点'
@@ -38,7 +40,6 @@ const emptyMessage = computed(() => {
 watch(query, () => {
   index.value = 0
   open.value = true
-  if (results.value) results.value.scrollTop = 0
 })
 onMounted(() => field.value?.focus({ preventScroll: true }))
 function keydown(event: KeyboardEvent) {
@@ -48,20 +49,20 @@ function keydown(event: KeyboardEvent) {
     emit('cancel')
     return
   }
-  if (event.target !== field.value) return
-  if (event.key === 'Enter') {
+  if (event.target !== field.value || event.metaKey || event.ctrlKey || event.altKey) return
+  const key = event.key
+  if (key === 'Enter') {
     event.preventDefault()
-    const item = matches.value[index.value]
-    if (open.value && item) emit('choose', item.value)
-    else open.value = true
+    if (!open.value) open.value = true
+    else if (!event.repeat && alignCursor()) emit('choose', matches.value[index.value]!.value)
+    return
   }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(key)) return
   event.preventDefault()
-  const last = Math.min(matches.value.length, 50) - 1
-  if (last < 0) return
-  index.value = open.value ? Math.max(0, Math.min(last, index.value + (event.key === 'ArrowDown' ? 1 : -1))) : 0
+  const step = key.startsWith('Page') ? pageSize() : 1
+  const next = index.value + (key.endsWith('Down') ? step : -step)
+  index.value = open.value ? Math.max(0, Math.min(matches.value.length - 1, next)) : 0
   open.value = true
-  nextTick(() => results.value?.children[index.value]?.scrollIntoView({ block: 'nearest' }))
 }
 </script>
 
@@ -76,14 +77,17 @@ function keydown(event: KeyboardEvent) {
         autocomplete="off" placeholder="输入目标节点名称" :aria-expanded="open" :aria-controls="listId"
         :aria-activedescendant="open && matches[index] ? listId + '-' + index : undefined"
         @click="open = true" @blur="open = false" />
-      <div v-show="open" :id="listId" ref="results" class="results" role="listbox" aria-label="可连接的节点"
-        @mousedown.prevent>
-        <div v-for="(item, i) of matches.slice(0, 50)" :id="listId + '-' + i" :key="item.value"
-          role="option" :aria-selected="i === index" @pointermove="index = i" @click="emit('choose', item.value)">
-          <span>{{ item.label }}</span><small v-if="item.hint">{{ item.hint }}</small>
-        </div>
-        <p v-if="!matches.length" role="status">{{ emptyMessage }}</p>
-        <p v-else-if="matches.length > 50" role="status">仅展示前 50 项，请输入更多文字筛选</p>
+      <div v-if="open" :id="listId" ref="list" class="results" role="listbox" aria-label="可连接的节点"
+        @mousedown.prevent @scroll.passive="alignCursor">
+        <ul v-if="matches.length" role="presentation" :style="padding">
+          <li v-for="(item, i) of rows" :id="listId + '-' + (start + i)" :key="item.value" role="option"
+            :aria-selected="start + i === index" :aria-posinset="start + i + 1" :aria-setsize="matches.length"
+            :title="item.hint ? item.label + ' · ' + item.hint : item.label"
+            @pointermove="index = start + i" @click="emit('choose', item.value)">
+            <span>{{ item.label }}</span><small v-if="item.hint">{{ item.hint }}</small>
+          </li>
+        </ul>
+        <p v-else role="status">{{ emptyMessage }}</p>
       </div>
     </div>
     <button v-if="suggestion" type="button" class="back-link"
@@ -118,9 +122,12 @@ button:hover { background: #e2e7ff; }
 .results {
   position: absolute; inset: calc(100% + 6px) -1px auto; min-width: min(220px, 48cqw); max-height: min(40vh, 280px);
   overflow: auto; overscroll-behavior: contain; border: 1px solid #dde3ef; border-radius: 12px; background: white;
-  box-shadow: 0 8px 24px #18204b20; padding: 5px; white-space: normal; overflow-wrap: anywhere;
+  box-shadow: 0 8px 24px #18204b20; overflow-anchor: none; white-space: normal; overflow-wrap: anywhere;
 }
-[role=option] { padding: 8px 10px; color: var(--text-primary); border-radius: 7px; cursor: pointer; }
+ul { height: var(--list-height); margin: 0; padding: var(--before) 4px 0; list-style: none; overflow: clip; }
+li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+li:has(small) span, small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+[role=option] { display: flex; flex-direction: column; justify-content: center; height: var(--row-height); line-height: 19px; padding: 0 10px; color: var(--text-primary); border-radius: 7px; cursor: pointer; }
 [aria-selected=true] { color: #4338ca; background: #eef2ff; }
 small, p { display: block; font-size: 12px; color: var(--text-muted); }
 p { margin: 6px; }
