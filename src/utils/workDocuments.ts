@@ -62,17 +62,16 @@ export function readSettings(value?: Partial<DocumentSettings> | null): Document
     pngPadding: pngPadding !== undefined && pngPaddings.includes(pngPadding) ? pngPadding : 32,
   }
 }
+function sameFields<T extends object>(source: T, clean: T, except?: keyof T) {
+  for (const key in clean) if (key !== except && clean[key] !== source[key]) return false
+  return true
+}
 export function parseDocumentContent(value: unknown): DocumentContent {
   if (!value || typeof value !== 'object') return fail()
   const { code, settings } = value as DocumentContent
   if (typeof code !== 'string' || code.length > MAX_SOURCE_LENGTH || !settings?.nodeSizing) return fail()
   const normalized = readSettings(settings)
-  for (const key of Object.keys(normalized) as (keyof DocumentSettings)[]) {
-    if (key !== 'nodeSizing' && normalized[key] !== settings[key]) return fail()
-  }
-  for (const key of Object.keys(normalized.nodeSizing) as (keyof NodeSizing)[]) {
-    if (normalized.nodeSizing[key] !== settings.nodeSizing[key]) return fail()
-  }
+  if (!sameFields(settings, normalized, 'nodeSizing') || !sameFields(settings.nodeSizing, normalized.nodeSizing)) return fail()
   return { code, settings: normalized }
 }
 export const MAX_TITLE_LENGTH = 80
@@ -130,75 +129,64 @@ export function importWorkDocument(source: string, includeRecovery = false): Wor
   if (recovery) document.recovery = recovery
   return document
 }
-export function parseLibrary(source: string): DocumentLibrary {
-  const value = JSON.parse(source)
-  const library = validateLibrary(value)
-  function history(doc: WorkDocument, index: number, list: WorkDocument[]) {
-    // This is an inert, local-only pointer. A restored document never gains
-    // a live sync target until the user verifies it against WebDAV.
-    const hint = storedLink(list[index].restoreHint)
-    if (hint && !list[index].sync) doc.restoreHint = hint
-    const mode = list[index].titleMode
-    if (mode === 'auto' || mode === 'manual') doc.titleMode = mode
-    const recovery = readRecovery(list[index].recovery)
-    if (recovery) doc.recovery = recovery
-    const links = list[index].links
-    if (Array.isArray(links)) doc.links = links.filter(validLink)
-    const drafts = list[index].sopDrafts
-    if (Array.isArray(drafts)) doc.sopDrafts = drafts.filter(validSopDraft)
-    const scenarios = list[index].scenarios
-    if (Array.isArray(scenarios)) doc.scenarios = scenarios.filter(validScenario)
-    const revisions = list[index].revisions
-    if (!Array.isArray(revisions)) return
-    doc.revisions = revisions.slice(0, REVISION_LIMIT).filter(item =>
-      item && typeof item.code === 'string' && item.code.length <= MAX_SOURCE_LENGTH &&
-      typeof item.reason === 'string' && item.reason.length <= 80 &&
-      typeof item.at === 'string' && Number.isFinite(Date.parse(item.at)))
-      .map(({ code, reason, at }) => ({ code, reason, at }))
+function readLocal(doc: WorkDocument, raw: WorkDocument, targets?: Set<string>) {
+  const { titleMode, links, sopDrafts, scenarios, revisions, pendingUpload, uploadReceipt, sync } = raw
+  // A restored link is only a hint. Trash can never regain upload permission.
+  const hint = !sync && storedLink(raw.restoreHint)
+  if (hint) doc.restoreHint = hint
+  if (titleMode === 'auto' || titleMode === 'manual') doc.titleMode = titleMode
+  const recovery = readRecovery(raw.recovery)
+  if (recovery) doc.recovery = recovery
+  if (Array.isArray(links)) doc.links = links.filter(validLink)
+  if (Array.isArray(sopDrafts)) doc.sopDrafts = sopDrafts.filter(validSopDraft)
+  if (Array.isArray(scenarios)) doc.scenarios = scenarios.filter(validScenario)
+  if (Array.isArray(revisions)) doc.revisions = revisions.slice(0, REVISION_LIMIT).filter(item =>
+    item && typeof item.code === 'string' && item.code.length <= MAX_SOURCE_LENGTH &&
+    typeof item.reason === 'string' && item.reason.length <= 80 &&
+    typeof item.at === 'string' && Number.isFinite(Date.parse(item.at)))
+    .map(({ code, reason, at }) => ({ code, reason, at }))
+
+  if (!targets || hint) return
+  const link = storedLink(sync)
+  if (link) {
+    const key = link.account + '/' + link.name
+    if (!targets.has(key)) doc.sync = link
+    targets.add(key)
+  } else if (!sync && typeof pendingUpload === 'string' && /^[0-9a-f]{64}$/.test(pendingUpload)) {
+    const receipt = storedReceipt(uploadReceipt)
+    if (uploadReceipt !== undefined && !receipt) return
+    doc.pendingUpload = pendingUpload
+    if (receipt) doc.uploadReceipt = receipt
   }
-  library.documents.forEach((doc, i) => history(doc, i, value.documents))
-  library.trash?.forEach((doc, i) => history(doc, i, value.trash))
-  const targets = new Set<string>()
-  library.documents.forEach((doc, index) => {
-    const link = storedLink(value.documents[index].sync)
-    if (!link) {
-      const account = value.documents[index].pendingUpload
-      if (!doc.restoreHint && !value.documents[index].sync && typeof account === 'string' && /^[0-9a-f]{64}$/.test(account)) {
-        const receipt = storedReceipt(value.documents[index].uploadReceipt)
-        if (value.documents[index].uploadReceipt !== undefined && !receipt) return
-        doc.pendingUpload = account
-        if (receipt) doc.uploadReceipt = receipt
-      }
-      return
-    }
-    const target = link.account + '/' + link.name
-    if (targets.has(target)) return
-    targets.add(target)
-    doc.sync = link
+}
+
+// Imported and exported files always use the portable path, without local metadata.
+export function validateLibrary(value: DocumentLibrary) { return readLibrary(value, false) }
+export function parseLibrary(source: string) { return readLibrary(JSON.parse(source), true) }
+
+function readLibrary(value: DocumentLibrary, local: boolean): DocumentLibrary {
+  if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length ||
+      value.trash !== undefined && !Array.isArray(value.trash)) return fail()
+  const ids = new Set<string>()
+  const parseEntries = (entries: WorkDocument[], targets?: Set<string>) => entries.map(raw => {
+    const { id, title, updatedAt } = raw ?? {}
+    if (typeof id !== 'string' || !id || ids.has(id) || typeof title !== 'string' || !title.trim() ||
+        title.length > MAX_TITLE_LENGTH || typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt))) return fail()
+    ids.add(id)
+    const { code, settings } = parseDocumentContent(raw)
+    const doc = { code, settings, id, title, updatedAt }
+    if (local) readLocal(doc, raw, targets)
+    return doc
   })
-  // Only this editor's explicit local marker can make a blank unlisted. A
-  // title, empty source or imported file alone must never hide a document.
-  const [doc] = library.documents
-  if (value.emptyCanvas === doc.id && library.documents.length === 1 && !doc.code && doc.title === '未命名文档' &&
+  const documents = parseEntries(value.documents, local ? new Set() : undefined)
+  if (!ids.has(value.activeId)) return fail()
+  const library: DocumentLibrary = { version: 1, activeId: value.activeId, documents, trash: parseEntries(value.trash ?? []) }
+  // Only this editor's explicit local marker can make a blank unlisted.
+  const [doc] = documents
+  if (local && value.emptyCanvas === doc.id && documents.length === 1 && !doc.code && doc.title === '未命名文档' &&
     Object.keys(value.documents[0]).every(key => ['id', 'title', 'code', 'settings', 'updatedAt'].includes(key)))
     library.emptyCanvas = doc.id
   return library
-}
-export function validateLibrary(value: DocumentLibrary): DocumentLibrary {
-  if (!value || value.version !== 1 || !Array.isArray(value.documents) || !value.documents.length) return fail()
-  const ids = new Set<string>()
-  if (value.trash !== undefined && !Array.isArray(value.trash)) return fail()
-  const parseEntries = (entries: WorkDocument[]) => entries.map((document: WorkDocument) => {
-    if (!document || typeof document.id !== 'string' || !document.id || ids.has(document.id) ||
-        typeof document.title !== 'string' || !document.title.trim() || document.title.length > MAX_TITLE_LENGTH ||
-        typeof document.updatedAt !== 'string' || !Number.isFinite(Date.parse(document.updatedAt))) return fail()
-    ids.add(document.id)
-    return { ...parseDocumentContent(document), id: document.id, title: document.title, updatedAt: document.updatedAt }
-  })
-  const documents = parseEntries(value.documents)
-  if (!documents.some(document => document.id === value.activeId)) return fail()
-  const trash = parseEntries(value.trash ?? [])
-  return { version: 1, activeId: value.activeId, documents, trash }
 }
 
 // Only the backup can be compressed. Primary storage and exported files stay JSON.
@@ -239,7 +227,8 @@ export function saveLibrary(
   const previous = storage.getItem(LIBRARY_KEY)
   if (snapshot && previous !== snapshot.source) throw new LibraryConflict()
   const content = JSON.stringify(library)
-  if (previous?.replace(writePrefix, '{') === content) return previous
+  const prefix = previous && writePrefix.exec(previous)?.[0]
+  if (previous && (previous === content || prefix && previous.slice(prefix.length) === content.slice(1))) return previous
   const serialized = typeof window !== 'undefined'
     ? '{"localWriteId":"' + crypto.randomUUID() + '",' + content.slice(1) : content
   validateLibrary(library)

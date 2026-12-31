@@ -88,6 +88,26 @@ describe('可编辑文档与可靠存储', () => {
     const draft = createWorkDocument({ ...content, code: 'flowchart LR\n A[' })
     expect(importWorkDocument(serializeWorkDocument(draft)).code).toBe(draft.code)
   })
+  it('回收站可保留本机历史，但不能成为当前文档或携带上传任务', () => {
+    const { library, document } = fixture()
+    const gone = { ...document, id: 'trash', pendingUpload: 'f'.repeat(64),
+      revisions: [{ code: '申请原稿', at: document.updatedAt, reason: '清空前' }] }
+    const source = { ...library, trash: [gone] }
+    const restored = parseLibrary(JSON.stringify(source))
+    expect(restored.trash?.[0].revisions).toEqual(gone.revisions)
+    expect(restored.trash?.[0].pendingUpload).toBeUndefined()
+    expect(restored.documents[0].revisions).toBeUndefined()
+    expect(() => parseLibrary(JSON.stringify({ ...source, activeId: gone.id }))).toThrow()
+  })
+  it('保存时会再次检查已读取的文档，拒绝就地损坏的样式并保留最后一版', () => {
+    const { library, storage } = fixture()
+    const source = saveLibrary(storage, library)
+    const loaded = parseLibrary(source)
+    loaded.documents[0].settings.nodeSizing.fontSize = -1
+    expect(() => saveLibrary(storage, loaded, { valid: true, source })).toThrow()
+    expect(storage.getItem(LIBRARY_KEY)).toBe(source)
+    expect(storage.getItem(BACKUP_KEY)).toBeNull()
+  })
   it('拒绝无效配置，避免导入后悄悄丢失样式', () => {
     expect(() =>
       parseDocumentContent({ ...content, settings: { ...content.settings, pngScale: 99 } }),
