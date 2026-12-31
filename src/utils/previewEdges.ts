@@ -11,7 +11,7 @@ export interface EdgeTarget {
 // releases its entries without a second scan to remove interaction metadata.
 const targets = new WeakMap<SVGElement, EdgeTarget>()
 
-export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, boolean>) {
+export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, boolean>, caption: (id: string) => string) {
   const labels = new Map<string, SVGGElement>()
   for (const label of diagram.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id], .edgeLabel[data-id]')) {
     if (label.textContent?.trim()) labels.set(label.dataset.id!, label.closest('g.edgeLabel') ?? label)
@@ -31,8 +31,10 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
   // with gaps. SVG paint order can differ from declaration order.
   const suffix = (path: SVGPathElement) => Number(/(\d+)$/.exec(path.dataset.id ?? path.id)?.[1])
   for (const group of groups.values()) {
-    group.sort((a, b) => suffix(a.path) - suffix(b.path))
-    if (new Set(group.map(item => suffix(item.path))).size !== group.length) continue
+    if (group.length > 1) {
+      group.sort((a, b) => suffix(a.path) - suffix(b.path))
+      if (new Set(group.map(item => suffix(item.path))).size !== group.length) continue
+    }
     for (const [occurrence, { path, edge }] of group.entries()) {
       edge.occurrence = occurrence
       edge.parallelCount = group.length
@@ -41,21 +43,23 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
       hit.setAttribute('d', path.getAttribute('d') ?? '')
       if (path.hasAttribute('transform')) hit.setAttribute('transform', path.getAttribute('transform')!)
       hit.classList.add('edge-hit-area')
-      hit.setAttribute('tabindex', '0')
+      hit.tabIndex = 0
       hit.setAttribute('role', 'button')
       const count = group.length > 1 ? '；第 ' + (occurrence + 1) + ' 条同向连线' : ''
-      hit.setAttribute('aria-label', '连线：' + edge.fromNodeId + ' 到 ' + edge.toNodeId + count + '；双击编辑文字；按 Shift+F10 打开连线菜单')
+      const label = labels.get(path.dataset.id ?? '') ?? labels.get(path.id)
+      const text = label?.textContent?.trim()
+      const route = caption(edge.fromNodeId) + ' 到 ' + caption(edge.toNodeId) + count
+      hit.setAttribute('aria-label', '连线：' + route + (text ? '，' + text : ''))
       path.classList.add('is-edge-editable')
       path.after(hit)
-      const label = labels.get(path.dataset.id ?? '') ?? labels.get(path.id)
       const target = { edge, element: hit, wire: hit, anchor: label ?? path }
       targets.set(path, target)
       targets.set(hit, target)
       if (!label) continue
       label.classList.add('is-edge-label-editable')
       label.setAttribute('role', 'button')
-      label.setAttribute('tabindex', '0')
-      label.setAttribute('aria-label', '编辑连接线文字：' + label.textContent)
+      label.tabIndex = 0
+      label.setAttribute('aria-label', '编辑连线文字：' + text + '（' + route + '）')
       targets.set(label, { ...target, element: label })
     }
   }

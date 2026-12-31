@@ -1596,31 +1596,24 @@ function prepareEditableNodes() {
     const offset = 'lineStart' in range ? range.lineStart : range.start
     prepared.set(nodeId, { id: nodeId, label, offset, element: node })
     markSelected(node, selectedNodeIds.has(nodeId))
-    node.dataset.id = nodeId
+    if (mindmap || !node.hasAttribute('data-id')) node.dataset.id = nodeId
     node.classList.add('is-node-editable')
-    node.setAttribute('tabindex', '0')
-    node.setAttribute('focusable', 'true')
+    node.tabIndex = 0
     node.setAttribute('role', 'button')
-    const keyboardHint = mindmap
-      ? nodeId === 'node_0'
-        ? '按 Enter 或 Tab 新建子节点并编辑'
-        : '按 Enter 新建同级、按 Tab 新建子节点并编辑，双击编辑文字'
-      : '按 Enter 新建同级、按 Tab 新建下级并编辑，双击编辑文字'
+    node.setAttribute('aria-label', '节点：' + (label.replace(/\s+/g, ' ') || nodeId))
     if (mindmap && foldedBranches.value.has(getMindmapNodeIndexFromDomId(nodeId) ?? -1)) {
       node.classList.add('is-branch-folded')
+      node.setAttribute('aria-expanded', 'false')
       node.setAttribute('title', '下级分支已折叠，可右键展开')
     }
-    const sortHint = mindmap ? '' : '；排序模式中可拖动到同级节点前方'
-    node.setAttribute(
-      'aria-label',
-      `节点：${label.replace(/\s+/g, ' ') || nodeId}；${keyboardHint}${sortHint}；按 Shift/Ctrl/Cmd+点击多选，按 Cmd/Ctrl+退格删除选中节点，按 Shift+F10 打开菜单`,
-    )
   }
+  // A static image role can hide interactive descendants in accessibility trees.
+  if (prepared.size) diagramElement.value?.querySelector('svg')?.setAttribute('role', 'group')
   editableNodes.value = prepared
   for (const id of selectedNodeIds) if (!prepared.has(id)) selectedNodeIds.delete(id)
   if (!mindmap && diagramElement.value) {
     for (const id of ids.keys()) if (!prepared.has(id)) ids.set(id, false)
-    prepareEditableEdges(diagramElement.value, ids)
+    prepareEditableEdges(diagramElement.value, ids, id => prepared.get(id)?.label.trim() || id)
   }
   preparedDiagramCode = props.activeDiagramCode
 }
@@ -2177,7 +2170,11 @@ onBeforeUnmount(() => {
       :background="background" :initial="displayedLayout" @apply="displayedLayout = $event" @close="comparing = false" />
 
     <span id="preview-scroll-help" class="visually-hidden">
-      可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。<template v-if="supportsNodes">聚焦节点后可用 Tab 新建下级并编辑、Enter 新建同级，详细说明见页面顶部快捷键菜单。</template>
+      可使用滚动条、触控板双指或鼠标拖拽移动；触控板捏合或 Ctrl 加滚轮缩放；也可使用方向键和翻页键查看。
+      <template v-if="supportsNodes">
+        双击节点或连线编辑文字，Shift+F10 打开菜单。聚焦节点后按 Tab 新建下级，Enter 新建同级{{ isMindmapDiagram ? '，中心主题按 Enter 也新建下级' : '。排序模式中可拖动到同级节点前方' }}。
+        按住 Shift、Ctrl 或 Cmd 点击可多选，Ctrl 或 Cmd 加退格删除选中节点。详细说明见顶部快捷键菜单。
+      </template>
     </span>
 
     <div class="preview-body">

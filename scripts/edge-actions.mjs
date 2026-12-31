@@ -3,7 +3,11 @@ import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 await studio(async({page,load,ready,button,editor})=>{
 await load('flowchart TD\n A[审查] --> B[付款]')
+const stage = page.getByRole('region', { name: '图片预览画布' })
+await stage.getByRole('group').getByRole('button', { name: '节点：审查', exact: true }).waitFor()
+assert.match(await page.locator('#preview-scroll-help').textContent(), /Shift\+F10/)
 const edge=page.locator('.diagram path.edge-hit-area').first()
+assert.equal(await edge.getAttribute('aria-label'), '连线：审查 到 付款')
 const hover=async()=>{const pt=await edge.evaluate(e=>{const {x,y}=e.getPointAtLength(e.getTotalLength()/2).matrixTransform(e.getScreenCTM());return [x,y]});await page.mouse.move(...pt)}
 await hover()
 await button('文字').click()
@@ -124,6 +128,11 @@ await studio(async ({ page, node, editor, load, ready, button, inline, shot }) =
   assert.match(await editor.inputValue(), /B\[主管审批\] -->\|同意\| C/)
   assert.match(await editor.inputValue(), /B --> newNode1\{"是否需要原件"\}/)
   await load('flowchart TD\nA[退回] -->|材料| B[重交]\nA -->|金额| B\nA --> C[结束]')
+  const route = '退回 到 重交；第 2 条同向连线'
+  await page.getByRole('button', { name: '连线：' + route + '，金额', exact: true }).press('Shift+F10')
+  await page.getByRole('menuitem').filter({hasText: '连线外观'}).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '编辑连线文字：金额（' + route + '）', exact: true }).waitFor()
   await node('A').click()
   await bar.getByRole('button', { name: '插入步骤' }).click()
   await field.press('Control+Enter')
