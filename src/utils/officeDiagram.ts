@@ -3,7 +3,7 @@ import { getMindmapNodeStructure, isMindmapSource, mindmapAnnotations } from './
 import { createSvgBlob } from './exportDiagram'
 import { flowElements } from './flowElements'
 import { createRun } from './flowRun'
-import { flowEntries, type NodeAnnotation } from './nodeAnnotation'
+import { flowAnnotations, type NodeAnnotation } from './nodeAnnotation'
 
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface OfficeNode extends Bounds { label: string; annotation?: NodeAnnotation }
@@ -39,7 +39,7 @@ function inspect(root: SVGSVGElement, source: string) {
     if (elements.complete) {
       kind = 'flow'
       const indexes = new Map<string, number>()
-      const notes = new Map(flowEntries(source).map(item => [item.nodeId, item.annotation]))
+      const notes = flowAnnotations(source)
       for (const [id, label] of graph.labels) {
         indexes.set(id, nodes.length)
         add(elements.nodes.get(id) as SVGGElement, label || id, notes.get(id))

@@ -1,7 +1,8 @@
+import { indexUnique } from './mermaidSourceLines'
 import { expandAllMindmapBranches, getMindmapNodeStructure, isMindmapSource,
-  mindmapAnnotations, updateMindmapNodeAnnotation } from './editMindmapNode'
+  mindmapAnnotations, updateMindmapNodeAnnotations } from './editMindmapNode'
 import { flowchartLabelRanges, isFlowchartSource } from './editFlowchartNode'
-import { flowEntries, updateFlowchartNodeAnnotation, type NodeAnnotation } from './nodeAnnotation'
+import { flowAnnotations, flowEntries, updateFlowchartNodeAnnotations, type NodeAnnotation } from './nodeAnnotation'
 
 // Even a damaged, unknown-version or nested marker must not leak through a request.
 // A fold is a base64-encoded sub-tree which may itself contain annotations.
@@ -33,41 +34,32 @@ export function referenceData(source: string) {
   return { source: withoutPrivateMarkers(full), notes, expanded: full !== source }
 }
 
-function uniqueLabels(items: ReturnType<typeof getMindmapNodeStructure>) {
-  const indices = new Map<string, number>()
-  for (const { label, index } of items) indices.set(label, indices.has(label) ? -1 : index)
-  return indices
-}
+const uniqueLabels = (source: string) => indexUnique(getMindmapNodeStructure(source), node => node.label)
 
 /** Never trust annotations supplied by a model. Keep only unambiguous local matches. */
 export function restoreAnnotations(original: string, generated: string) {
-  let result = withoutPrivateMarkers(generated)
-  let kept = 0
-  let total = 0
-  if (!marker.test(original)) return { source: result, kept, total }
+  const source = withoutPrivateMarkers(generated)
+  const clean = { source, kept: 0, total: 0 }
+  if (!marker.test(original)) return clean
   const local = expandedSource(original)
   if (isMindmapSource(local)) {
-    const from = uniqueLabels(getMindmapNodeStructure(local))
-    const to = uniqueLabels(getMindmapNodeStructure(result))
-    for (const { label, annotation } of mindmapAnnotations(local)) {
-      total++
-      const index = to.get(label)
-      if (index === undefined || index < 0 || from.get(label) === -1) continue
-      const next = updateMindmapNodeAnnotation(result, index, annotation)
-      if (next) { result = next; kept++ }
+    const notes = mindmapAnnotations(local)
+    if (!notes.length) return clean
+    const from = uniqueLabels(local)
+    const to = uniqueLabels(source)
+    const updates = new Map<number, NodeAnnotation>()
+    for (const { label, annotation } of notes) {
+      const target = to.get(label)
+      if (target && from.get(label)) updates.set(target.index, annotation)
     }
-  } else if (isFlowchartSource(local)) {
-    const notes = new Map<string, NodeAnnotation>()
-    for (const { nodeId, annotation } of flowEntries(local)) notes.set(nodeId, annotation)
-    total = notes.size
-    if (total) {
-      const matches = flowchartLabelRanges(result, notes)
-      for (const [id, annotation] of notes) {
-        if (!matches.has(id)) continue
-        result = updateFlowchartNodeAnnotation(result, id, annotation)
-        kept++
-      }
-    }
+    const result = updates.size ? updateMindmapNodeAnnotations(source, updates) : null
+    return { source: result ?? source, kept: result ? updates.size : 0, total: notes.length }
   }
-  return { source: result, kept, total }
+  if (!isFlowchartSource(local)) return clean
+  const notes = flowAnnotations(local)
+  const total = notes.size
+  if (!total) return clean
+  const matches = flowchartLabelRanges(source, notes)
+  for (const id of notes.keys()) if (!matches.has(id)) notes.delete(id)
+  return { source: updateFlowchartNodeAnnotations(source, notes), kept: notes.size, total }
 }

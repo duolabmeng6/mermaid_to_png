@@ -1,6 +1,6 @@
 import { decodeLabel, encodeLabel, isEscaped } from './mermaidLabel'
 import { preserveLineEndings } from './editorInteraction'
-import { diagramHeader, isEditableFlowchartNodeId, memoizeSource, scanMermaidSourceLines, type MermaidSourceLine } from './mermaidSourceLines'
+import { diagramHeader, indexUnique, isEditableFlowchartNodeId, memoizeSource, scanMermaidSourceLines, type MermaidSourceLine } from './mermaidSourceLines'
 import { removeFlowchartNodeAnnotation } from './nodeAnnotation'
 import type { MermaidBlock } from './extractMermaidBlocks'
 
@@ -52,25 +52,13 @@ export function getFlowchartNodeIdFromDomId(svgId: string, nodeDomId: string): s
   return nodeDomId.slice(prefix.length).match(/^(.+)-\d+$/)?.[1] ?? null
 }
 
-// Keep an ambiguous ID in the index. An edge whose name also has a
-// different, valid split must still be rejected rather than edited by mistake.
-export function indexFlowchartNodes<T>(nodes: Iterable<T>, identify: (node: T, index: number) => string | null = String) {
-  const unique = new Map<string, T | null>()
-  let index = 0
-  for (const node of nodes) {
-    const id = identify(node, index++)
-    if (id) unique.set(id, unique.has(id) ? null : node)
-  }
-  return unique
-}
-
 export function getFlowchartEdgeFromDomId<T>(
   edgeDomId: string,
   nodeIds: string[] | ReadonlyMap<string, T | null>,
 ): FlowchartEdge | null {
   const body = edgeDomId.match(/(?:^|-)L[_-](.+)[_-]\d+$/)?.[1]
   if (!body) return null
-  const ids = Array.isArray(nodeIds) ? indexFlowchartNodes(nodeIds) : nodeIds
+  const ids = Array.isArray(nodeIds) ? indexUnique(nodeIds) : nodeIds
   let match: FlowchartEdge | null = null
   // IDs themselves can contain either delimiter. Only accept a unique split.
   for (let i = 0; i < body.length; i++) {

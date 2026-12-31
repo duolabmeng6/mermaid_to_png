@@ -99,6 +99,18 @@ export function scanMermaidSourceLines(source: string, header = diagramHeader(so
   return result
 }
 
+// A repeated ID or label stays in the index as null. Dropping it could
+// make a different edge split or a note destination appear unique.
+export function indexUnique<T>(nodes: Iterable<T>, identify: (node: T, index: number) => string | null = String) {
+  const unique = new Map<string, T | null>()
+  let index = 0
+  for (const node of nodes) {
+    const id = identify(node, index++)
+    if (id !== null) unique.set(id, unique.has(id) ? null : node)
+  }
+  return unique
+}
+
 export function isEditableFlowchartNodeId(nodeId: string): boolean {
   return /^[\p{L}\p{M}\p{N}_-]+$/u.test(nodeId)
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { indexUnique } from '../utils/mermaidSourceLines'
 import type { DiagramCommands, DraftNode } from '../composables/diagramCommands'
 import type { SubflowStop } from '../composables/useSubflows'
 import { useNodeLinks } from '../composables/useNodeLinks'
@@ -39,7 +40,7 @@ import { lineAtOffset, previewSourceLine, sourceSpan } from '../utils/previewSou
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges, type EdgeTarget } from '../utils/previewEdges'
 import type { DiagramLayout } from '../utils/applyDiagramLayout'
 import {
-  flowchartStructure, indexFlowchartNodes,
+  flowchartStructure,
   canInsertFlowchartStep, hasFlowchartChildren, insertionRoutes,
   insertFlowchartEdge, insertFlowchartNode, labelNewBranch,
   insertDecisionPair, flowchartLabelRanges, flowchartShapeRange, updateFlowchartNodeShape,
@@ -1579,7 +1580,7 @@ function prepareEditableNodes() {
   const canvas = diagramElement.value
   const mindmap = isMindmapDiagram.value
   const nodes = canvas?.querySelectorAll<SVGGElement>('g.node[id], g.rough-node[id], g.node[data-id], g.mindmap-node[data-id]')
-  const ids = indexFlowchartNodes(nodes ?? [], (node, index) => mindmap
+  const ids = indexUnique(nodes ?? [], (node, index) => mindmap
     ? (node.id ? getMindmapNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id) : 'node_' + index)
     : node.dataset.id ?? getFlowchartNodeIdFromDomId(node.ownerSVGElement?.id ?? '', node.id))
   const prepared = new Map<string, EditableNode>()

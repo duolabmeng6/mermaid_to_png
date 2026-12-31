@@ -225,25 +225,36 @@ export function readMindmapNodeAnnotation(source: string, nodeIndex: MindmapNode
 }
 export function updateMindmapNodeAnnotation(source: string, nodeIndex: MindmapNodeIdentifier, value: NodeAnnotation): string | null {
   const index = normalizeMindmapNodeIndex(nodeIndex)
-  if (!isMindmapSource(source) || index === null) return null
+  return index === null ? null : updateMindmapNodeAnnotations(source, new Map([[index, value]]))
+}
+
+// All offsets refer to the original text, including the line break after a node.
+// A model can reorder branches, so apply notes in the destination's order.
+export function updateMindmapNodeAnnotations(source: string, notes: ReadonlyMap<number, NodeAnnotation>) {
   const nodes = mindmapNodes(source)
-  const target = nodes[index]
-  if (!target) return null
-  const annotation = normalizeNodeAnnotation(value)
-  const existing = findMindmapAnnotation(source, target, nodes[index + 1])
   const ending = newline(source)
-  const marker = `${childIndent(nodes, target)}${MINDMAP_NOTE_PREFIX}${encodeCommentData(annotation)}`
-  if (existing) {
-    if (!annotation.note && !annotation.url) {
-      const previousEnding = source.slice(0, existing.start).match(/(?:\r\n|\r|\n)$/)?.[0].length ?? 0
-      return source.slice(0, existing.start - previousEnding) + source.slice(existing.end)
+  const parts = []
+  let cursor = 0
+  for (const [index, value] of [...notes].sort(([a], [b]) => a - b)) {
+    const target = nodes[index]
+    if (!target) return null
+    const annotation = normalizeNodeAnnotation(value)
+    const existing = findMindmapAnnotation(source, target, nodes[index + 1])
+    let start = existing?.start ?? target.fullEnd
+    let marker = ''
+    if (annotation.note || annotation.url) {
+      marker = childIndent(nodes, target) + MINDMAP_NOTE_PREFIX + encodeCommentData(annotation)
+      if (!existing) {
+        const ended = source.endsWith(ending, start)
+        marker = (ended ? '' : ending) + marker + (ended || start < source.length ? ending : '')
+      }
+    } else if (existing) {
+      start -= source.endsWith('\r\n', start) ? 2 : 1
     }
-    return source.slice(0, existing.start) + marker + source.slice(existing.end)
+    parts.push(source.slice(cursor, start), marker)
+    cursor = existing?.end ?? target.fullEnd
   }
-  if (!annotation.note && !annotation.url) return source
-  const before = source.slice(0, target.fullEnd)
-  const after = source.slice(target.fullEnd)
-  return before + (before.endsWith(ending) ? '' : ending) + marker + (after || before.endsWith(ending) ? ending : '') + after
+  return parts.join('') + source.slice(cursor)
 }
 
 const FOLD_PREFIX = '%% mermaid-image-studio:fold:v1 '

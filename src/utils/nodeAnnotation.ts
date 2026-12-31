@@ -30,6 +30,7 @@ export function decodeNodeAnnotation(value: string): NodeAnnotation | null {
   try { return normalizeNodeAnnotation(decodeCommentData(value) as NodeAnnotation) } catch { return null }
 }
 export function flowEntries(source: string) {
+  if (!source.includes(FLOW_PREFIX)) return []
   return scanMermaidSourceLines(source).flatMap(line => {
     if (line.protected || !line.content.startsWith(FLOW_PREFIX)) return []
     try {
@@ -39,24 +40,32 @@ export function flowEntries(source: string) {
     } catch { return [] }
   })
 }
+export function flowAnnotations(source: string) {
+  return new Map(flowEntries(source).map(({ nodeId, annotation }) => [nodeId, annotation]))
+}
 export function readFlowchartNodeAnnotation(source: string, nodeId: string): NodeAnnotation | null {
-  return flowEntries(source).filter(entry => entry.nodeId === nodeId).at(-1)?.annotation ?? null
+  return flowAnnotations(source).get(nodeId) ?? null
 }
-export function removeFlowchartNodeAnnotation(source: string, nodeId: string | ReadonlySet<string>): string {
-  if (!source.includes(FLOW_PREFIX)) return source
-  const ids = typeof nodeId === 'string' ? new Set([nodeId]) : nodeId
-  let result = source
-  for (const entry of flowEntries(source).filter(entry => ids.has(entry.nodeId)).reverse()) {
-    const previousEnding = source.slice(0, entry.line.start).match(/(?:\r\n|\r|\n)$/)?.[0].length ?? 0
-    result = result.slice(0, entry.line.start - previousEnding) + result.slice(entry.line.end)
+export function removeFlowchartNodeAnnotation(source: string, ids: string | Pick<ReadonlySet<string>, 'has'>) {
+  let cursor = 0
+  const parts = []
+  for (const { line, nodeId } of flowEntries(source)) {
+    if (typeof ids === 'string' ? ids !== nodeId : !ids.has(nodeId)) continue
+    const offset = source.endsWith('\r\n', line.start) ? 2 : 1
+    parts.push(source.slice(cursor, Math.max(0, line.start - offset)))
+    cursor = line.end
   }
-  return result
+  return cursor ? parts.join('') + source.slice(cursor) : source
 }
-export function updateFlowchartNodeAnnotation(source: string, nodeId: string, value: NodeAnnotation): string {
-  if (!isEditableFlowchartNodeId(nodeId)) throw new Error('节点编号无效。')
-  const annotation = normalizeNodeAnnotation(value)
-  const base = removeFlowchartNodeAnnotation(source, nodeId)
-  if (!annotation.note && !annotation.url) return base
-  const ending = source.match(/\r\n|\r|\n/)?.[0] ?? '\n'
-  return `${base}${ending}${FLOW_PREFIX}${encodeCommentData({ nodeId, ...annotation })}`
+export function updateFlowchartNodeAnnotations(source: string, notes: ReadonlyMap<string, NodeAnnotation>) {
+  const lines = [removeFlowchartNodeAnnotation(source, notes)]
+  for (const [nodeId, value] of notes) {
+    if (!isEditableFlowchartNodeId(nodeId)) throw new Error('节点编号无效。')
+    const annotation = normalizeNodeAnnotation(value)
+    if (annotation.note || annotation.url) lines.push(FLOW_PREFIX + encodeCommentData({ nodeId, ...annotation }))
+  }
+  return lines.join(source.match(/\r\n?|\n/)?.[0] ?? '\n')
+}
+export function updateFlowchartNodeAnnotation(source: string, nodeId: string, value: NodeAnnotation) {
+  return updateFlowchartNodeAnnotations(source, new Map([[nodeId, value]]))
 }
