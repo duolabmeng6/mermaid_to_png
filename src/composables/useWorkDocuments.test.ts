@@ -375,6 +375,26 @@ describe('WebDAV 与本地写入的交错', () => {
       expect(output).not.toMatch(/周女士|本周五/)
   })
 
+  it('恢复点在本页原位保存，失败时保留上次可用版和当前草稿', async () => {
+    const { controls, data, content } = await setup()
+    const library = controls.library.value
+    const { id, code } = controls.active.value!
+    const item = { index: 0, count: 1, title: null, code }
+    expect(await controls.rememberRecovery(id, code, item)).toBe(true)
+    expect(controls.library.value).toBe(library)
+    const set = localStorage.setItem
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === LIBRARY_KEY && value.includes('超额检查点')) throw new DOMException('Full', 'QuotaExceededError')
+      set(key, value)
+    })
+    const draft = 'flowchart TD\nA[未完成'
+    content.value = { ...initial, code: draft }
+    await nextTick()
+    expect(await controls.rememberRecovery(id, draft, { ...item, code: 'graph LR\nA[超额检查点]' })).toBe(false)
+    expect(controls.active.value?.recovery).toEqual([item])
+    expect(JSON.parse(data.get(LIBRARY_KEY)!).documents[0]).toMatchObject({ code: draft, recovery: [item] })
+  })
+
   it.each(['WebDAV', '标签页'])('%s 冲突保留两份，副本带本机工作记录，篇内跳转指向副本', async kind => {
     const code = ['# 申请', '```mermaid', 'flowchart TD', 'A[申请] --> B[复核]', '```',
       '# 补交', '```mermaid', 'flowchart TD', 'C[补交] --> D[重审]', '```'].join('\n')
@@ -1321,4 +1341,39 @@ it('预览导入之后另一标签页先写入时，不覆盖其他标签页的�
   expect(c.status.value).toContain('其他标签页')
   expect(c.active.value?.title).not.toBe(remote.title)
   expect(parseLibrary(data.get(LIBRARY_KEY)!).activeId).toBe(remote.id)
+})
+
+it.each(['replace', 'clear', 'empty', 'remove', 'purge', 'merge'])('确认后锁内收到其他页写入，保护文档和回收站 · %s', async mode => {
+  const a = createWorkDocument(initial, '当前')
+  const b = createWorkDocument(initial, '旧流程')
+  const deleted = createWorkDocument(initial, '已删除')
+  const original = { version: 1 as const, activeId: a.id, documents: [a, b], trash: [deleted] }
+  const request = vi.fn(async (_: string, _options: unknown, run: (lock: object) => unknown) => run({}))
+  const { controls, data } = await setup(JSON.stringify(original), undefined, { request })
+  const imported = createWorkDocument(initial, '新文件')
+  const file = { exportedAt: a.updatedAt, library: { version: 1 as const, documents: [imported], activeId: imported.id } }
+  const apply = () => {
+    switch (mode) {
+      case 'clear': return controls.clearDocuments()
+      case 'empty': return controls.emptyTrash()
+      case 'purge': return controls.emptyTrash(deleted.id)
+      case 'remove': return controls.removeDocument(b.id)
+      default: return controls.importAll(file, mode === 'merge' ? 'merge' : 'replace')
+    }
+  }
+  const writing = apply()
+  // Simulate a peer replacing and renaming non-active files without changing
+  // either count. The storage event hasn't reached the waiting tab yet.
+  const newer = JSON.stringify({ ...original, documents: [a, { ...b, title: '刚审核' }], trash: [{ ...deleted, title: '刚退回' }] })
+  data.set(LIBRARY_KEY, newer)
+  if (mode === 'merge') {
+    expect(await writing).toBe(true)
+    expect(parseLibrary(data.get(LIBRARY_KEY)!).documents.map(doc => doc.title)).toEqual(['当前', '刚审核', '新文件'])
+    return
+  }
+  expect(await writing).toBe(false)
+  expect(controls.status.value).toContain('文档库已更新')
+  expect(data.get(LIBRARY_KEY)).toBe(newer)
+  expect(controls.library.value.trash?.[0].title).toBe('刚退回')
+  expect(await apply()).toBe(true)
 })

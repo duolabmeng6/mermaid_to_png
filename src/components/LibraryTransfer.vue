@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { modifiedAt } from '../utils/documentTime'
-import { computed, ref, toRaw } from 'vue'
+import { computed, ref, shallowRef, toRaw } from 'vue'
 import { Download, FileJson, Upload, X } from '@lucide/vue'
 import { workflowDescription, workflowSummary } from '../utils/libraryWorkflow'
 import { planLibraryImport, type ImportMode, type LibraryFile } from '../utils/libraryFile'
@@ -19,7 +19,11 @@ const withTrash = ref(false)
 const withWorkflow = ref(true)
 const withDrafts = ref(false)
 const localDrafts = computed(() => workflowSummary(props.library, true).drafts)
-const confirmed = ref(false)
+const reviewed = shallowRef<DocumentLibrary>()
+const confirmed = computed({
+  get: () => reviewed.value === props.library,
+  set: checked => { reviewed.value = checked ? props.library : undefined },
+})
 const workflow = computed(() => workflowSummary(props.incoming?.file.library ?? props.library, !!props.incoming || withTrash.value))
 const description = computed(() => workflowDescription(workflow.value.links, workflow.value.scenarios, !props.incoming))
 // Compare a snapshot without subscribing the dialog to every style field.
@@ -61,6 +65,7 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
           <template v-if="localDrafts">请先备份 SOP 草稿。</template>
           <button type="button" class="button link" :disabled="busy" @click="emit('download', true, true, !!localDrafts)">先导出本地副本{{ localDrafts ? '（含 SOP 草稿）' : '' }}</button>
         </p>
+        <p v-if="reviewed && !confirmed" role="alert">文档库已更新，请核对后重新勾选。</p>
         <label><input v-model="confirmed" type="checkbox" :disabled="busy" />我确认替换本地文档</label>
       </div>
       <p v-if="plan.trash.length">回收站将另行合并 {{ plan.trash.length }} 份文档。</p>

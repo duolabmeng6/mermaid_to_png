@@ -29,7 +29,7 @@ import type { ImportMode, LibraryFile } from '../utils/libraryFile'
 import { documentTemplates } from '../data/examples'
 import {
   MAX_TITLE_LENGTH, searchDocuments, availableTitle,
-  type DocumentSort, type WorkDocument,
+  type DocumentLibrary, type DocumentSort, type WorkDocument,
 } from '../utils/workDocuments'
 
 const props = defineProps<{ documents: WorkDocuments; sync: DavSync; disabled: boolean; diagramInvalid: boolean }>()
@@ -131,6 +131,8 @@ const actions = { match: '这份文档已存在', preview: '查看文档', creat
 const action = ref<keyof typeof actions>('create')
 const submitLabels = { ...actions, create: '创建并打开', rename: '保存', clear: '全部移到回收站' }
 const target = ref<WorkDocument>()
+const reviewed = shallowRef<DocumentLibrary>()
+const stale = computed(() => reviewed.value && reviewed.value !== library.value)
 const title = ref('')
 const needsName = computed(() => action.value === 'create' || action.value === 'rename')
 const invalid = ref(false)
@@ -353,6 +355,7 @@ function sortBy(key: DocumentSort) {
 const excerpts = computed(() => rows.value.map(doc => documentExcerpt(doc.code, query.value)))
 
 function resetPrompt() {
+  reviewed.value = undefined
   target.value = undefined
   aiSource.value = undefined
   incoming.value = undefined
@@ -388,6 +391,7 @@ async function ask(next: keyof typeof actions, document?: WorkDocument, source?:
   aiSource.value = source
   actionError.value = ''
   action.value = next
+  reviewed.value = ['clear', 'empty', 'remove', 'purge'].includes(next) ? library.value : undefined
   target.value = document
   picked.value = blank
   customTitle.value = false
@@ -416,7 +420,7 @@ async function locateRename(id: string, clear = false) {
 }
 
 async function submitAction() {
-  if (busy.value) return
+  if (busy.value || stale.value) return
   if (needsName.value && !title.value.trim()) {
     invalid.value = true
     nameInput.value?.focus()
@@ -730,7 +734,8 @@ async function submitAction() {
         <p v-if="(action === 'remove' && target?.sync) || (action === 'clear' && library.documents.some(doc => doc.sync))" class="details">
           移到回收站会解除同步关联，WebDAV 上的文件会保留。
         </p>
-        <p v-if="actionError" class="danger" role="alert">{{ actionError }}</p>
+        <p v-if="stale" class="danger" role="alert">文档库已更新，请取消并重新核对列表。</p>
+        <p v-else-if="actionError" class="danger" role="alert">{{ actionError }}</p>
         <div class="confirm-buttons">
           <button type="button" :autofocus="!needsName" @click="prompt?.close()">{{ action === 'preview' ? '返回列表' : '取消' }}</button>
           <button v-if="action === 'preview' && target" type="button" @click="exportDocument(target.id)">导出文档</button>
@@ -740,7 +745,7 @@ async function submitAction() {
           </template>
           <button v-else-if="action === 'preview'" type="submit" class="primary" :disabled="busy">{{ showTrash ? '恢复并打开' : '打开编辑' }}</button>
           <button v-else type="submit" :class="needsName ? 'primary' : 'destructive'"
-            :disabled="busy">
+            :disabled="busy || stale">
             {{ action === 'create' && createInCloud ? (readyForCloud ? '创建并同步' : '创建并等待上传') : submitLabels[action] }}
           </button>
         </div>

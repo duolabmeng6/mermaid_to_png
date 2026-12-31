@@ -175,6 +175,18 @@ export function useWorkDocuments(
     }
   }
 
+  // write() can adopt another tab's library while waiting for the lock.
+  // An earlier confirmation must not authorize changes to that new library.
+  function reviewedEdit<Args extends unknown[]>(action: (...args: Args) => boolean,
+    requiresReview: (args: Args) => boolean = () => true) {
+    const apply = edit((seen: DocumentLibrary | undefined, args: Args) => {
+      if (!seen || seen === snapshot()) return action(...args)
+      status.value = '文档库已更新，请重新核对后再操作。'
+      return false
+    })
+    return (...args: Args) => apply(requiresReview(args) ? snapshot() : undefined, args)
+  }
+
   function persist(next = snapshot(), purgeTrash = false) {
     window.clearTimeout(timer)
     try {
@@ -301,10 +313,10 @@ export function useWorkDocuments(
     return kind === 'created' || kind === 'ack' ? write(() => applySync(...args)) : editSync(...args)
   }
 
-  // Re-check the source under the write lock. Only recovery also works in a temporary tab.
-  function localCopy(id: string, expected: string, recovery = false) {
+  // Re-check the source under the write lock.
+  function localCopy(id: string, expected: string) {
     const doc = findDocument(id)
-    if (doc?.code === expected && (recovery || !temporary.value)) return { ...toRaw(doc) }
+    if (doc?.code === expected && !temporary.value) return { ...toRaw(doc) }
   }
 
   // Commit local metadata (including a new child) atomically. If it doesn't fit,
@@ -375,16 +387,22 @@ export function useWorkDocuments(
     return saveLocal(next)
   })
 
-  // A recovery copy is local metadata; it does not set sync.dirty.
+  // Recovery is private metadata, even in a temporary tab. Keep the same
+  // library identity so a background checkpoint cannot cancel a confirmation.
   function rememberRecovery(id: string, expected: string, item: DiagramRecovery) {
-    const next = localCopy(id, expected, true)
-    if (!next || next.id !== active.value?.id) return false
-    const other = (next.recovery ?? []).filter(old => old.index !== item.index)
+    const doc = active.value
+    if (doc?.id !== id || doc.code !== expected) return false
+    const previous = doc.recovery
+    const other = (previous ?? []).filter(old => old.index !== item.index)
     const recovery = readRecovery(item.code ? [item, ...other].slice(0, 8) : other)
     if (item.code && !recovery) return false
-    if (recovery) next.recovery = recovery
-    else delete next.recovery
-    return saveLocal(next)
+    if (recovery) doc.recovery = recovery
+    else delete doc.recovery
+    if (persist()) return true
+    if (previous) doc.recovery = previous
+    else delete doc.recovery
+    if (!storageConflict) persist()
+    return false
   }
 
   function isUneditedSample() {
@@ -763,15 +781,15 @@ export function useWorkDocuments(
     window.removeEventListener('storage', handleStorage)
   })
 
-  const remove = edit((id: string = library.value.activeId) => moveToTrash(id))
+  const remove = reviewedEdit((id: string = library.value.activeId) => moveToTrash(id))
   return { library, active, status, updateSopDraft, updateScenario, updateLink, tabConflict, keepBothTabs, saved, temporary, confirmedInOtherTab, fileInput, importing, writing, exportDocument, importDocument,
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
-    exportAll, listedLibrary, isUneditedSample, importAll: edit(importAll), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
+    exportAll, listedLibrary, isUneditedSample, importAll: reviewedEdit(importAll, ([, mode]) => mode === 'replace'), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addNew(doc)),
     openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
-    clearDocuments: edit(() => moveToTrash(null)), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: edit(emptyTrash) }
+    clearDocuments: reviewedEdit(() => moveToTrash(null)), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: reviewedEdit(emptyTrash) }
 }
 
 export type WorkDocuments = ReturnType<typeof useWorkDocuments>
