@@ -1,3 +1,4 @@
+import { matchingDocument } from './documentImport'
 import { mergeNotice } from './libraryWorkflow'
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
@@ -217,4 +218,22 @@ describe('带子流程和情景的本地文档库', () => {
     expect(old.documents[0].links![0].target).toBe('old')
     expect(old.documents[0].scenarios![0].start).toBe('other')
   })
+})
+
+it('旧版布局上切换到手绘后立即导回，设置的字段顺序不会生成副本', () => {
+  const local = sample()
+  const original = local.documents[0]
+  const sizing = original.settings.nodeSizing
+  sizing.engine = 'elk'
+  sizing.look = 'handDrawn'
+  const backup = serializeLibraryFile(local, true)
+  const incoming = parseLibraryFile(backup).library
+  const copy = incoming.documents[0]
+  expect(matchingDocument(local.documents, copy)).toBe(original)
+  expect(importLibrary(local, incoming, 'merge')).toBe(local)
+  for (const changed of [{ look: undefined }, { engine: undefined }, { padding: 0 }]) {
+    copy.settings.nodeSizing = { ...sizing, ...changed }
+    expect(matchingDocument(local.documents, copy)).toBeUndefined()
+    expect(planLibraryImport(local, incoming, 'merge').documents).toEqual([copy])
+  }
 })

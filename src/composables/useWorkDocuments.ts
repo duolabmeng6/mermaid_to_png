@@ -84,8 +84,7 @@ export function useWorkDocuments(
   const conflictMessage = '其他标签页已修改文档，本页内容已暂停写入。'
 
   function matchesEditor(doc: WorkDocument) {
-    const { code, settings } = content.value
-    return doc.code === code && JSON.stringify(doc.settings) === JSON.stringify(settings)
+    return sameDocumentContent(doc, content.value)
   }
   function protectReplacement() {
     const doc = active.value

@@ -66,6 +66,13 @@ function sameFields<T extends object>(source: T, clean: T, except?: keyof T) {
   for (const key in clean) if (key !== except && clean[key] !== source[key]) return false
   return true
 }
+
+// Keep the header in a stable order even when the user changes appearance
+// options in a different order from the file reader.
+export function settingsKey(settings: DocumentSettings, title = '') {
+  return JSON.stringify([title, readSettings(settings)])
+}
+
 export function parseDocumentContent(value: unknown): DocumentContent {
   if (!value || typeof value !== 'object') return fail()
   const { code, settings } = value as DocumentContent

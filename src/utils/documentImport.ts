@@ -1,6 +1,6 @@
 import { svgPayload, decodeImageDocument } from './editableImage'
 import {
-  availableTitle, createWorkDocument, importWorkDocument, MAX_SOURCE_LENGTH, readSettings, type WorkDocument,
+  availableTitle, createWorkDocument, importWorkDocument, MAX_SOURCE_LENGTH, readSettings, settingsKey, type DocumentContent, type WorkDocument,
 } from './workDocuments'
 
 export const documentTypes = '.json,application/json,.mmd,.mermaid,.md,.markdown,.svg,.png,.jpg,.jpeg,.webp,.csv,.tsv,.xlsx,.html'
@@ -29,9 +29,9 @@ function sourceKey(code: string) {
   return code.includes('\r') ? code.replace(/\r\n?/g, '\n') : code
 }
 
-export function sameDocumentContent(a: WorkDocument, b: WorkDocument, sourceOnly = false) {
+export function sameDocumentContent(a: DocumentContent, b: DocumentContent, sourceOnly = false) {
   if (sourceOnly) return sourceKey(a.code) === sourceKey(b.code)
-  return a.code === b.code && JSON.stringify(a.settings) === JSON.stringify(b.settings)
+  return a.code === b.code && settingsKey(a.settings) === settingsKey(b.settings)
 }
 
 export function matchingDocument(local: WorkDocument[], incoming: WorkDocument, sourceOnly = false) {

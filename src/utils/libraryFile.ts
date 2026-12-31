@@ -1,6 +1,6 @@
 import { entries, mergeWorkflow, readWorkflow } from './libraryWorkflow'
 import {
-  validateLibrary, type DocumentLibrary, type WorkDocument,
+  settingsKey, validateLibrary, type DocumentLibrary, type WorkDocument,
 } from './workDocuments'
 
 export const LIBRARY_EXTENSION = '.mermaid-library.json'
@@ -39,7 +39,9 @@ export function parseLibraryFile(source: string): LibraryFile {
 // survive a round trip, but importing the same archive twice is idempotent.
 function missing(local: WorkDocument[], incoming: WorkDocument[], ids: Map<string,string>) {
   const buckets = new Map<string, string[]>()
-  const key = (doc: WorkDocument) => JSON.stringify([doc.title, doc.code, doc.settings])
+  // The JSON array ends the header unambiguously, even with quotes or newlines.
+  // Keep the (possibly multi-MiB) body intact instead of escaping it into JSON.
+  const key = (doc: WorkDocument) => settingsKey(doc.settings, doc.title) + doc.code
   for (let i = local.length - 1; i >= 0; i--) {
     const k = key(local[i])
     const group = buckets.get(k) ?? []

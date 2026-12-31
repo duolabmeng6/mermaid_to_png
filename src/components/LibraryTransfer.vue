@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { modifiedAt } from '../utils/documentTime'
-import { computed, ref } from 'vue'
+import { computed, ref, toRaw } from 'vue'
 import { Download, FileJson, Upload, X } from '@lucide/vue'
 import { workflowDescription, workflowSummary } from '../utils/libraryWorkflow'
 import { planLibraryImport, type ImportMode, type LibraryFile } from '../utils/libraryFile'
@@ -22,7 +22,9 @@ const localDrafts = computed(() => workflowSummary(props.library, true).drafts)
 const confirmed = ref(false)
 const workflow = computed(() => workflowSummary(props.incoming?.file.library ?? props.library, !!props.incoming || withTrash.value))
 const description = computed(() => workflowDescription(workflow.value.links, workflow.value.scenarios, !props.incoming))
-const plan = computed(() => props.incoming && planLibraryImport(props.library, props.incoming.file.library, mode.value))
+// Compare a snapshot without subscribing the dialog to every style field.
+// Import plans are recomputed under the document lock before writing.
+const plan = computed(() => props.incoming && planLibraryImport(toRaw(props.library), props.incoming.file.library, mode.value))
 const disabled = computed(() => props.busy || (mode.value === 'replace' && !confirmed.value))
 </script>
 
