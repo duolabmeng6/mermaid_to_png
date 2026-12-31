@@ -1,7 +1,7 @@
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 await studio(async ({ page, load, ready, node, inline }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
@@ -102,7 +102,7 @@ await studio(async ({ page, load, nodes, node, editor, inline, exportSvg, ready,
     const max = await stable(before)
     await shot('radial-after')
     if (!i) {
-      const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+      const file = await downloadFrom(exportSvg)
       const svg = await readFile(await file.path(), 'utf8')
       // Mermaid 13 uses absolute child coordinates instead of node transforms.
       // Compare exported and on-screen geometry for either representation.

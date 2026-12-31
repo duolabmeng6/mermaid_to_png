@@ -1,4 +1,4 @@
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 import * as fc from 'fast-check'
 import { readFile } from 'node:fs/promises'
@@ -113,7 +113,7 @@ await studio(async ({ page, load, node, nodes, editor, inline, ready, exportSvg 
       await item.dblclick()
       assert.equal(await field.inputValue(), text)
       await field.press('Escape')
-      const [download] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+      const download = await downloadFrom(exportSvg)
       const svg = await readFile(await download.path(), 'utf8')
       const labels = await page.evaluate((svg) => {
         const root = new DOMParser().parseFromString(svg, 'image/svg+xml')

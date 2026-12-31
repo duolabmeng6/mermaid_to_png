@@ -1,8 +1,7 @@
 import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { pick } from './picker.mjs'
-import { studio } from './studio.mjs'
+import { downloadBytes, studio } from './studio.mjs'
 import { base, calls, password, server, storeDoc, username, storedDoc } from './dav-fixture.mjs'
 
 const tree = [
@@ -35,19 +34,15 @@ try {
       await node(id).and(page.locator('.is-branch-folded')).waitFor()
       await ready()
     }
-    const download = async trigger => {
-      const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()])
-      return readFile(await file.path())
-    }
     const png = async () => {
       await button('导出 PNG').click()
       const modal = page.locator('.png-preview-dialog[open]')
-      const file = await download(modal.locator('a[download]'))
+      const file = await downloadBytes(modal.locator('a[download]'))
       await modal.getByRole('button', { name: '关闭' }).click()
       return file
     }
     const svg = async expected => {
-      const image = (await download(exportSvg)).toString()
+      const image = (await downloadBytes(exportSvg)).toString()
       assert.equal((image.match(/<g[^>]*class="[^"]*\bmindmap-node\b/g) ?? []).length, expected)
       assert.equal(image.includes('主管复核'), expected === 13)
     }

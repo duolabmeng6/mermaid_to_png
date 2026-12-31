@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { launch, openStudio } from './launch.mjs'
 import assert from 'node:assert/strict'
 
@@ -5,10 +6,15 @@ import assert from 'node:assert/strict'
 // a download later, especially when scanning the first file on a fresh runner.
 export async function downloadFrom(control) {
   await control.waitFor()
-  const [file] = await Promise.all([
-    control.page().waitForEvent('download', { timeout: 15_000 }),
-    control.click(),
-  ])
+  return captureDownload(control.page(), () => control.click())
+}
+
+export async function downloadBytes(control) {
+  return readFile(await (await downloadFrom(control)).path())
+}
+
+export async function captureDownload(page, start) {
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), start()])
   const failure = await file.failure()
   assert.ok(!failure, file.suggestedFilename() + ' failed to download: ' + failure)
   return file

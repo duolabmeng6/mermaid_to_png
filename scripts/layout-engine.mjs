@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { reloadSaved, studio } from './studio.mjs'
+import { downloadFrom, reloadSaved, studio } from './studio.mjs'
 
 await studio(async ({ page, editor, load, ready, button }) => {
   const cases = JSON.parse(await readFile('scripts/layout-lab/f4.json', 'utf8'))
@@ -120,7 +120,7 @@ await studio(async ({ page, node, editor, load, inline, exportSvg, shot }) => {
   assert.ok((await lines('C')).includes('ABC-123'))
   assert.deepEqual(await lines('D'), ['请部门经理审批', '后由财务', '进行复核'])
   await shot('balanced-han')
-  const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+  const file = await downloadFrom(exportSvg)
   const svg = await readFile(await file.path(), 'utf8')
   assert.match(svg, />提交差旅<\/tspan><tspan[^>]*>报销申请<\/tspan>/)
   await node('A').dblclick()

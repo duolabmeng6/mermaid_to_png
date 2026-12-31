@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import * as fc from 'fast-check'
-import { studio, downloadFrom } from './studio.mjs'
+import { captureDownload, downloadBytes, downloadFrom, studio } from './studio.mjs'
 
 const dimensions = (bytes) => {
   const data = Buffer.from(bytes)
@@ -32,7 +32,6 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
   }
-  const download = async (control) => readFile(await (await downloadFrom(control)).path())
   const set = async (scale, pad) => {
     await png.click()
     await pick(scales, String(scale))
@@ -66,7 +65,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await dialog.getByText('仅本次导出').waitFor()
   await dialog.locator('img').waitFor()
   await shot('png-local-settings')
-  assert.deepEqual(dimensions(await download(link)), pixels(await view(), 1, 16))
+  assert.deepEqual(dimensions(await downloadBytes(link)), pixels(await view(), 1, 16))
   await close()
   await png.click()
   assert.deepEqual([await scales.getAttribute('value'), await margins.getAttribute('value')], defaults)
@@ -84,11 +83,11 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     window.stopCountingSVG = () => { URL.createObjectURL = create }
   })
   await png.click()
-  const original = await download(link)
+  const original = await downloadBytes(link)
   const viewport = await view()
   for (const [name, scale, padding] of [['微信分享', 2, 16], ['打印', 4, 64], ['PPT', 3, 32]]) {
     await dialog.getByRole('button', { name, exact:true }).click()
-    const data = await download(link)
+    const data = await downloadBytes(link)
     assert.deepEqual(dimensions(data), pixels(viewport, scale, padding))
     if (name === 'PPT') assert.deepEqual(data, original)
   }
@@ -97,7 +96,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await load('flowchart LR\nQ[外出登记] --> R[主管审核]')
   assert.deepEqual(await view(), viewport)
   await png.click()
-  const other = await download(link)
+  const other = await downloadBytes(link)
   assert.deepEqual(dimensions(other), dimensions(original))
   assert.ok(!other.equals(original), 'different chart with the same size must render its own labels')
   // Chromium's idle encoder can stay pending for seconds during continuous
@@ -117,19 +116,19 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await dialog.getByRole('button', { name: '微信分享', exact: true }).click()
     await page.waitForFunction(() => window.slowExport)
     await link.waitFor({ timeout: 3000 })
-    const share = await download(link)
+    const share = await downloadBytes(link)
     assert.deepEqual(dimensions(share), pixels(viewport, 2, 16))
     await dialog.getByRole('button', { name: 'PPT', exact: true }).click()
     await link.waitFor()
     await page.waitForFunction(() => window.releasePreview)
     await page.evaluate(() => window.releasePreview())
-    assert.deepEqual(await download(link), other)
+    assert.deepEqual(await downloadBytes(link), other)
   }
   await close()
   for (const config of ['---\nconfig:\n  htmlLabels: true\n---', '%%{init: {"htmlLabels":true}}%%']) {
     const source = config + '\nflowchart LR\n  A["发货<br/>复核"] -->|申报| B[退回]'
     await load(source)
-    const xml = (await download(exportSvg)).toString()
+    const xml = (await downloadBytes(exportSvg)).toString()
     const labels = await page.evaluate(xml => {
       const svg = new DOMParser().parseFromString(xml, 'image/svg+xml')
       if (svg.querySelector('parsererror, foreignObject')) throw Error('Expected SVG text for offline export')
@@ -141,7 +140,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await dialog.locator('img').evaluate(img => img.decode())
     const scale = Number(await scales.getAttribute('value'))
     const pad = Number(await margins.getAttribute('value'))
-    assert.deepEqual(dimensions(await download(link)), pixels(size, scale, pad))
+    assert.deepEqual(dimensions(await downloadBytes(link)), pixels(size, scale, pad))
     await close()
     assert.equal(await editor.inputValue(), source)
   }
@@ -165,7 +164,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
         await values(margins),
         [0, 16, 32, 48, 64].filter((p) => fits(pixels(sizes, scale, p))),
       )
-      const bytes = await download(link)
+      const bytes = await downloadBytes(link)
       assert.deepEqual(dimensions(bytes), pixels(sizes, scale, 64))
       assert.match(await page.locator('.theme-warning').filter({ hasText: '浏览器限制' }).innerText(), new RegExp(scale + '× 导出'))
       if (run === 1) await shot('png-fallback')
@@ -180,11 +179,11 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   assert.equal(await link.count(), 0)
   assert.equal(await button('复制图片').count(), 0)
   await shot('png-too-large')
-  const originalSvg = (await download(button('下载原尺寸 SVG'))).toString()
+  const originalSvg = (await downloadBytes(button('下载原尺寸 SVG'))).toString()
   assert.match(originalSvg, /data-id="N169"/)
   if (!await dialog.isVisible()) await png.click()
   await button('生成缩小版 PNG').click()
-  const reduced = dimensions(await download(link))
+  const reduced = dimensions(await downloadBytes(link))
   assert.ok(fits(reduced) && reduced[0] > 16000)
   assert.ok(await dialog.locator('img').evaluate(async img => {
     await img.decode()
@@ -198,14 +197,14 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     })
   }))
   await close()
-  assert.match((await download(exportSvg)).toString(), /<svg/)
+  assert.match((await downloadBytes(exportSvg)).toString(), /<svg/)
   const zip = button('全部 ZIP')
   const cards = page.locator('.thumbnail-card')
   const wide = block('申请', chart(3)) + block('复核', chart(35)) + block('付款', chart(170))
   await editor.fill(wide)
   await cards.first().click()
   await ready()
-  const bundle = unzipSync(await download(zip))
+  const bundle = unzipSync(await downloadBytes(zip))
   const files = ['01-申请.png', '02-复核.png', '03-付款.png']
   assert.deepEqual(Object.keys(bundle), [...files, '尺寸调整.txt'])
   const note = new TextDecoder().decode(bundle['尺寸调整.txt'])
@@ -215,7 +214,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await png.click()
     assert.equal(!fits(pixels(await view(), 1, 0)), i === 2)
     if (i === 2) await button('生成缩小版 PNG').click()
-    const single = await download(link)
+    const single = await downloadBytes(link)
     assert.deepEqual(Buffer.from(bundle[name]), single)
     assert.equal(note.includes(name), i > 0)
     if (i > 0) assert.ok(note.includes(dimensions(single).join(' × ')))
@@ -292,7 +291,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       assert.equal(await link.getAttribute('href'), previewUrl)
       await dialog.locator('img').evaluate((el) => el.decode())
     }
-    const bytes = await download(link)
+    const bytes = await downloadBytes(link)
     const key = labels[i] + transparent
     if (saved.has(key)) assert.deepEqual(bytes, saved.get(key))
     else {
@@ -313,7 +312,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   // A switch must release the previous document's preview URL.
   assert.ok(await page.evaluate(url => window.released.has(url), url))
   await verifyImage(2, false, 1)
-  const cachedZip = unzipSync(await download(zip))
+  const cachedZip = unzipSync(await downloadBytes(zip))
   for (const [i, label] of labels.entries())
     assert.deepEqual(Buffer.from(cachedZip['0' + (i + 1) + '-相同' + i + '.png']), saved.get(label + false))
   assert.equal(await page.evaluate(() => window.encodes), 2)
@@ -336,7 +335,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     await cards.nth(i).click()
     await ready()
     await png.click()
-    standalone.push(await download(link))
+    standalone.push(await downloadBytes(link))
     await close()
   }
   {
@@ -354,7 +353,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     page.off('download', track)
     assert.equal(downloads.length, 0)
     assert.equal(await page.evaluate(() => window.encodes), count + 3)
-    const warm = unzipSync(await download(zip))
+    const warm = unzipSync(await downloadBytes(zip))
     assert.deepEqual(Object.values(warm).map(bytes => Buffer.from(bytes)), standalone)
     assert.equal(await page.evaluate(() => window.encodes), count + 4)
   }
@@ -371,7 +370,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     }
     return window.encodes
   })
-  const cold = unzipSync(await download(zip))
+  const cold = unzipSync(await downloadBytes(zip))
   assert.equal(await page.evaluate(() => window.encodes) - before, new Set(syntax).size)
   assert.equal(await page.evaluate(() => window.drawnThumbnails.size), new Set(syntax).size)
   assert.deepEqual(Object.values(cold).map(bytes => Buffer.from(bytes)), standalone)
@@ -392,7 +391,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
       } else if (mode === 'unsupported') window.Worker = undefined
     }, mode)
     await load(mixed(mode))
-    const fallback = unzipSync(await download(zip))
+    const fallback = unzipSync(await downloadBytes(zip))
     if (mode === 'late') assert.ok(await page.evaluate(() => window.finished.indexOf(0) > 0))
     if (mode === 'stall') assert.equal(await page.evaluate(() => window.pendingPNG), new Set(syntax).size)
     if (mode === 'denied' && backup) assert.ok(await page.evaluate(() => window.denied > 0))
@@ -404,7 +403,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
     Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 2 })
   })
   await load(mixed('低配设备'))
-  const serial = unzipSync(await download(zip))
+  const serial = unzipSync(await downloadBytes(zip))
   assert.deepEqual(Object.values(serial).map(bytes => Buffer.from(bytes)), standalone)
   await page.evaluate(() => { delete navigator.hardwareConcurrency })
   console.log('Reordered callbacks and missing workers preserve every PNG in the batch')
@@ -430,7 +429,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
         await ready()
         expected.set('0' + (i + 1) + '-' + names[i] + '.png', pixels(await view(), 1, 0))
       }
-      const result = unzipSync(await download(zip))
+      const result = unzipSync(await downloadBytes(zip))
       assert.deepEqual(Object.keys(result), [...expected.keys(), '导出失败.txt'])
       for (const [name, size] of expected) assert.deepEqual(dimensions(result[name]), size)
       const report = new TextDecoder().decode(result['导出失败.txt'])
@@ -448,7 +447,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await cards.nth(4).locator('img').waitFor()
   assert.equal(await cards.count(), 24)
   assert.equal(await cards.last().locator('img').count(), 0)
-  const complete = unzipSync(await download(zip))
+  const complete = unzipSync(await downloadBytes(zip))
   assert.deepEqual(
     Object.keys(complete),
     Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0') + '-示例' + i + '.png'),
@@ -493,15 +492,12 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   // Verify a changed editor cannot replace an already-started export batch.
   await editor.fill(block('旧甲', chart(4)) + block('旧乙', chart(8)))
   await ready()
-  const [file] = await Promise.all([
-    page.waitForEvent('download'),
-    zip.evaluate((btn) => {
-      btn.click()
-      const editor = document.querySelector('.code-input')
-      editor.value = 'flowchart TD\nU-->V'
-      editor.dispatchEvent(new InputEvent('input', { bubbles: true }))
-    }),
-  ])
+  const file = await captureDownload(page, () => zip.evaluate((btn) => {
+    btn.click()
+    const editor = document.querySelector('.code-input')
+    editor.value = 'flowchart TD\nU-->V'
+    editor.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  }))
   const snapshot = unzipSync(await readFile(await file.path()))
   assert.deepEqual(Object.keys(snapshot), ['01-旧甲.png', '02-旧乙.png'])
   assert.ok(dimensions(snapshot['01-旧甲.png'])[0] < dimensions(snapshot['02-旧乙.png'])[0])
@@ -516,7 +512,7 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
 
 await studio(async ({ page, button, exportSvg }) => {
   const download = async control => {
-    const [file] = await Promise.all([page.waitForEvent('download'), control.click()])
+    const file = await downloadFrom(control)
     assert.match(file.suggestedFilename(), /\.svg$/)
     return readFile(await file.path(), 'utf8')
   }
@@ -536,17 +532,13 @@ await studio(async ({ page, button, exportSvg }) => {
 })
 
 await studio(async ({page, button}) => {
-  const get = async trigger => {
-    const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()])
-    return readFile(await file.path())
-  }
   await button('导出 PNG').click()
   const dialog = page.locator('dialog[open]')
   const option = dialog.getByLabel('包含可编辑源码')
-  const plain = await get(dialog.locator('a[download]'))
+  const plain = await downloadBytes(dialog.locator('a[download]'))
   assert.equal(plain.includes('mermaid-image-studio-document'), false)
   await option.check()
-  const data = await get(button('下载可编辑 PNG'))
+  const data = await downloadBytes(button('下载可编辑 PNG'))
   assert.deepEqual(dimensions(data), dimensions(plain))
   assert.equal(await page.evaluate(async ([a,b]) => {
     async function decode(bytes) {
@@ -559,5 +551,5 @@ await studio(async ({page, button}) => {
     return one.every((value,i) => value === two[i])
   }, [[...plain],[...data]]), true)
   await option.uncheck()
-  assert.deepEqual(await get(dialog.locator('a[download]')), plain)
+  assert.deepEqual(await downloadBytes(dialog.locator('a[download]')), plain)
 })

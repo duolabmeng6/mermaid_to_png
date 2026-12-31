@@ -1,3 +1,4 @@
+import { downloadFrom } from './studio.mjs'
 import { saveSample } from './save-sample.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -34,7 +35,7 @@ async function device() {
     await modal.getByText('1 条节点备注').waitFor()
     await modal.getByText('1 个资料链接').waitFor()
     await shot('document-share')
-    const [file] = await Promise.all([page.waitForEvent('download'), click(name, modal)])
+    const file = await downloadFrom(btn(name, modal))
     await modal.waitFor({ state: 'hidden' })
     return { name: file.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await file.path()) }
   }
@@ -170,7 +171,7 @@ try {
       }
       await from.click(png ? '导出 PNG' : '修改导出文件名')
       await from.l('dialog[open]').getByLabel('包含可编辑源码').check()
-      const [d] = await Promise.all([from.page.waitForEvent('download'), from.click(png ? '下载可编辑 PNG' : '下载 SVG')])
+      const d = await downloadFrom(from.btn(png ? '下载可编辑 PNG' : '下载 SVG'))
       if (png) await from.page.keyboard.press('Escape')
       const file = { name: d.suggestedFilename(), mimeType: png ? 'image/png' : 'image/svg+xml', buffer: await readFile(await d.path()) }
       const xml = file.buffer.toString()

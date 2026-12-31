@@ -1,4 +1,4 @@
-import {studio} from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 await studio(async({page,editor,button,ready})=>{
  await ready()
@@ -31,7 +31,7 @@ await studio(async({page,editor,button,ready})=>{
  await ready()
  await page.locator('.diagram').getByText('报销申请').first().waitFor()
  await page.waitForFunction(()=>document.querySelector('.document-title input').value==='报销流程图')
- const [download]=await Promise.all([page.waitForEvent('download'),button('导出 SVG').click()])
+ const download = await downloadFrom(button('导出 SVG'))
  assert.equal(download.suggestedFilename(),'报销流程图.svg')
  await button('管理文档').click()
  assert.equal(await page.locator('.doc-info').count(),1)

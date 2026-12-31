@@ -1,3 +1,4 @@
+import { captureDownload } from './studio.mjs'
 import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -224,7 +225,7 @@ try {
   await manager.getByRole('searchbox').fill('本地草稿 500')
   await localList.getByText('本地草稿 500', { exact: true }).waitFor()
   assert.equal(await localList.locator('tbody tr').count(), 1)
-  const [download] = await Promise.all([page.waitForEvent('download'), click('导出全部文档', manager)])
+  const download = await captureDownload(page, () => click('导出全部文档', manager))
   const archive = await readFile(await download.path(), 'utf8')
   const credential = await page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-image-studio:webdav:v1')).credential)
   assert.equal(JSON.parse(archive).documents.length, 505)

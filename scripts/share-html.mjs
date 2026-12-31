@@ -1,4 +1,4 @@
-import { studio } from './studio.mjs'
+import { captureDownload, downloadFrom, studio } from './studio.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -34,7 +34,7 @@ await studio(async ({ page, button, load, shot, editor }) => {
   }
   const click = label => reader.getByRole('button', { name: label, exact: true }).click()
   const download = async () => {
-    const [file] = await Promise.all([page.waitForEvent('download'), button('下载交互 HTML').click()])
+    const file = await downloadFrom(button('下载交互 HTML'))
     assert.match(file.suggestedFilename(), /\.html$/)
     html = await readFile(await file.path(), 'utf8')
     if (folder) {
@@ -164,7 +164,7 @@ await studio(async ({ page, button, load, shot, editor }) => {
     await reader.locator('.hot[aria-label=主管审批]').click()
     assert.equal(await reader.locator('#note').textContent(), note)
     assert.equal(await reader.locator('img').count(), 1)
-    const [json] = await Promise.all([reader.waitForEvent('download'), click('下载可编辑文档')])
+    const json = await captureDownload(reader, () => click('下载可编辑文档'))
     const copy = JSON.parse(await readFile(await json.path(), 'utf8'))
     assert.equal(copy.code, source + '\n%% 不公开的注释')
     assert.equal(copy.title, '报销流程 · 外发版')

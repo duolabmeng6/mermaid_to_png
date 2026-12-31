@@ -1,5 +1,5 @@
 import { pick } from './picker.mjs'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 import * as fc from 'fast-check'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -144,7 +144,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
     }
     if (direction === 'TD') await shot('tab-branch-order')
     await save('新节点')
-    const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+    const file = await downloadFrom(exportSvg)
     await branchRoutes(horizontal, await readFile(await file.path(), 'utf8'))
     await page.getByRole('button', { name: '撤销上一步操作' }).click()
     await ready()
@@ -191,7 +191,7 @@ await studio(async ({ page, editor, inline, nodes, node, exportSvg, ready, load,
       await verify()
     }
     assert.equal(await editor.inputValue(), updated)
-    const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+    const file = await downloadFrom(exportSvg)
     const positions = await page.evaluate(
       ({ svg, axis }) => {
         const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')

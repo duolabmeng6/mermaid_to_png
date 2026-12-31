@@ -1,7 +1,7 @@
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import * as fc from 'fast-check'
-import { studio } from './studio.mjs'
+import { downloadFrom, studio } from './studio.mjs'
 
 const pc = fc.record({
   width: fc.integer({ min: 1280, max: 1920 }),
@@ -378,8 +378,7 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     await page.mouse.move(500, 2)
     await page.locator('.is-fullscreen-header-hidden').waitFor({ state: 'detached' })
     assert.deepEqual(await stage.boundingBox(), initial)
-    const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
-    assert.equal(await file.failure(), null)
+    await downloadFrom(exportSvg)
     const toast = page.locator('#preview-toast-host .toast--success')
     await toast.waitFor()
     await page.clock.fastForward(300)

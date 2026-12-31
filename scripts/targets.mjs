@@ -1,6 +1,6 @@
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
-import { studio, reloadSaved } from './studio.mjs'
+import { downloadFrom, studio, reloadSaved } from './studio.mjs'
 
 await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg, shot }) => {
   const zoom = page.getByLabel('预览缩放', { exact: true })
@@ -225,7 +225,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await page.getByTitle('撤销（Cmd/Ctrl+Z）').click()
   await ready()
   assert.equal(await editor.inputValue(), result)
-  const [file] = await Promise.all([page.waitForEvent('download'), exportSvg.click()])
+  const file = await downloadFrom(exportSvg)
   const { readFile } = await import('node:fs/promises')
   assert.doesNotMatch(
     await readFile(await file.path(), 'utf8'),

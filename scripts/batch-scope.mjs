@@ -1,20 +1,16 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
-import { studio, reloadSaved } from './studio.mjs'
+import { downloadBytes, downloadFrom, studio, reloadSaved } from './studio.mjs'
 
 await studio(async ({ page, editor, nodes, node, ready, button, load, shot }) => {
   page.setDefaultTimeout(15000)
   const md = '# 招聘总览\n~~~mermaid\nmindmap\n  root((招聘计划))\n    内部预算\n      研发年薪上限 70 万\n      集团储备名额 15 个\n    招聘节奏\n      春招\n      秋招\n    面试流程\n      技术面\n      HR 面\n~~~\n# 入职流程\n~~~mermaid\nflowchart LR\nA[提交简历] --> B[安排面试]\n~~~'
   await load(md)
-  const download = async trigger => {
-    const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()])
-    return readFile(await file.path())
-  }
   const png = async () => {
     await button('导出 PNG').click()
     const dialog = page.locator('.png-preview-dialog[open]')
-    const bytes = await download(dialog.locator('a[download]'))
+    const bytes = await downloadBytes(dialog.locator('a[download]'))
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     return bytes
   }
@@ -26,7 +22,7 @@ await studio(async ({ page, editor, nodes, node, ready, button, load, shot }) =>
     assert.match(await prompt.innerText(), /入职流程/)
     if (change) await prompt.getByRole('radio', { checked: false }).click()
     await shot('zip-range-' + count + (change ? '-switched' : ''))
-    const files = unzipSync(await download(prompt.getByRole('button', { name: '下载 ZIP' })))
+    const files = unzipSync(await downloadBytes(prompt.getByRole('button', { name: '下载 ZIP' })))
     assert.deepEqual(Object.keys(files), ['01-招聘总览.png', '02-入职流程.png'])
     assert.ok(expected.equals(files['01-招聘总览.png']))
   }
@@ -56,7 +52,7 @@ await studio(async ({ page, editor, nodes, node, ready, button, load, shot }) =>
     await row.getByRole('radio', { checked: true, name: /当前视图 8 个节点/ }).waitFor()
     assert.match(await row.innerText(), /招聘总览/)
     await shot('moved-budget')
-    const files = unzipSync(await download(prompt.getByRole('button', { name: '下载 ZIP' })))
+    const files = unzipSync(await downloadBytes(prompt.getByRole('button', { name: '下载 ZIP' })))
     assert.deepEqual(Object.keys(files), ['01-总览.png', '02-招聘总览.png', '03-入职流程.png'])
     assert.ok(visible.equals(files['02-招聘总览.png']))
   }
@@ -100,7 +96,7 @@ await studio(async ({ page, editor, button, ready, shot }) => {
     '# ' + title + '\n~~~~mermaid\nflowchart LR\nA[步骤 ' + (i + 1) + '] --> B[确认]\n~~~~').join('\n\n')
   const original = source.slice(0, -4)
   const download = async target => {
-    const [file] = await Promise.all([page.waitForEvent('download'), target.click()])
+    const file = await downloadFrom(target)
     const zip = unzipSync(await readFile(await file.path()))
     for (const bytes of Object.values(zip)) {
       assert.equal(Buffer.from(bytes.slice(1, 4)).toString(), 'PNG')

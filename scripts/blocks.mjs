@@ -2,7 +2,7 @@ import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
 import * as fc from 'fast-check'
 import { readFile } from 'node:fs/promises'
-import { studio } from './studio.mjs'
+import { captureDownload, downloadFrom, studio } from './studio.mjs'
 
 const block = (label = '乙') =>
   '### 共用标题\n~~~mermaid\nflowchart TD\nP[父] --> A[甲]\nP --> B[' + label + ']\nP --> C[丙]\n~~~\n'
@@ -145,7 +145,7 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
   assert.ok(await focused(editor))
   await node('B').dblclick()
   await inline.fill('导出已保存')
-  const [file] = await Promise.all([page.waitForEvent('download'), currentAction('导出')])
+  const file = await captureDownload(page, () => currentAction('导出'))
   const document = JSON.parse(await readFile(await file.path(), 'utf8'))
   assert.equal(document.code, block('"导出已保存"'))
   await ready()
@@ -177,7 +177,7 @@ await studio(async ({ page, editor, node, inline, nodes, button, ready, load, sh
     })
   await node('乙').waitFor()
   const exportedCode = async () => {
-    const [download] = await Promise.all([page.waitForEvent('download'), currentAction('导出')])
+    const download = await captureDownload(page, () => currentAction('导出'))
     return JSON.parse(await readFile(await download.path(), 'utf8')).code
   }
   await editor.evaluate((el) => {
@@ -258,7 +258,7 @@ await studio(async ({ page, editor, node, inline, button, ready, shot }) => {
   const last = await charts.nth(5).boundingBox()
   assert.ok(last.y + last.height <= page.viewportSize().height)
   await shot('session-chart-6')
-  const [file] = await Promise.all([page.waitForEvent('download'), button('导出 SVG').click()])
+  const file = await downloadFrom(button('导出 SVG'))
   assert.equal(file.suggestedFilename(), name + '-06-对外通知.svg')
   assert.match(await readFile(await file.path(), 'utf8'), /发送邮件/)
   console.log('Document switch, caret, undo/redo and correct diagram download OK')

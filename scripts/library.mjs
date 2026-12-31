@@ -1,3 +1,4 @@
+import { downloadFrom } from './studio.mjs'
 import { saveSample } from './save-sample.mjs'
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
@@ -40,7 +41,7 @@ async function start(blockStorage = false) {
   }
   const download = async name => {
     const scope = name === '导出全部文档' ? manager : transfer
-    const [file] = await Promise.all([page.waitForEvent('download'), button(scope, name).click()])
+    const file = await downloadFrom(button(scope, name))
     assert.match(file.suggestedFilename(), /\.mermaid-library\.json$/)
     return JSON.parse(await readFile(await file.path(), 'utf8'))
   }
@@ -119,7 +120,7 @@ try {
   await a.manage()
   if (!offline && new URL(url).pathname.startsWith('/mermaid_to_png/')) {
     const link = a.manager.getByRole('link', { name: '下载离线版' })
-    const [file] = await Promise.all([a.page.waitForEvent('download'), link.click()])
+    const file = await downloadFrom(link)
     assert.equal(file.suggestedFilename(), 'Mermaid 图像工坊.html')
     const html = await readFile(await file.path(), 'utf8')
     assert.ok(html.includes('<script type="module">'))
@@ -129,7 +130,7 @@ try {
     await a.page.route('**/mermaid-studio.zip*', route => route.fulfill({ status: 503 }), { times: 1 })
     await link.click()
     const fallback = a.manager.getByRole('link', { name: '改用 ZIP 下载' })
-    const [zip] = await Promise.all([a.page.waitForEvent('download'), fallback.click()])
+    const zip = await downloadFrom(fallback)
     const files = unzipSync(await readFile(await zip.path()))
     assert.ok(Buffer.from(html).equals(files['mermaid-studio.html']))
     await a.click('关闭文档管理')
@@ -220,7 +221,7 @@ try {
   if (offline) {
     await b.click('导出 PNG')
     const link = b.page.locator('.png-preview-dialog[open] a[download]')
-    const [png] = await Promise.all([b.page.waitForEvent('download'), link.click()])
+    const png = await downloadFrom(link)
     assert.equal((await readFile(await png.path())).toString('hex', 0, 8), '89504e470d0a1a0a')
     await b.page.close()
   }

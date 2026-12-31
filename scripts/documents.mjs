@@ -1,3 +1,4 @@
+import { downloadFrom } from './studio.mjs'
 import { saveSample } from './save-sample.mjs'
 import { pick } from './picker.mjs'
 import { launch, openStudio } from './launch.mjs'
@@ -49,7 +50,7 @@ try {
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
   }
   const download = async (target) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), target.click()])
+    const file = await downloadFrom(target)
     return JSON.parse(await readFile(await file.path(), 'utf8'))
   }
   const checkDialog = async (dialog) => {

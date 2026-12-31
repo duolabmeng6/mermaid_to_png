@@ -1,3 +1,4 @@
+import { captureDownload } from './studio.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
@@ -101,10 +102,10 @@ try {
   }))))
   assert.equal(await dialog.locator('pre').textContent(), original)
   if (process.env.SHOTS) await dialog.screenshot({ path: process.env.SHOTS + '/dav-view-files.png' })
-  const [download] = await Promise.all([page.waitForEvent('download'), click('下载 Markdown', dialog)])
+  const download = await captureDownload(page, () => click('下载 Markdown', dialog))
   assert.equal(download.suggestedFilename(), docName)
   assert.equal(await readFile(await download.path(), 'utf8'), first.source)
-  const [metadata] = await Promise.all([page.waitForEvent('download'), click('下载配置', dialog)])
+  const metadata = await captureDownload(page, () => click('下载配置', dialog))
   assert.equal(metadata.suggestedFilename(), metaName(docName))
   assert.equal(await readFile(await metadata.path(), 'utf8'), files.get(metaName(docName)).source)
   await click('导入本地副本', dialog)
@@ -172,7 +173,7 @@ try {
   await typed.waitFor()
   assert.equal(await typed.inputValue(), '')
   assert.equal(await direct.isDisabled(), true)
-  const [copy] = await Promise.all([page.waitForEvent('download'), click('下载 Markdown', dialog)])
+  const copy = await captureDownload(page, () => click('下载 Markdown', dialog))
   assert.equal(await readFile(await copy.path(), 'utf8'), previous)
   await typed.fill('流程 1')
   await direct.click()

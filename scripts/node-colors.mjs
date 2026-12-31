@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { pick } from './picker.mjs'
-import { studio } from './studio.mjs'
+import { downloadBytes, studio } from './studio.mjs'
 
 const refund = [
   'flowchart TD',
@@ -21,10 +20,6 @@ await studio(async ({ page, button, node, editor, ready, load, shot, exportSvg }
   const click = async name => {
     await button(name).click()
     await ready()
-  }
-  const download = async control => {
-    const [file] = await Promise.all([page.waitForEvent('download'), control.click()])
-    return readFile(await file.path())
   }
   const selected = () => page.locator('.is-node-selected').evaluateAll(nodes => nodes.map(n => n.dataset.id).sort())
   await load(refund)
@@ -76,11 +71,11 @@ await studio(async ({ page, button, node, editor, ready, load, shot, exportSvg }
   await shot('node-colors')
 
   // Download the real files to check the new pixels and keep selection UI out of exports.
-  const svg = (await download(exportSvg)).toString()
+  const svg = (await downloadBytes(exportSvg)).toString()
   assert.match(svg, /fill(?:\s*:\s*|=")#e3f2fd/i)
   assert.doesNotMatch(svg, /is-node-selected|is-node-editable/)
   await button('导出 PNG').click()
-  const png = await download(page.locator('.png-preview-dialog[open] a[download]'))
+  const png = await downloadBytes(page.locator('.png-preview-dialog[open] a[download]'))
   assert.ok(await page.evaluate(async base64 => {
     const img = new Image()
     img.src = 'data:image/png;base64,' + base64

@@ -1,3 +1,4 @@
+import { captureDownload } from './studio.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
@@ -190,7 +191,7 @@ try {
   await b.click('返回源码对比', b.dialog)
   assert.equal(await b.dialog.getByLabel('本机版本源码').textContent(), local)
   assert.equal(puts(), writesBeforeCompare)
-  const [download] = await Promise.all([b.page.waitForEvent('download'), b.click('下载本机版本', b.dialog)])
+  const download = await captureDownload(b.page, () => b.click('下载本机版本', b.dialog))
   const backup = JSON.parse(await readFile(await download.path(), 'utf8'))
   assert.equal(backup.code, local)
   assert.equal(backup.sync, undefined)

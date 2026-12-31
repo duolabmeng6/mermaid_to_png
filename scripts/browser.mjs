@@ -1,8 +1,8 @@
+import { downloadBytes } from './studio.mjs'
 import { pick, choices } from './picker.mjs'
 import { launch, openStudio } from './launch.mjs'
 import { saveSample } from './save-sample.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 
 const browser = await launch()
@@ -17,10 +17,6 @@ try {
     console.log(name)
     if (process.env.SHOTS)
       await page.screenshot({ path: process.env.SHOTS + '/' + name + '.jpg', fullPage: true })
-  }
-  const download = async (target) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), target.click()])
-    return readFile(await file.path())
   }
   const nodes = page.locator('.is-node-editable')
   const editor = page.locator('textarea:visible').first()
@@ -43,7 +39,7 @@ try {
   await inspect('documents')
   const row = page.locator('tr[aria-current=true]')
   await row.getByRole('button', { name: '更多操作', exact: true }).click()
-  const doc = await download(row.getByRole('button', { name: '导出', exact: true }))
+  const doc = await downloadBytes(row.getByRole('button', { name: '导出', exact: true }))
   await escape()
   await page
     .locator('.document-bar input[type=file]')
@@ -63,7 +59,7 @@ try {
   await page.locator('.appearance-panel').getByText('重做', { exact: true }).click()
   assert.equal(await compact.getAttribute('aria-pressed'), 'true')
   assert.equal(await button('标准').getAttribute('aria-pressed'), 'true')
-  const config = await download(button('导出配置'))
+  const config = await downloadBytes(button('导出配置'))
   await page
     .locator('.appearance-panel input[type=file]')
     .setInputFiles({ name: 'config.json', mimeType: 'application/json', buffer: config })
@@ -161,12 +157,12 @@ try {
       assert.ok(await page.getByLabel(name, { exact: true }).isEnabled())
     await inspect(example)
   }
-  assert.match((await download(button('导出 SVG'))).toString(), /<svg/)
+  assert.match((await downloadBytes(button('导出 SVG'))).toString(), /<svg/)
   await click('导出 PNG')
   await page.locator('dialog[open] img').waitFor()
   await inspect('png')
   await click('查看原始像素')
-  const png = await download(page.locator('dialog[open] a[download]'))
+  const png = await downloadBytes(page.locator('dialog[open] a[download]'))
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
   await escape()
   // Isolate clipboard writes from the desktop. Compare the clipboard payload
@@ -373,7 +369,7 @@ try {
     await inspect('multi' + width)
   }
   await click('图片排版 收起')
-  const entries = unzipSync(await download(button('全部 ZIP')))
+  const entries = unzipSync(await downloadBytes(button('全部 ZIP')))
   assert.deepEqual(Object.keys(entries), ['01-甲.png', '02-乙.png'])
   for (const bytes of Object.values(entries))
     assert.equal(Buffer.from(bytes).toString('hex', 0, 8), '89504e470d0a1a0a')
@@ -382,7 +378,7 @@ try {
   )
   await page.locator('.thumbnail-card').first().click()
   await ready()
-  const partial = unzipSync(await download(button('全部 ZIP')))
+  const partial = unzipSync(await downloadBytes(button('全部 ZIP')))
   assert.deepEqual(Object.keys(partial), ['01-正常.png', '导出失败.txt'])
   assert.match(new TextDecoder().decode(partial['导出失败.txt']), /2\. 错图/)
   assert.deepEqual(errors, [])
