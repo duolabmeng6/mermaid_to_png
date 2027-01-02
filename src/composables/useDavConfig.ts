@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type ShallowRef } from 'vue'
 import { readAiSettings, type AiSettings } from '../utils/aiSettings'
 import { readDavDefaults } from '../utils/davCredentials'
-import { applySystemConfig, decodeSettings, encodeSettings, systemConfig, type SystemConfig } from '../utils/davSettings'
+import type { SystemConfig } from '../utils/davSettings'
 import { CONFIG_LINK_KEY, configLink, configPlan, requiresReview, type ConfigLink } from '../utils/configSync'
 import { fingerprint } from '../utils/davSyncState'
 import { DavRevisionConflict, DavUnavailableError } from '../utils/davEndpoint'
@@ -26,7 +26,7 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
   const review = shallowRef<Review>()
   const status = shallowRef('')
   const warning = shallowRef(false)
-  const local = computed(() => systemConfig(ai.value, systemPrompt.value, defaults.value.createInCloud, link.value.includeKey))
+  const local = computed(() => connection.value?.client.systemConfig(ai.value, systemPrompt.value, defaults.value.createInCloud, link.value.includeKey))
   const hasKey = computed(() => !!ai.value?.remember && !!ai.value?.apiKey)
   let timer: number | undefined
   let controller: AbortController | undefined
@@ -73,6 +73,8 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
     if (auto && Date.now() < nextCheck) return
     deferred = false
     const here = local.value
+    if (!here) return
+    const { client } = session
     const task = new AbortController()
     controller = task
     const { signal } = task
@@ -83,11 +85,11 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
       if (connection.value !== session || link.value !== prefs || local.value !== here) throw new Error(changed)
     }
     try {
-      const file = await session.client.readDavSettings(session, signal)
+      const file = await client.readDavSettings(session, signal)
       guard()
       nextCheck = 0
       hasSettings.value = !!file
-      const there = file && await decodeSettings(file.source)
+      const there = file && await client.decodeSettings(file.source)
       const localHash = await hash(here)
       const remoteHash = there ? await hash(there) : undefined
       guard()
@@ -127,20 +129,20 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
           return message('云端配置有更新，关闭设置和助手后再同步，或点「下载系统配置」。')
         }
         const includeKey = approved?.useKey ?? prefs.includeKey
-        applySystemConfig(there, includeKey)
+        client.applySystemConfig(there, includeKey)
         defaults.value = readDavDefaults()
         refresh()
         ai.value = readAiSettings()
-        const next = systemConfig(ai.value, systemPrompt.value, defaults.value.createInCloud, includeKey)
+        const next = client.systemConfig(ai.value, systemPrompt.value, defaults.value.createInCloud, includeKey)
         const digest = await hash(next)
         signal.throwIfAborted()
         store({ ...prefs, includeKey, last: { local: digest, remote: remoteHash, at: Date.now() } })
         message('已下载并应用系统配置', false, auto)
       } else {
-        const source = await encodeSettings(here)
+        const source = await client.encodeSettings(here)
         guard()
-        await session.client.writeDavSettings(session, source, file?.etag ?? null, signal)
-        const saved = await session.client.readDavSettings(session, signal)
+        await client.writeDavSettings(session, source, file?.etag ?? null, signal)
+        const saved = await client.readDavSettings(session, signal)
         signal.throwIfAborted()
         if (saved?.source !== source) throw new Error('未能核对上传结果，请重新检查云端配置。')
         hasSettings.value = true

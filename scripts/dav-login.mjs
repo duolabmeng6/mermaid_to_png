@@ -251,7 +251,7 @@ try {
   await editor.fill(local)
   await cold.settings()
   await cold.fill()
-  const transport = /\/webDav(?:-[\w-]+\.js|\.ts)(?:\?.*)?$/
+  const transport = /\/(?:webDav|davSettings)(?:-[\w-]+\.js|\.ts)(?:\?.*)?$/
   assert.equal(await cold.page.evaluate(pattern => performance.getEntriesByType('resource')
     .some(entry => new RegExp(pattern).test(entry.name)), transport.source), false)
   await cold.page.route(transport, route => route.abort())
@@ -264,7 +264,7 @@ try {
   await cold.page.reload()
   assert.equal(await editor.inputValue(), local)
   await cold.page.close()
-  console.log('Local editing needs no WebDAV transport, failed client load preserves the local file')
+  console.log('Local editing needs neither WebDAV transport nor settings sync, failed client load preserves the local file')
   const a = await device()
   assert.ok(await a.save.isChecked())
   assert.ok(await a.dialog.getByLabel('记住地址和用户名').isChecked())

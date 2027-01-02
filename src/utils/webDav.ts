@@ -7,6 +7,7 @@ import {
   isLibraryName, nameKey, type DavConnection, type DavEntry, type DavFile,
 } from './davEndpoint'
 export * from './davEndpoint'
+export { systemConfig, applySystemConfig, encodeSettings, decodeSettings } from './davSettings'
 
 const directoryBody = '<?xml version="1.0" encoding="utf-8"?>' +
   '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getlastmodified/><D:getcontentlength/><D:getetag/></D:prop></D:propfind>'
