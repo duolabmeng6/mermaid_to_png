@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import { plainDiagram } from '../utils/plainDiagram'
 import { usePreviewImages } from '../composables/usePreviewImages'
 import type { DocumentSettings } from '../utils/workDocuments'
 import { scanMermaid } from '../utils/extractMermaidBlocks'
 
 const props = defineProps<{ compact?: boolean; live?: boolean; code: string; settings: DocumentSettings; label: string; empty: string }>()
-const emit = defineEmits<{ rendered: [valid: boolean] }>()
+const emit = defineEmits<{ rendered: [valid: boolean | undefined] }>()
+if (props.live) watch(() => props.code, () => emit('rendered', undefined))
 const { images, error } = usePreviewImages(() => props.code, () => props.settings, code => {
   if (!code.trim()) return []
   const { blocks, open } = scanMermaid(props.compact ? plainDiagram(code)?.code ?? code : code)

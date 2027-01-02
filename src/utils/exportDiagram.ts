@@ -283,13 +283,19 @@ export function createSvgBlob(svgSource: string, backgroundColor: string): Blob 
   return svgFile(`<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`)
 }
 
-export function loadRaster(source: string, dimensions: DiagramDimensions) {
+export async function loadRaster(source: string, dimensions: DiagramDimensions) {
+  const url = URL.createObjectURL(createRasterBlob(source, dimensions))
+  try { return await loadSvgImage(url) }
+  finally { URL.revokeObjectURL(url) }
+}
+
+export function loadSvgImage(url: string) {
   const image = new Image()
   return new Promise<HTMLImageElement>((resolve, reject) => {
     image.onload = () => resolve(image)
     image.onerror = () => reject(new Error('浏览器无法读取渲染后的 SVG，请检查是否包含外部资源。'))
-    image.src = URL.createObjectURL(createRasterBlob(source, dimensions))
-  }).finally(() => URL.revokeObjectURL(image.src))
+    image.src = url
+  })
 }
 
 // Chromium can postpone native encoding for seconds during continuous input.

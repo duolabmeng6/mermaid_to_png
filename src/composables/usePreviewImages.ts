@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { isSmallEdit } from '../utils/editorInteraction'
-import { createRasterBlob, resolveBackgroundColor } from '../utils/exportDiagram'
+import { createRasterBlob, loadSvgImage, resolveBackgroundColor } from '../utils/exportDiagram'
 import type { DocumentSettings } from '../utils/workDocuments'
 import { renderMermaidDiagram, type RenderedMermaidDiagram } from './useMermaidRenderer'
 
@@ -23,7 +23,7 @@ export function usePreviewImages(source: () => string, settings: () => Omit<Docu
   diagrams = (code: string) => [code], done?: (valid: boolean) => void, live = false) {
   const images = shallowRef<string[]>([])
   const error = ref('')
-  // Only the inline text editor retains an image across keystrokes. Its
+  // Example drafts and local text conversion keep the previous image. Its
   // displayed URL outlives a cancelled render, but never the document.
   let displayed: AbortController | undefined
   function clear() {
@@ -50,6 +50,9 @@ export function usePreviewImages(source: () => string, settings: () => Omit<Docu
           urls.push(borrowImage(diagram, resolveBackgroundColor(background, theme), signal))
         }
         if (live) {
+          // Don't revoke the visible image until the replacement is loaded.
+          if (displayed) await Promise.all(urls.map((url, i) => url === images.value[i] ? undefined : loadSvgImage(url)))
+          if (signal.aborted) return
           displayed?.abort()
           displayed = controller
         }

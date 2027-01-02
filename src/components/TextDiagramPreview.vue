@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Sparkles } from '@lucide/vue'
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import type { DiagramExample } from '../types/diagram'
 import type { DocumentSettings } from '../utils/workDocuments'
 import SourceCanvas from './SourceCanvas.vue'
@@ -8,7 +8,6 @@ import SourceCanvas from './SourceCanvas.vue'
 const props = defineProps<{ diagram: DiagramExample; settings: DocumentSettings; busy: boolean; synced: boolean }>()
 defineEmits<{ use: []; copy: []; edit: [] }>()
 const ready = ref<boolean>()
-watch(() => props.diagram.code, () => { ready.value = undefined })
 </script>
 
 <template>

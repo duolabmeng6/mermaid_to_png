@@ -136,7 +136,38 @@ try {
   await click('时序图')
   await modal.locator('img').waitFor()
   await shot('example')
-  await modal.locator('textarea').fill('flowchart LR\nA --> Z')
+  const draft = modal.locator('textarea')
+  const sample = modal.locator('.canvas img')
+  await draft.fill('flowchart LR\nA --> Z')
+  const initial = await sample.evaluate(async image => {
+    await image.decode()
+    window.released = new Set()
+    const revoke = URL.revokeObjectURL
+    URL.revokeObjectURL = url => { window.released.add(url); revoke(url) }
+    return image.src
+  })
+  assert.ok(await draft.evaluate(async area => {
+    const dialog = area.closest('dialog')
+    const preview = dialog.querySelector('img')
+    for (const ch of '123456789') {
+      area.value += ch
+      area.dispatchEvent(new InputEvent('input', { bubbles: true, data: ch, inputType: 'insertText' }))
+      await Promise.resolve()
+      if (dialog.querySelector('[aria-busy=true] img') !== preview || !preview.naturalWidth) return false
+    }
+    return true
+  }), 'typing removed the current example')
+  const latest = await modal.locator('[aria-busy=false] img').evaluate(async image => {
+    await image.decode()
+    return { url: image.src, svg: await (await fetch(image.src)).text() }
+  })
+  assert.match(latest.svg, /Z123456789/)
+  assert.ok(await page.evaluate(url => window.released.has(url), initial))
+  await draft.fill('flowchart LR\nA[')
+  await modal.locator('.canvas pre').waitFor()
+  assert.equal(await sample.count(), 0)
+  assert.ok(await page.evaluate(url => window.released.has(url), latest.url))
+  await draft.fill('flowchart LR\nA --> Z')
   await page.waitForTimeout(3500)
   await click('回到原稿')
   await idle()

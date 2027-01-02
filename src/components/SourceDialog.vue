@@ -26,6 +26,7 @@ const converted = example?.id.startsWith('plain-')
 const history = doc.revisions ?? []
 const selected = ref(0)
 const draft = ref(example?.code ?? '')
+const ready = ref<boolean>()
 const candidate = computed(() => mode === 'clear' ? '' : example ? draft.value : history[selected.value]?.code ?? '')
 const versions = computed(() => [
   { code: original, settings: doc.settings }, { code: candidate.value, settings: doc.settings },
@@ -76,10 +77,13 @@ function back() {
       <p class="safe"><ShieldCheck :size="17"/> 操作前会保留当前源码，可从「版本」找回。</p>
     </main>
     <main v-else-if="example">
-      <p class="hint">临时草稿 · 可直接试改。关闭后丢弃，不会改动原稿或上传到云端。</p>
+      <p class="hint">临时试改 · 关闭后丢弃，不会改动原稿或上传到云端。
+        <span v-if="ready === undefined && draft.trim()" role="status">正在更新预览…</span>
+      </p>
       <div class="columns">
         <textarea v-model="draft" aria-label="试用示例源码" spellcheck="false" />
-        <SourceCanvas :code="draft" :settings="doc.settings" label="示例预览" empty="输入示例源码" />
+        <SourceCanvas live :aria-busy="ready === undefined" :code="draft" :settings="doc.settings"
+          label="示例预览" empty="输入示例源码" @rendered="ready = $event" />
       </div>
     </main>
     <main v-if="mode === 'history'" v-show="!confirming">
@@ -129,6 +133,7 @@ main { padding: 20px 22px; line-height: 1.7; color: var(--text-secondary); overf
 p { margin: 0; }
 p + p { margin-top: 14px; }
 .safe { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #067456; background: #edf9f4; padding: 10px; border-radius: 8px; }
+.hint [role="status"] { float: right; color: var(--primary-strong); }
 .hint, .entries span { color: var(--text-muted); font-size: 13px; }
 .cloud, .warning { color: #b44325; }
 .warning { padding: 0 22px 16px; }
