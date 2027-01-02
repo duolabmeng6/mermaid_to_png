@@ -1,5 +1,6 @@
 import { useLatestRequest } from './useLatestRequest'
-import { computed, onBeforeUnmount, onMounted, shallowRef, type Ref } from 'vue'
+import { computed, shallowRef, type Ref } from 'vue'
+import { useMountedEvents } from './useMountedEvents'
 import type { DavSync } from './useDavSync'
 import { createDavRetry } from './davRetry'
 import {
@@ -274,17 +275,12 @@ export function useDavDirectory(onRecovered: () => void) {
       void restore()
     }
   }
-  onMounted(() => {
-    window.addEventListener('storage', preferencesChanged)
-    window.addEventListener('online', networkChanged)
-    window.addEventListener('offline', networkChanged)
+  useMountedEvents(options => {
+    window.addEventListener('storage', preferencesChanged, options)
+    window.addEventListener('online', networkChanged, options)
+    window.addEventListener('offline', networkChanged, options)
     void restore()
-  })
-  onBeforeUnmount(() => {
-    cancelRestore()
-    window.removeEventListener('storage', preferencesChanged)
-    window.removeEventListener('online', networkChanged)
-    window.removeEventListener('offline', networkChanged)
+    return cancelRestore
   })
 
   return { connection, available, entries, hasSettings, connect, disconnect, expired, handleFailure, refresh, invalidate,

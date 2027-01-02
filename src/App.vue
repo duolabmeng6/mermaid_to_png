@@ -2,7 +2,8 @@
 import { SourceDialog, TableImport } from './components/studioDialogs'
 import { lazyPanel, lazyDialog } from './composables/useLazyDialog'
 import { encodeImageDocument } from './utils/editableImage'
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
+import { computed, nextTick, provide, reactive, ref, shallowRef, toRefs, watch } from 'vue'
+import { useMountedEvents } from './composables/useMountedEvents'
 import { BookOpen, FolderGit2, Redo2, Settings, Undo2, Workflow } from '@lucide/vue'
 import MermaidEditor from './components/MermaidEditor.vue'
 import type { DiagramExample } from './types/diagram'
@@ -773,19 +774,12 @@ function initialContent() {
   } catch { return { code, sample: false, settings: readSettings() } }
 }
 
-onMounted(() => {
-  window.addEventListener('paste', onPaste)
-  window.addEventListener('keydown', handleGlobalHistoryShortcut)
-  window.addEventListener('storage', updateAssistant)
-  window.addEventListener('keydown', workspaceShortcut, true)
-})
-
-onBeforeUnmount(() => {
-  window.clearTimeout(toastTimer)
-  window.removeEventListener('paste', onPaste)
-  window.removeEventListener('keydown', handleGlobalHistoryShortcut)
-  window.removeEventListener('storage', updateAssistant)
-  window.removeEventListener('keydown', workspaceShortcut, true)
+useMountedEvents(options => {
+  window.addEventListener('paste', onPaste, options)
+  window.addEventListener('keydown', handleGlobalHistoryShortcut, options)
+  window.addEventListener('storage', updateAssistant, options)
+  window.addEventListener('keydown', workspaceShortcut, { ...options, capture: true })
+  return () => window.clearTimeout(toastTimer)
 })
 </script>
 

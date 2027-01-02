@@ -1,4 +1,5 @@
-import { computed, onBeforeUnmount, onMounted, shallowReactive, watch } from 'vue'
+import { computed, shallowReactive, watch } from 'vue'
+import { useMountedEvents } from './useMountedEvents'
 import { fingerprint, sameLink, syncPlan, type DavLink, type UploadReceipt } from '../utils/davSyncState'
 import { cloudTitle, DavRevisionConflict, DavUnavailableError, remoteName } from '../utils/davEndpoint'
 import type { DavDocument } from '../utils/webDav'
@@ -573,17 +574,14 @@ export function useDavSync(docs: WorkDocuments, notify: (text: string, type: 'su
     if (choosingDocument()) checkAfterDialog = !!link.value && connected.value
     else checkActive()
   }, { flush: 'post' })
-  const events = new AbortController()
-  let interval: number
-  onMounted(() => {
-    const options = { signal: events.signal }
+  useMountedEvents(options => {
     window.addEventListener('focus', () => checkActive(), options)
     document.addEventListener('compositionstart', () => { composing = true }, options)
     document.addEventListener('compositionend', () => { composing = false }, options)
     document.addEventListener('visibilitychange', () => checkActive(), options)
-    interval = window.setInterval(() => checkActive('poll'), 60_000)
+    const interval = window.setInterval(() => checkActive('poll'), 60_000)
+    return () => { reset(); window.clearInterval(interval) }
   })
-  onBeforeUnmount(() => { reset(); events.abort(); window.clearInterval(interval) })
 
   return { directory, connection, active, link, connected, busy, saving, isBusy, problem, uploading, stateOf, online, canRequest, error, conflict,
     byName, titles, save, confirmEmpty, cancelUpload, bind, openRemote, inspectRestore, unlink, afterDialogClose,

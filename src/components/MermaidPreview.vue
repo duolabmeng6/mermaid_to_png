@@ -7,7 +7,8 @@ import { useNodeLinks } from '../composables/useNodeLinks'
 import type { DocumentLink } from '../utils/documentLinks'
 import { DeliveryDialog, FlowRun } from './studioDialogs'
 import { lazyPanel, lazyDialog, useLazyDialog } from '../composables/useLazyDialog'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { useMountedEvents } from '../composables/useMountedEvents'
 import {
   SlidersHorizontal, AlertTriangle, CirclePlay, Link2, ArrowUpRight,
   ArrowUpLeft, ArrowDownUp, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Palette, Pencil, StickyNote,
@@ -1925,23 +1926,20 @@ onBeforeUnmount(whenIdle(() => {
   if (isFlowchart.value) FlowRun.prepare()
   DeliveryDialog.prepare()
 }, 350))
-const listeners = new AbortController()
-onMounted(() => {
-  const { signal } = listeners
-  document.addEventListener('fullscreenchange', syncFullscreenState, { signal })
-  document.addEventListener('pointerdown', handleDocumentPointerDown, { capture: true, signal })
-  window.addEventListener('pointerup', handlePreviewPointerUp, { capture: true, signal })
-  window.addEventListener('pointercancel', releaseDrag, { capture: true, signal })
-  window.addEventListener('resize', handleWindowResize, { signal })
-  window.addEventListener('blur', handleWindowBlur, { signal })
+useMountedEvents(options => {
+  const capture = { ...options, capture: true }
+  document.addEventListener('fullscreenchange', syncFullscreenState, options)
+  document.addEventListener('pointerdown', handleDocumentPointerDown, capture)
+  window.addEventListener('pointerup', handlePreviewPointerUp, capture)
+  window.addEventListener('pointercancel', releaseDrag, capture)
+  window.addEventListener('resize', handleWindowResize, options)
+  window.addEventListener('blur', handleWindowBlur, options)
   prepareEditableNodes()
-})
-
-onBeforeUnmount(() => {
-  releaseTabGuard()
-  releasePreviewInteractions()
-  listeners.abort()
-  stopFullscreenHeaderTimer()
+  return () => {
+    releaseTabGuard()
+    releasePreviewInteractions()
+    stopFullscreenHeaderTimer()
+  }
 })
 </script>
 

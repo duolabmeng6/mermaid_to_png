@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { coveredArea, diagramBounds } from '../utils/toolbarGap'
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { ref } from 'vue'
+import { useMountedEvents } from '../composables/useMountedEvents'
 import { getFlowchartEdgeLabel, type FlowchartEdge } from '../utils/editFlowchartNode'
 import { isComposingKey } from '../utils/editorInteraction'
 import type { EdgeTarget } from '../utils/previewEdges'
@@ -14,8 +15,6 @@ const panel = ref<HTMLDivElement>()
 const label = ref(initial ?? '')
 const error = initial === null ? '无法定位连线，请在源码中编辑。' : ''
 const position = ref({ left: '0px', top: '0px', width: '272px', fontSize: '16px' })
-const listeners = new AbortController()
-const observer = new ResizeObserver(track)
 function track() {
   if (!anchor.isConnected) { close(); return }
   const rect = anchor.getBoundingClientRect()
@@ -60,23 +59,23 @@ function track() {
   }
 }
 
-onMounted(() => {
+useMountedEvents(({ signal }) => {
   if (!anchor.isConnected || !panel.value) return close()
   wire.classList.add('is-editing-edge')
   track()
-  const options = { capture: true, signal: listeners.signal }
+  const options = { capture: true, signal }
   document.addEventListener('pointerdown', outside, options)
   document.addEventListener('scroll', track, options)
   window.addEventListener('resize', track, options)
+  const observer = new ResizeObserver(track)
   observer.observe(panel.value)
   if (anchor.ownerSVGElement) observer.observe(anchor.ownerSVGElement)
   input.value?.focus({ preventScroll: true })
   input.value?.select()
-})
-onBeforeUnmount(() => {
-  observer.disconnect()
-  listeners.abort()
-  wire.classList.remove('is-editing-edge')
+  return () => {
+    observer.disconnect()
+    wire.classList.remove('is-editing-edge')
+  }
 })
 
 function close(restoreFocus = false) {

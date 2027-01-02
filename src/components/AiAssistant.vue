@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { useMountedEvents } from '../composables/useMountedEvents'
 import { ChevronDown, LoaderCircle, Sparkles } from '@lucide/vue'
 import { lazyTool } from '../composables/useLazyDialog'
 import { whenIdle } from '../utils/editorInteraction'
@@ -39,13 +40,9 @@ function show() {
 }
 defineExpose({ focusChat, show })
 onBeforeUnmount(whenIdle(loadChat))
-onMounted(() => {
-  document.addEventListener('fullscreenchange', syncScreen)
-  fullWindow.addEventListener('change', syncScreen)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('fullscreenchange', syncScreen)
-  fullWindow.removeEventListener('change', syncScreen)
+useMountedEvents(options => {
+  document.addEventListener('fullscreenchange', syncScreen, options)
+  fullWindow.addEventListener('change', syncScreen, options)
 })
 </script>
 

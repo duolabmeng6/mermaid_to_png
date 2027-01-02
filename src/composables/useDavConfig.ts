@@ -1,4 +1,5 @@
-import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type ShallowRef } from 'vue'
+import { computed, shallowRef, watch, type ShallowRef } from 'vue'
+import { useMountedEvents } from './useMountedEvents'
 import { readAiSettings, type AiSettings } from '../utils/aiSettings'
 import { readDavDefaults } from '../utils/davCredentials'
 import type { SystemConfig } from '../utils/davSettings'
@@ -189,17 +190,15 @@ export function useDavConfig(directory: ReturnType<typeof useDavDirectory>, ai: 
     if (link.value.automatic) schedule()
     if (link.value.last) message('本机配置已更新')
   })
-  const events = new AbortController()
-  let interval: number
-  onMounted(() => {
+  useMountedEvents(options => {
     window.addEventListener('storage', event => {
       if (event.key === CONFIG_LINK_KEY || event.key === null) loadLink()
-    }, { signal: events.signal })
+    }, options)
     const check = () => { if (!document.hidden && !busy.value) schedule(300) }
-    document.addEventListener('visibilitychange', check, { signal: events.signal })
-    interval = window.setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check, options)
+    const interval = window.setInterval(check, 60_000)
+    return () => { cancel(); window.clearInterval(interval) }
   })
-  onBeforeUnmount(() => { cancel(); events.abort(); window.clearInterval(interval) })
 
   return { link, status, warning, busy, available, hasKey, hasSettings, review, setOption, transfer,
     resume: () => { if (deferred) schedule(150) },
