@@ -442,7 +442,7 @@ article { padding: 16px 16px 5px; line-height: 1.65; overflow-wrap: anywhere; }
 .request-error { color: #ac233c; }
 .error-actions button { color: var(--primary-strong); padding: 5px 7px; margin-top: 6px; }
 header button.new-chat { flex: none; gap: 4px; width: auto; padding: 0 7px; font-size: 12px; }
-.composer-wrap { padding: 12px 14px 10px; }
+.composer-wrap { padding: 12px 14px 5px; }
 .reference-check { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; margin-bottom: 10px; background: #f1f3ff; border-radius: 12px; }
 .reference-check p { width: 100%; font-weight: 600; }
 .reference-check button { padding: 6px 10px; background: white; border: 1px solid #d6dcf4; border-radius: 8px; color: #424e70; }
@@ -455,13 +455,13 @@ textarea {
 }
 textarea::placeholder { color: #79829b; }
 .controls { margin-top: 8px; }
-.controls .capture { display: flex; gap: 4px; width: auto; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.capture, .privacy, .setup { min-height: 28px; gap: 4px; padding: 0 6px; white-space: nowrap; }
 .key-hint, .blank-hint { font-size: 11px; color: var(--text-faint); white-space: nowrap; }
 .key-hint { margin-left: auto; margin-right: 3px; }
 .send { flex: none; width: 30px; height: 30px; color: white; background: var(--primary-strong); border-radius: 9px; }
 .send:hover:enabled { color: white; background: #413fc5; }
-.privacy, .setup { max-width: 100%; justify-content: center; margin: 9px auto 0; font-size: 11.5px; min-height: 18px; gap: 4px; color: var(--text-faint); white-space: nowrap; }
-.setup { color: var(--primary-strong); padding-inline: 6px; }
+.privacy, .setup { max-width: 100%; margin: 4px auto 0; font-size: 12px; color: var(--text-faint); }
+.setup { color: var(--primary-strong); }
 @media (height < 720px) {
   .ai-chat { height: calc(100dvh - 78px); }
   .welcome { padding: 12px; }

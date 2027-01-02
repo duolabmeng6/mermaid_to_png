@@ -120,6 +120,11 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await load(first + second)
   await page.locator('.thumbnail-card').nth(1).click()
   await ready()
+  const checkComposer = async () => {
+    const actions = chat.locator('.capture, .setup, .privacy')
+    assert.ok(await actions.evaluateAll(buttons => buttons.length === 2 && buttons.every(el =>
+      el.clientHeight >= 28 && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().bottom <= innerHeight)))
+  }
   const before = await page.locator('.preview-panel').boundingBox()
   await click('AI 助手')
   await chat.locator('textarea:focus').waitFor()
@@ -128,6 +133,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
     await page.setViewportSize({ width, height })
     const { x, y, width: w, height: h } = await chat.boundingBox()
     assert.ok(x > 0 && x + w < width && y >= 60 && y + h < height)
+    await checkComposer()
     assert.ok(await page.locator('.app-header').evaluate(el => el.scrollWidth <= el.clientWidth))
   }
   await click('完善当前图')
@@ -199,6 +205,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   assert.equal(await draft.inputValue(), '新增节点')
   assert.equal(questions.length, 1)
   assert.ok(!JSON.stringify(await read()).includes(testKey))
+  await checkComposer()
   await click('预览发送内容')
   assert.equal(await previewRules(), customPrompt)
   await checkActionContrast(payload.getByRole('button', { name: '确认发送' }))
