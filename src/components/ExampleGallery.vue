@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { LayoutGrid, Search, X } from '@lucide/vue'
 import { SourceDialog } from './studioDialogs'
 import StudioSelect from './StudioSelect.vue'
@@ -15,6 +15,7 @@ const samples = ref<HTMLElement>()
 const group = ref(resume?.group ?? '全部')
 const query = ref(resume?.query ?? '')
 const kind = ref(resume?.kind ?? '')
+watch([group, kind, query], () => { if (samples.value) samples.value.scrollTop = 0 })
 const kinds = [...new Set(chineseExamples.map(item => item.kind))]
 const kindsMenu = [
   { value: '', label: '全部 ' + kinds.length + ' 种图表' },
@@ -36,13 +37,13 @@ function readRecent(): string[] {
 const recent = readRecent()
 const groups = ['全部', '中文案例', ...new Set(gallery.map(item => item.group))]
 const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, '')
+const searchTerms = computed(() => gallery.map(item => {
+  const live = byId.get(item.id)
+  return [item.name, item.id, item.code, live?.kind, live?.title, live?.category].map(text => normalize(text ?? ''))
+}))
 const matches = computed(() => {
   const term = normalize(query.value)
-  return term ? gallery.filter(item => {
-    const live = byId.get(item.id)
-    return [item.name, item.id, item.code, live?.kind, live?.title, live?.category]
-      .some(text => text && normalize(text).includes(term))
-  }) : gallery
+  return term ? gallery.filter((_, i) => searchTerms.value[i].some(text => text.includes(term))) : gallery
 })
 const sections = computed(() => groups.map(name => ({
   name,
@@ -89,7 +90,7 @@ function choose(item: DiagramExample) {
     <nav aria-label="示例分类">
       <button v-for="{ name, items } in sections" :key="name" :aria-label="name" type="button" :aria-pressed="group === name" @click="selectGroup(name)">{{ name }}<span>{{ items.length }}</span></button>
     </nav>
-    <div :key="group + kind + query" class="samples" ref="samples">
+    <div class="samples" ref="samples">
       <button v-for="(item, index) in filtered" :key="item.id" type="button" :aria-label="item.name"
         :aria-current="item.id === resume?.id ? 'true' : undefined" :title="byId.get(item.id)?.title" @click="choose(item)">
         <img :loading="index < initialPreviews ? 'eager' : 'lazy'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
