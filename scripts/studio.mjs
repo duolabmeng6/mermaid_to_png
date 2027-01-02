@@ -20,6 +20,18 @@ export async function captureDownload(page, start) {
   return file
 }
 
+// Browser resize delivery errors reach window.error without a pageerror event.
+export async function checkResize(page) {
+  const issues = await page.evaluateHandle(() => {
+    const log = []
+    window.addEventListener('error', e => {
+      if (e.message?.includes('ResizeObserver')) log.push(e.message)
+    })
+    return log
+  })
+  return async () => assert.deepEqual(await issues.jsonValue(), [])
+}
+
 /** One disposable PC profile per scenario. Never open the user's normal Chrome profile. */
 export async function studio(test, beforeOpen) {
   const browser = await launch()

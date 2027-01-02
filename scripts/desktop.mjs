@@ -1,7 +1,7 @@
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 import * as fc from 'fast-check'
-import { downloadFrom, studio } from './studio.mjs'
+import { checkResize, downloadFrom, studio } from './studio.mjs'
 
 const pc = fc.record({
   width: fc.integer({ min: 1280, max: 1920 }),
@@ -332,6 +332,8 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
       item.x + item.width <= view.x + view.width + 1 && item.y + item.height <= view.y + view.height + 1,
       JSON.stringify({ id, item, view }))
   }
+  // In split view the minimap button must not wrap during fullscreen exit.
+  const checkMap = await checkResize(page)
   await page.clock.install()
   for (const fallback of [false, true]) {
     await load((fallback ? 'flowchart TD\n' : 'flowchart LR\n') + Array.from({ length: 40 }, (_, i) =>
@@ -408,5 +410,6 @@ await studio(async ({ page, button, editor, node, nodes, load, ready, shot, expo
     await frame()
     assert.deepEqual(await scroll(), [0, 0])
   }
+  await checkMap()
   console.log('Desktop sizes, shortcuts, viewport, selection and fullscreen OK')
 })

@@ -1,6 +1,6 @@
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
-import { downloadFrom, studio, reloadSaved } from './studio.mjs'
+import { checkResize, downloadFrom, studio, reloadSaved } from './studio.mjs'
 
 await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg, shot }) => {
   const zoom = page.getByLabel('预览缩放', { exact: true })
@@ -57,12 +57,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   // A zoom can move every obstacle without replacing the SVG. A toolbar
   // kept open across the change must agree with a freshly measured one.
   const quick = page.locator('.node-quick')
-  await page.evaluate(() => {
-    window.mapResizeErrors = []
-    window.addEventListener('error', e => {
-      if (e.message?.includes('ResizeObserver')) window.mapResizeErrors.push(e.message)
-    })
-  })
+  const checkMap = await checkResize(page)
   await node('Root').click()
   for (const value of ['1', 'fit']) {
     await pick(zoom, value)
@@ -76,7 +71,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     await quick.waitFor()
     assert.deepEqual(await quick.boundingBox(), moved)
   }
-  assert.deepEqual(await page.evaluate(() => window.mapResizeErrors), [])
+  await checkMap()
   await dismiss()
   await node('Root').click({ button: 'right' })
   assert.ok((await menu.innerText()).includes('编辑节点文字'), await menu.innerText())

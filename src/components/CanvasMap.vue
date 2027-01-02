@@ -75,7 +75,7 @@ function locate(event: MouseEvent) {
 </template>
 
 <style scoped>
-.map { position:absolute; right:22px; bottom:20px; display:grid; justify-items:end; gap:5px; z-index:3 }
+.map { position:absolute; width:max-content; right:22px; bottom:20px; display:grid; justify-items:end; gap:5px; z-index:3 }
 button { background:white; color:#454782; border:1px solid #ced6ed; border-radius:9px; box-shadow:0 2px 9px #25325119; padding:6px 10px; cursor:pointer; display:flex; gap:5px; align-items:center; font-size:12px }
 .overview { order:-1; position:relative; padding:0; overflow:hidden; cursor:crosshair }
 img { display:block; min-width:44px; min-height:44px; max-width:176px; max-height:132px; object-fit:contain }
