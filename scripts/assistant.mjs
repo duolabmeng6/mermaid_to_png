@@ -7,6 +7,7 @@ const testKey = 'test-only-credential'
 const first = '# 不发送正文\n\n~~~mermaid\nflowchart TD\nPrivate[不发送此图] --> X\n~~~\n'
 const second = '\n## 第二张\n\n~~~mermaid\ngraph LR\nA[选中节点] --> B\n~~~\n保留结尾\n'
 const updated = 'flowchart LR\nA[选中节点] -->|同意| B --> C[新增节点]'
+const receipt = 'json\n{"附件": ["发票", "行程单"]}'
 const mindmap = 'mindmap\n  root((露营))\n    装备\n    食物'
 const refundQuestion = '画一张订单退款流程图，包含审核和驳回。'
 const followUp = '客服审核流程后面加入 主管审核'
@@ -71,6 +72,7 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
       : prompt.endsWith(followUp) ? fenced(reviewed)
       : prompt.endsWith('语法错误') ? fenced(invalid)
       : prompt.endsWith('仅解释') ? '纯文本 <img src="https://example.invalid/hidden.png">'
+      : prompt.endsWith('换成数据图') ? receipt
       : prompt.endsWith('新脑图') ? fenced(mindmap) : fenced(updated)
     if (payload.stream) return route.fulfill({ contentType: 'text/event-stream', body: eventStream(content) })
     return route.fulfill({ json: { choices: [{ message: { content } }] } })
@@ -641,5 +643,25 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   await draft.press('Escape')
   await chat.waitFor({ state: 'hidden' })
   assert.ok(await button('AI 助手').evaluate(el => el === document.activeElement))
+  // YAML sequences look like Markdown lists. Keep them as one editable
+  // data diagram and accept a raw JSON reply without appending a second block.
+  const data = 'yaml\n附件:\n  - 发票\n  - 行程单'
+  await editor.fill(data)
+  await ready()
+  await page.locator('.diagram').getByText('行程单', { exact: true }).first().waitFor()
+  await click('AI 助手')
+  await newChat()
+  await choose('引用当前图')
+  await ask('换成数据图')
+  await preview()
+  checkBase(data)
+  await click('替换当前图')
+  await ready()
+  assert.equal(await editor.inputValue(), receipt)
+  await newChat()
+  await explain(receipt)
+  await click('撤销上一步操作')
+  assert.equal(await editor.inputValue(), data)
+
   console.log('AI presets, scoped chat, diagram editing, undo/redo, full screen and credential isolation OK')
 })

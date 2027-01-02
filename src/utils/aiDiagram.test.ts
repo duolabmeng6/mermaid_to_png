@@ -11,6 +11,18 @@ const mind = 'mindmap\n  root((露营))\n    餐食\n    装备'
 const fenced = (code: string, tag = 'mermaid') => [marker + tag, code, marker].join('\n')
 
 describe('AI 对话上下文与方案', () => {
+  it.each(['json', 'json-beta', 'yaml', 'yaml-beta'])('识别 %s 数据图并原位应用修改，保留正文', header => {
+    const raw = header + '\n' + (header.startsWith('yaml') ? '附件:\n  - 发票' : '{"附件": ["发票"]}')
+    const updated = raw.replace('发票', '行程单')
+    expect(parseDiagramReply(updated).source).toBe(updated)
+    expect(assistantEdit(raw, 0, updated)).toBe(updated)
+    const note = '附件说明\n\n' + fenced(raw) + '\n\n完'
+    expect(assistantEdit(note, 0, updated)).toBe(note.replace('发票', '行程单'))
+    const prose = header + ' 文件示例\n请补充附件'
+    expect(parseDiagramReply(prose).source).toBe('')
+    expect(assistantEdit(prose, 0, updated)).toBe(prose + '\n\n' + fenced(updated))
+  })
+
   it('默认的流程图配色示例复用工具栏色值，只放在系统消息中', () => {
     const question = '生成退款流程图'
     const [system, user] = buildChatMessages(question, undefined, [])

@@ -39,8 +39,12 @@ export const diagramHeader = memoizeSource(source => {
 
 const headers = /^(?:flowchart(?:-elk)?|graph|mindmap|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|sankey(?:-beta)?|swimlane-beta|treeView-beta|eventmodeling|ishikawa(?:-beta)?|venn-beta|wardley-beta|cynefin-beta|railroad(?:-ebnf|-abnf|-peg)?-beta|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture-beta|zenuml|requirementDiagram|radar-beta|treemap(?:-beta)?|C4(?:Context|Container|Component|Dynamic|Deployment))\b/
 
+// Structured data headers stand alone. Do not claim prose such as "json 文件说明".
+export const dataHeader = /^(?:json|yaml)(?:-beta)?$/i
+
 export function isDiagramSource(source: string) {
-  return headers.test(diagramHeader(source)?.text ?? '')
+  const header = diagramHeader(source)?.text ?? ''
+  return dataHeader.test(header) || headers.test(header)
 }
 
 /** Join physical lines inside flowchart labels so edits, annotations and style

@@ -9,6 +9,12 @@ const wrap = (code: string) => serializeWorkDocument(createWorkDocument({ code, 
 const fence = '\x60\x60\x60'
 
 describe('WebDAV Markdown 与同名配置', () => {
+  it.each(['json\n{"金额": 350}', 'yaml\r\n附件:\r\n  - 行程单\r\n'])('为数据图补充围栏并无损读回 %s', code => {
+    const pair = splitDocument(wrap(code))
+    expect(marked.lexer(pair.markdown)[0]).toMatchObject({ type: 'code', lang: 'mermaid' })
+    expect(joinDocument(pair.markdown, pair.config).code).toBe(code)
+  })
+
   it('原生图表生成常规 Markdown 代码块，配置不复制正文或本机状态', () => {
     const code = 'flowchart TD\n  A["提交工单"] --> B["客服审核"]'
     const pair = splitDocument(wrap(code))

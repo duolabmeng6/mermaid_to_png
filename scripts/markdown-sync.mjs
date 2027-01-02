@@ -105,6 +105,16 @@ try {
   assert.equal(JSON.parse(get(meta)).settings.nodeSizing.nodeSpacing, 30)
   console.log('Markdown · two devices, independent If-Match per file, text only and theme only OK')
 
+  // A list in a YAML document must travel inside one Mermaid code fence.
+  for (const source of ['yaml\n附件:\n  - 发票\n  - 行程单', 'json\n{"金额": 350}', text]) {
+    await a.edit(source)
+    await a.state('待同步')
+    await a.save()
+    assert.equal(get(name), block(source))
+    await b.focus()
+    await b.code(source)
+  }
+
   // A third-party Markdown editor changes just the .md file.
   const amended = text.replace('补充材料', '补充凭证')
   const windows = block(amended).replaceAll('\n', '\r\n')
