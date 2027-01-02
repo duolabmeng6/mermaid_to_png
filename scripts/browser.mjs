@@ -272,6 +272,28 @@ try {
     await inspect(item)
     await escape()
   }
+  // Deep outlines must not squeeze a label down to a vertical strip or move the canvas on collapse.
+  const subject = '第一季度财务审核及转账'
+  const labels = [...Array.from({ length: 14 }, (_, i) => '部门' + i), subject, '打款']
+  const deep = 'mindmap\n' + labels.map((name, i) => '  '.repeat(i + 1) + name).join('\n')
+  await editor.fill(deep)
+  await ready()
+  const outline = page.locator('.mindmap-outline')
+  if (!(await outline.isVisible())) await click('脑图大纲')
+  const deepRow = page.getByRole('treeitem', { name: subject, exact: true })
+  await deepRow.waitFor()
+  const outlineWidth = await outline.evaluate(el => el.clientWidth)
+  assert.ok(await outline.locator('button').evaluateAll(list => list.length > 1 &&
+    list.every(el => Math.min(el.offsetWidth, el.offsetHeight) >= 24)))
+  await click('折叠 ' + subject)
+  await button('展开 ' + subject).waitFor()
+  await ready()
+  assert.equal(await outline.evaluate(el => el.clientWidth), outlineWidth)
+  assert.ok(await deepRow.evaluate(el => el.offsetHeight <= 90 && el.scrollWidth <= el.clientWidth))
+  assert.equal(await editor.inputValue(), deep)
+  await inspect('outline-deep')
+  await click('展开 ' + subject)
+  await ready()
   await editor.fill(
     '# 甲\n~~~mermaid\nflowchart LR\n A --> B\n~~~\n# 乙\n~~~mermaid\nmindmap\n  root((中心))\n    分支\n~~~',
   )
