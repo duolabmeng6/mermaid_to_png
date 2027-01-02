@@ -53,33 +53,44 @@ await studio(async ({ page, node, editor, load, ready, button, inline, shot }) =
   await follow('J')
   assert.equal(await path.count(),1)
   await link('J','凭证查验')
-  // Hold only the completion notification, after the library has switched.
-  // The navigation trail and the displayed page must already agree.
-  await page.evaluate(key => {
+  // Hold a Web Locks acknowledgement after the document is visible.
+  const holdSwitch = target => page.evaluate(({ key, target }) => {
     const locks = navigator.locks
     const original = locks.request.bind(locks)
+    window.releaseSwitch = null
     locks.request = async (...args) => {
       const result = await original(...args)
-      if (JSON.parse(localStorage.getItem(key)).activeId === 'receipt') {
+      if (JSON.parse(localStorage.getItem(key)).activeId === target) {
         locks.request = original
-        await new Promise(resolve => { window.releaseReceipt = resolve })
+        await new Promise(resolve => { window.releaseSwitch = resolve })
       }
       return result
     }
-  }, key)
+  }, { key, target })
+  await holdSwitch('receipt')
   await follow('L')
-  await page.waitForFunction(() => window.releaseReceipt)
+  await page.waitForFunction(() => window.releaseSwitch)
   assert.equal(await path.count(), 2)
   assert.ok(await button('返回上级').isDisabled())
-  await page.evaluate(() => window.releaseReceipt())
+  await page.evaluate(() => window.releaseSwitch())
   await page.waitForSelector('nav[aria-label="子流程导航"] button.back:enabled')
   await shot('trail')
   await node('M').dblclick()
   await inline.fill('核实报销金额')
+  await holdSwitch('detail')
   await button('返回上级').click()
   await selected('J')
   assert.equal(await path.count(),1)
-  await follow('L')
+  await page.waitForFunction(() => window.releaseSwitch)
+  // The selected parent is already interactive while its write is settling.
+  // Reopening immediately should wait for that write and ignore double clicks.
+  await button('打开子流程').click()
+  await button('打开子流程').click()
+  assert.equal(await editor.inputValue(), detail)
+  await page.evaluate(() => window.releaseSwitch())
+  await node('L').waitFor()
+  await ready()
+  assert.equal(await path.count(), 2)
   assert.match(await editor.inputValue(),/核实报销金额/)
   await link('L','员工报销')
   await follow('A')
