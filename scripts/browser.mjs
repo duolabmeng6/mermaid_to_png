@@ -236,6 +236,11 @@ try {
   await page.locator('.empty-state').waitFor()
   await editor.fill('flowchart LR\n A[')
   await page.locator('.render-status.is-error').waitFor()
+  const repairs = page.locator('.error-card')
+  assert.ok(await repairs.locator('button, summary').evaluateAll(els => els.length >= 3 &&
+    els.every(el => el.offsetHeight >= 24 && el.scrollWidth <= el.clientWidth)))
+  await repairs.getByRole('button', { name: '前往第 2 行' }).click()
+  assert.ok(await editor.evaluate(el => el === document.activeElement && el.selectionStart === el.value.indexOf(' A[')))
   await page.locator('[title="恢复默认示例"]').click()
   await click('替换原稿…')
   await click('确认替换')

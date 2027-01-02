@@ -314,9 +314,9 @@ watch(() => props.modelValue, value => {
         <div>
           <strong>第 {{ fenceLine }} 行的 Mermaid 代码块未结束</strong>
           <span>这段内容暂未计入图表。可在文末补齐标记。</span>
-          <div class="repair-actions">
+          <div class="dialog-actions">
             <button type="button" @click="emit('locateFence')">定位开头</button>
-            <button type="button" :disabled="exporting" @click="emit('completeFence')">补齐结束标记</button>
+            <button type="button" class="primary" :disabled="exporting" @click="emit('completeFence')">补齐结束标记</button>
           </div>
         </div>
       </div>
@@ -324,8 +324,8 @@ watch(() => props.modelValue, value => {
         <AlertTriangle :size="17" />
         <div>
           <strong>{{ issue?.hint || '内容暂时无法渲染' }}</strong>
-          <div class="repair-actions">
-            <button type="button" @click="emit('locate')">前往第 {{ issue?.line ?? 1 }} 行</button>
+          <div class="dialog-actions">
+            <button type="button" class="primary" @click="emit('locate')">前往第 {{ issue?.line ?? 1 }} 行</button>
             <button type="button" :disabled="isRendering" @click="emit('retry')">重试渲染</button>
             <button v-if="canRecover" type="button" :disabled="isRendering" @click="emit('recover')">查看上次可用版</button>
           </div>
@@ -412,14 +412,14 @@ watch(() => props.modelValue, value => {
 }
 .render-status.is-warning, .fence-warning { color: #91440e; border-color: #f2d8ac; background: #fff8e9; }
 .fence-warning { padding-block: 10px; }
-.fence-warning .repair-actions { margin-bottom: 0; }
+.fence-warning .dialog-actions { margin-bottom: 0; }
 .error-card > svg { flex: 0 0 auto; margin-top: 1px; }
 .error-card strong { display: block; margin-bottom: 5px; font-size: 12px; }
 .error-card > div { min-width: 0; }
-.repair-actions { display: flex; gap: 14px; flex-wrap: wrap; margin-block: 6px; }
-.repair-actions button, .error-card summary { padding: 0; color: inherit; font: inherit; cursor: pointer; background: transparent; border: 0; }
-.repair-actions button { color: var(--primary-strong); font-weight: 600; }
-.repair-actions button:hover, .error-card summary:hover { text-decoration: underline; }
+.dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 6px; }
+.dialog-actions button { min-height: 28px; font-size: 12px; box-shadow: none; }
+.error-card summary { cursor: pointer; line-height: 24px; }
+.error-card summary:hover { text-decoration: underline; }
 .error-card pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.55 "SFMono-Regular", Consolas, monospace; }
 .editor-footer {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; padding: 8px 14px;
