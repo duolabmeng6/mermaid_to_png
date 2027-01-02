@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ArrowRight, GitBranch } from '@lucide/vue'
-import type { BranchPath } from '../utils/flowReview'
+import { outcomes, type BranchPath } from '../utils/flowReview'
 
 defineProps<{ paths: BranchPath[] }>()
 defineEmits<{ locate: [id: string] }>()
@@ -17,7 +17,7 @@ const visible = ref(12)
           {{ path.name }}
         </button>
         <div class="route">
-          <strong :class="{ yes: /^(是|通过|同意)$/.test(path.condition), no: /^(否|驳回|拒绝)$/.test(path.condition) }">
+          <strong :class="{ yes: outcomes.通过.test(path.condition), no: outcomes.驳回.test(path.condition) }">
             {{ path.condition }}
           </strong>
           <div class="steps">
@@ -25,7 +25,11 @@ const visible = ref(12)
               <ArrowRight v-if="j" :size="13" aria-hidden="true" />
               <button type="button" @click="$emit('locate', step.id)">{{ step.name }}</button>
             </span>
-            <small v-if="path.continues">… 后续见画布</small>
+            <span v-if="path.via">
+              <small>若「{{ path.via.condition }}」{{ path.via.id === path.from ? '则返回' : '则前往' }}</small>
+              <button type="button" @click="$emit('locate', path.via.id)">{{ path.via.name }}</button>
+            </span>
+            <small v-else-if="path.continues">… 后续见画布</small>
           </div>
         </div>
       </template>
@@ -49,7 +53,7 @@ strong { color: #4338ca; background: #e0e7ff; padding: 3px 9px; border-radius: 6
 .yes { color: #047857; background: #d1fae5; }
 .no { color: #be123c; background: #ffe4e6; }
 .steps { flex-wrap: wrap; flex: 1; min-width: 0; color: #94a3b8; }
-.steps span { max-width: 100%; }
+.steps span { max-width: 100%; overflow-wrap: anywhere; }
 .steps svg { flex: none; }
 button { background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; text-align: left; overflow-wrap: anywhere; padding: 4px 6px; border: none; border-radius: 5px; }
 .decision { display: block; color: var(--text-primary); margin: 3px 0; }

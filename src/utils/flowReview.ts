@@ -100,20 +100,27 @@ export function reviewFlow(source: string | Graph, rendered: ReadonlySet<string>
   return issues
 }
 
+interface BranchTarget { id: string; name: string; condition: string }
+
+function branchTarget(labels: Graph['labels'], { to, label }: Graph['edges'][number]): BranchTarget {
+  return { id: to, name: labels.get(to) || to, condition: label.trim() }
+}
+
 export interface BranchPath {
   from: string
   name: string
   condition: string
   steps: { id: string; name: string }[]
   continues: boolean
+  via?: BranchTarget
 }
 
 export interface DecisionShortcut {
   label: '通过' | '驳回'
-  target?: { id: string; name: string; condition: string }
+  target?: BranchTarget
 }
 
-const outcomes = {
+export const outcomes = {
   通过: /^(?:是|yes|approved|(?:审批|审核|复核)?(?:通过|同意|批准))$/i,
   驳回: /^(?:否|no|rejected|(?:审批|审核|复核)?(?:驳回|拒绝|退回|[不未](?:通过|批准|同意)))$/i,
 }
@@ -129,9 +136,9 @@ export function decisionTools({ labels, edges, partial }: Graph, id: string) {
       shortcuts.push({ label })
       continue
     }
-    const { to, arrow, grouped, label: condition } = matches[0]
+    const { to, arrow, grouped } = matches[0]
     if (!partial && matches.length === 1 && !grouped && to !== id && !arrow.startsWith('<') && arrow.endsWith('>')) {
-      shortcuts.push({ label, target: { id: to, name: labels.get(to) || to, condition: condition.trim() } })
+      shortcuts.push({ label, target: branchTarget(labels, matches[0]) })
     }
   }
   return { pair: !outgoing.length && !partial, shortcuts }
@@ -155,19 +162,21 @@ export function branchPaths({ partial, labels, edges, decisions }: Graph) {
       const steps: BranchPath['steps'] = []
       const seen = new Set([from])
       let id = to
-      let continues = false
+      let continues = false, via: BranchTarget | undefined
       while (true) {
         steps.push({ id, name: labels.get(id) || id })
         const next = outgoing.get(id)
         if (!next?.length || seen.has(id) || decisions.has(id) || incoming.get(id) !== 1 || next.length > 1) break
-        if (next[0].label.trim() || steps.length >= 8) {
+        if (steps.length >= 8 || next[0].label.trim()) {
+          // Show the condition without treating a conditional step as guaranteed.
+          if (steps.length < 8) via = branchTarget(labels, next[0])
           continues = true
           break
         }
         seen.add(id)
         id = next[0].to
       }
-      paths.push({ from, name: labels.get(from) || from, condition: label.trim(), steps, continues })
+      paths.push({ from, name: labels.get(from) || from, condition: label.trim(), steps, continues, via })
     }
   }
   return paths

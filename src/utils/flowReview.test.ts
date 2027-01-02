@@ -75,7 +75,9 @@ it('traces both expense paths to the actual payout or return without looping pas
   expect(fromReviewer[1].steps.map(step => step.id)).toEqual(['D', 'E', 'F', 'A', 'B'])
   expect(branchPaths(flowchartStructure(source.replace('-.->', '<-->')))).toEqual([])
   const labelled = branchPaths(flowchartStructure(source.replace('D[驳回] -->', 'D[驳回] -->|可补交|')))
-  expect(labelled[1]).toMatchObject({ steps: [{ id: 'D' }], continues: true })
+  expect(labelled[1]).toMatchObject({
+    steps: [{ id: 'D' }], continues: true, via: { condition: '可补交', id: 'E', name: '补材料' },
+  })
 })
 
 it('keeps route previews bounded at decisions, cycles and long paths', () => {
@@ -85,6 +87,7 @@ it('keeps route previews bounded at decisions, cycles and long paths', () => {
   expect(cycle.steps.map(x => x.id)).toEqual(['B', 'A'])
   expect(long.steps).toHaveLength(8)
   expect(long.continues).toBe(true)
+  expect(long.via).toBeUndefined()
 })
 
 it('offers only missing outcomes and follows the actual edge, even after renaming a step', () => {

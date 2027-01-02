@@ -37,6 +37,18 @@ await studio(async ({ page, button, load, editor, ready }) => {
   await back.getByRole('button', { name: '主管审批' }).click()
   await panel.waitFor({ state: 'hidden' })
   await page.locator('.diagram g.is-node-selected').filter({ hasText: '主管审批' }).waitFor()
+
+  const labelled = 'flowchart TD\n A[提交] --已签名--> B{主管审批}\n B-.复核未通过.->C[补资料]-->A\n B ==复核通过==> D[打款]'
+  await load(labelled)
+  await button('完成绘图').click()
+  const retry = paths.locator('.route').filter({ hasText: '复核未通过' })
+  assert.equal(await retry.locator('strong.no').innerText(), '复核未通过')
+  assert.equal(await paths.locator('strong.yes').innerText(), '复核通过')
+  assert.match(await retry.innerText(), /若「已签名」则返回/)
+  await retry.getByRole('button', { name: '主管审批' }).click()
+  await panel.waitFor({ state: 'hidden' })
+  await page.locator('.diagram g.is-node-selected').filter({ hasText: '主管审批' }).waitFor()
+  assert.equal(await editor.inputValue(), labelled)
 })
 
 await studio(async ({ page, button, load, editor, ready }) => {
