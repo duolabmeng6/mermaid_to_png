@@ -12,35 +12,44 @@ export interface EdgeTarget {
 const targets = new WeakMap<SVGElement, EdgeTarget>()
 
 export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<string, SVGGElement | null>, caption: (id: string) => string) {
-  const labels = new Map<string, SVGGElement>()
+  const labels = new Map<string, { label: SVGGElement; text: string }>()
   for (const label of diagram.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id], .edgeLabel[data-id]')) {
-    if (label.textContent?.trim()) labels.set(label.dataset.id!, label.closest('g.edgeLabel') ?? label)
+    const anchor = label.closest<SVGGElement>('g.edgeLabel') ?? label
+    const text = anchor.textContent?.trim()
+    if (text) labels.set(label.getAttribute('data-id')!, { label: anchor, text })
   }
   const handle = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   handle.classList.add('edge-hit-area')
   handle.tabIndex = 0
   handle.setAttribute('role', 'button')
-  const groups = new Map<string, Array<{ path: SVGPathElement; edge: FlowchartEdge }>>()
+  type Wire = { path: SVGPathElement; edge: FlowchartEdge; id: string }
+  const groups = new Map<string, Wire[]>()
   const paths = diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight)')
   for (const path of paths) {
-    if (!path.dataset.id && !path.id) path.dataset.id = path.parentElement?.dataset.id
-    const edge = getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, ids, path.parentElement?.dataset.ast)
+    const parent = path.parentElement
+    let id = path.getAttribute('data-id') || path.id
+    if (!id) {
+      id = parent?.getAttribute('data-id') ?? ''
+      path.setAttribute('data-id', id)
+    }
+    const edge = getFlowchartEdgeFromDomId(id, ids, parent?.getAttribute('data-ast') ?? undefined)
     if (!edge) continue
     const pair = edge.fromNodeId + '\0' + edge.toNodeId
-    const group = groups.get(pair) ?? []
-    group.push({ path, edge })
-    groups.set(pair, group)
+    const group = groups.get(pair)
+    const wire = { path, edge, id }
+    if (group) group.push(wire)
+    else groups.set(pair, [wire])
   }
   // Paint order can differ from source order. Older SVGs only expose a numeric suffix.
-  const order = ({ path, edge }: { path: SVGPathElement; edge: FlowchartEdge }) =>
-    edge.occurrence ?? Number(/(\d+)$/.exec(path.dataset.id ?? path.id)?.[1])
+  const order = ({ id, edge }: Wire) => edge.occurrence ?? Number(/(\d+)$/.exec(id)?.[1])
   for (const group of groups.values()) {
     if (group.length > 1) {
       group.sort((a, b) => order(a) - order(b))
       if (new Set(group.map(order)).size !== group.length) continue
     }
-    if (group.some(({ edge }, i) => edge.occurrence !== undefined && edge.occurrence !== i)) continue
-    for (const [occurrence, { path, edge }] of group.entries()) {
+    if (group.some(({ edge }, i) => (edge.occurrence ?? i) !== i)) continue
+    for (let occurrence = 0; occurrence < group.length; occurrence++) {
+      const { path, edge, id } = group[occurrence]
       edge.occurrence = occurrence
       edge.parallelCount = group.length
       edge.renderedCount = paths.length
@@ -48,8 +57,7 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
       hit.setAttribute('d', path.getAttribute('d') ?? '')
       if (path.hasAttribute('transform')) hit.setAttribute('transform', path.getAttribute('transform')!)
       const count = group.length > 1 ? '；第 ' + (occurrence + 1) + ' 条同向连线' : ''
-      const label = labels.get(path.dataset.id ?? '') ?? labels.get(path.id)
-      const text = label?.textContent?.trim()
+      const { label, text } = labels.get(id) ?? labels.get(path.id) ?? {}
       const route = caption(edge.fromNodeId) + ' 到 ' + caption(edge.toNodeId) + count
       hit.setAttribute('aria-label', '连线：' + route + (text ? '，' + text : ''))
       path.classList.add('is-edge-editable')
