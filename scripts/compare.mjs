@@ -11,6 +11,7 @@ import { preview } from 'vite'
 const daily = 'switch4DOM switch40DOM pasteDOM openPNGDOM reopenPNGDOM zip8 repeatZip8 tabBranchRAF largeDOM insertText select'.split(' ')
 const journey = 'assistant tableOpen tableGraph textPreview useText smallEdit runOpen runNext libraryThumb document exampleList example share sop slide'.split(' ')
 const extras = 'firstDiagram renameRAF place TDmedianMs TDp95Ms LRmedianMs LRp95Ms'.split(' ')
+const resources = ['jsFiles', 'jsDecodedBytes', 'jsEncodedBytes']
 const median = values => {
   const a = values.toSorted((x, y) => x - y)
   return (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2
@@ -38,7 +39,13 @@ export function report(a, b) {
   const rows = Object.fromEntries(keys.map(k => [k, medians.map(row => row[k])]))
   for (const group of [daily, journey, all]) rows[group.length + '-actions'] = medians.map(row => sum(row, group))
   const ratios = a.map((row, i) => sum(row, all) / sum(b[i], all))
-  return { rows, ratios, pairedMedian: median(ratios) }
+  // Keep byte counts separate from elapsed time. Historical runs have no resource data.
+  const startup = {}
+  for (const key of resources) {
+    if ([...a, ...b].every(run => Number.isFinite(run[key])))
+      startup[key] = [a, b].map(runs => median(runs.map(row => row[key])))
+  }
+  return { rows, ratios, pairedMedian: median(ratios), startup }
 }
 
 async function compare(before, after, rounds = '7') {
@@ -68,14 +75,17 @@ async function compare(before, after, rounds = '7') {
           console.log(round + 1, which ? '新版' : '旧版', name)
           logs[name] = (await run(process.execPath, ['scripts/' + name + '.mjs'], { env })).stdout
         }
-        measurements[which].push(sample(name => logs[name]))
+        const data = sample(name => logs[name])
+        for (const key of resources) assert(data[key] > 0, '没有采集到首屏脚本数据 ' + key)
+        measurements[which].push(data)
       }
       writeFileSync(output, JSON.stringify({ measurements, ...report(...measurements) }, null, 2))
     }
-    const { rows, pairedMedian } = report(...measurements)
+    const { rows, pairedMedian, startup } = report(...measurements)
     console.table(Object.entries(rows).map(([动作, [a, b]]) => ({
       动作, '旧版 ms': a.toFixed(2), '新版 ms': b.toFixed(2), 吞吐比: (a / b).toFixed(2),
     })))
+    console.table(Object.entries(startup).map(([首屏脚本, [旧版, 新版]]) => ({ 首屏脚本, 旧版, 新版 })))
     console.log('26 项逐轮吞吐比中位数', pairedMedian.toFixed(3), '原始数据', output)
   } finally {
     await Promise.all(servers.map(s => s.close()))

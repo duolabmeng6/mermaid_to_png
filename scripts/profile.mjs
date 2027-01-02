@@ -23,7 +23,14 @@ try {
       const observer = new MutationObserver(() => {
         if (!document.querySelector('.diagram .is-node-editable')) return
         observer.disconnect()
-        resolve(performance.now())
+        // Capture the same first-editable boundary before inspecting resources.
+        const firstDiagram = performance.now()
+        const js = performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('.js'))
+        resolve({
+          firstDiagram, jsFiles: js.length,
+          jsDecodedBytes: js.reduce((n, entry) => n + entry.decodedBodySize, 0),
+          jsEncodedBytes: js.reduce((n, entry) => n + entry.encodedBodySize, 0),
+        })
       })
       observer.observe(document, { childList: true, attributes: true, subtree: true })
     })
@@ -67,7 +74,7 @@ try {
   }
   await page.goto(url)
   await page.locator('.diagram .is-node-editable').first().waitFor()
-  record('firstDiagram', await page.evaluate(() => window.firstDiagram))
+  for (const [name, value] of Object.entries(await page.evaluate(() => window.firstDiagram))) record(name, value)
   const editor = page.locator('.code-input')
   const block = (letter, n) =>
     '~~~mermaid\nflowchart TD\n' +
