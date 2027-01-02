@@ -4,10 +4,10 @@ import { ArrowRight, CornerLeftUp, Search, Waypoints, X } from '@lucide/vue'
 import { isComposingKey } from '../utils/editorInteraction'
 import { useOptionWindow } from '../composables/useListWindow'
 import { connectionChoices, suggestedReview } from '../utils/flowReview'
-import { flowchartStructure } from '../utils/editFlowchartNode'
+import type { FlowGraph } from '../utils/flowRun'
 
 const props = defineProps<{
-  source: string
+  graph: FlowGraph
   from: string
   caption: string
   nodes: readonly { id: string; label: string }[]
@@ -18,12 +18,11 @@ const field = ref<HTMLInputElement>()
 const query = ref('')
 const open = ref(false)
 const index = ref(0)
-const graph = computed(() => flowchartStructure(props.source))
 const suggestion = computed(() => {
-  const id = suggestedReview(graph.value, props.from)
+  const id = suggestedReview(props.graph, props.from)
   return id && props.nodes.find(n => n.id === id)
 })
-const choices = computed(() => connectionChoices(props.from, props.nodes, graph.value))
+const choices = computed(() => connectionChoices(props.from, props.nodes, props.graph))
 const matches = computed(() => {
   const value = query.value.trim().toLocaleLowerCase()
   return value ? choices.value.filter(item => item.search.includes(value)) : choices.value

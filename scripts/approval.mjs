@@ -266,10 +266,15 @@ await studio(async ({ page, button, inline, load, node, ready, editor }) => {
     const strokes = await page.locator('.diagram path.is-edge-editable')
       .evaluateAll(lines => lines.map(line => getComputedStyle(line).stroke))
     assert.ok(strokes.includes(color), JSON.stringify(strokes))
+    await node('A').click()
+    assert.ok((await button('去「' + condition + '」分支').getAttribute('title')).includes('「' + name + '」'))
   }
-  for (let i = 0; i < 2; i++) {
+  for (const condition of ['驳回', '通过']) {
     await button('撤销上一步操作').click()
     await ready()
+    await node('A').click()
+    await button(condition + '分支').waitFor()
+    assert.equal(await button('去「' + condition + '」分支').count(), 0)
   }
   assert.equal(await editor.inputValue(), initial)
 })

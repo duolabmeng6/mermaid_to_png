@@ -215,13 +215,13 @@ const pngPanel = ref<InstanceType<typeof PngExportPreview>>()
 const checks = ref<FlowIssue[]>([])
 const paths = shallowRef<BranchPath[]>([])
 const checkedEdges = ref(0)
+const graph = computed(() => flowchartStructure(props.activeDiagramCode))
 function finishDrawing() {
   const diagram = diagramElement.value
   if (!diagram || !isDiagramInteractionCurrent()) return
   checkedEdges.value = diagram.querySelectorAll('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight):not(.edge-hit-area)').length
-  const graph = flowchartStructure(props.activeDiagramCode)
-  checks.value = reviewFlow(graph, new Set(editableNodes.value.keys()), checkedEdges.value)
-  paths.value = checks.value.length ? [] : branchPaths(graph)
+  checks.value = reviewFlow(graph.value, new Set(editableNodes.value.keys()), checkedEdges.value)
+  paths.value = checks.value.length ? [] : branchPaths(graph.value)
   void showReview(isDiagramInteractionCurrent)
 }
 function visitIssue(item: Omit<FlowIssue, 'message'>) {
@@ -1321,7 +1321,7 @@ async function makeDecisionPair() {
 const selectedShape = computed(() => isFlowchart.value && selectedIds.value.length === 1
   ? flowchartShapeRange(props.activeDiagramCode, selectedIds.value[0])?.shape : undefined)
 const decision = computed(() => selectedShape.value === 'diamond'
-  ? decisionTools(flowchartStructure(props.activeDiagramCode), selectedIds.value[0]) : undefined)
+  ? decisionTools(graph.value, selectedIds.value[0]) : undefined)
 
 function followBranch(id: string) {
   if (!isDiagramInteractionCurrent()) return
@@ -2082,7 +2082,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="settings-bar" :class="{ 'choosing-target': linking }" @focusin="stopFullscreenHeaderTimer" @focusout="startFullscreenHeaderTimer">
-      <LinkTargets v-if="linking" :source="activeDiagramCode" :from="linking.id" :caption="nodeCaption(linking.id)"
+      <LinkTargets v-if="linking" :graph="graph" :from="linking.id" :caption="nodeCaption(linking.id)"
         :nodes="searchableNodes" @choose="endLink" @cancel="endLink()" />
       <div class="select-control">
         <span title="更改整张图的配色和画风">主题</span>
@@ -2373,7 +2373,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <BranchDialog v-if="branchFrom" :source="activeDiagramCode" :from="branchFrom" :nodes="searchableNodes"
+    <BranchDialog v-if="branchFrom" :graph="graph" :from="branchFrom" :nodes="searchableNodes"
       :apply="addBranch" @close="branchFrom = undefined" />
     <DeliveryDialog v-if="delivering && canExport && exportImage" :diagram="activeDiagramIndex" :links="nodeLinks.size"
       :source="(exportScope === 'full' ? fullCode : activeDiagramCode) ?? activeDiagramCode"

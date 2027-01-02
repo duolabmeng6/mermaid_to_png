@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowRight, GitBranch, Plus, Waypoints } from '@lucide/vue'
-import { flowchartStructure } from '../utils/editFlowchartNode'
+import type { FlowGraph } from '../utils/flowRun'
 import { connectionChoices } from '../utils/flowReview'
 import { isComposingKey } from '../utils/editorInteraction'
 import StudioSelect from './StudioSelect.vue'
 
 const props = defineProps<{
-  source: string
+  graph: FlowGraph
   from: string
   nodes: readonly { id: string; label: string }[]
   apply: (condition: string, name: string, target: string | null) => Promise<boolean>
@@ -21,13 +21,12 @@ const linking = ref(false)
 const target = ref<string | null>(null)
 const busy = ref(false)
 const error = ref('')
-const graph = computed(() => flowchartStructure(props.source))
-const choices = computed(() => connectionChoices(props.from, props.nodes, graph.value))
+const choices = computed(() => connectionChoices(props.from, props.nodes, props.graph))
 const end = computed(() => linking.value ? choices.value.find(item => item.value === target.value)?.label : step.value.trim())
 const valid = computed(() => condition.value.trim() && end.value && !busy.value)
-const repeated = computed(() => condition.value.trim() && graph.value.edges.some(edge =>
+const repeated = computed(() => condition.value.trim() && props.graph.edges.some(edge =>
   edge.from === props.from && edge.label.trim() === condition.value.trim()))
-watch(() => props.source, () => dialog.value?.close())
+watch(() => props.graph, () => dialog.value?.close())
 async function submit() {
   if (!valid.value) return
   busy.value = true
