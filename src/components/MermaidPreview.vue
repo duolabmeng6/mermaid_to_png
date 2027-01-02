@@ -2296,7 +2296,7 @@ onBeforeUnmount(() => {
         <span class="empty-icon"><AlertTriangle :size="25" /></span>
         <h3>{{ diagramTitle }} 暂时无法预览</h3>
         <p>{{ issueHint || '请检查这张图的 Mermaid 源码。' }}</p>
-        <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
+        <button type="button" class="button button--secondary" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
       <BlankCanvas :ai-ready="aiReady" v-else-if="!svgMarkup && !isRendering" :fullscreen="isFullscreen"
         :canvas-only="canvasOnly" :suggest-title="suggestBlankTitle" @assistant="emit('assistant')" @start="startDiagram" />
@@ -2309,7 +2309,7 @@ onBeforeUnmount(() => {
       <div v-if="errorMessage && svgMarkup" class="stale-preview-notice">
         <AlertTriangle :size="15" />
         当前源码有误，正在显示本图上次成功的预览
-        <button type="button" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
+        <button type="button" class="button button--secondary" @pointerdown.stop @click.stop="emit('locateSource')">定位源码</button>
       </div>
     </div>
 
@@ -2839,13 +2839,8 @@ onBeforeUnmount(() => {
 .empty-state p { margin: 0; color: var(--text-faint); font-size: 12.5px; }
 .preview-error .empty-icon { color: #b94a37; background: #fff5f0; border-color: #fed8cd; box-shadow: none; }
 .preview-error h3 { max-width: 90%; overflow-wrap: anywhere; }
-.preview-error button, .stale-preview-notice button {
-  color: var(--primary-strong); background: var(--surface); border: var(--line-strong);
-  border-radius: 7px; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 600;
-  cursor: pointer;
-}
 .preview-error button { margin-top: 14px; }
-.stale-preview-notice button { padding: 0; border: 0; background: none; }
+.stale-preview-notice button { flex: none; min-height: 28px; padding-inline: 8px; font-size: 12px; }
 
 .loading-overlay {
   position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center;
@@ -2854,8 +2849,8 @@ onBeforeUnmount(() => {
 }
 .stale-preview-notice {
   position: sticky; bottom: 14px; z-index: 3; display: flex; align-items: center; gap: 7px;
-  width: max-content; max-width: calc(100% - 28px); margin: 0 auto 14px; padding: 8px 11px;
-  color: #963348; border: 1px solid #efbec7; border-radius: 9px; background: rgb(255 246 247 / 94%);
+  width: max-content; max-width: calc(100% - 28px); margin: 0 auto 14px; padding: 5px 6px 5px 11px;
+  color: #963348; border: 1px solid #efbec7; border-radius: 9px; background: #fff6f7;
   box-shadow: 0 5px 16px rgb(97 30 44 / 10%); font-size: 11.5px; font-weight: 600;
 }
 .diagram :deep(.node-labels ~ .links path) { pointer-events: none; }
