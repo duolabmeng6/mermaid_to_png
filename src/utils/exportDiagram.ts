@@ -256,7 +256,7 @@ function parseLength(value: string | null): number {
   return Number.isFinite(numeric) ? numeric : 0
 }
 
-export function createSvgBlob(svgSource: string, backgroundColor: string): Blob {
+export function exportSvgDocument(svgSource: string, backgroundColor: string) {
   const documentNode = parseSvg(svgSource)
   const root = documentNode.documentElement as unknown as SVGSVGElement
   const dimensions = getDimensionsFromRoot(root)
@@ -279,6 +279,11 @@ export function createSvgBlob(svgSource: string, backgroundColor: string): Blob 
     root.insertBefore(backgroundRect, root.firstChild)
   }
 
+  return documentNode
+}
+
+export function createSvgBlob(svgSource: string, backgroundColor: string): Blob {
+  const documentNode = exportSvgDocument(svgSource, backgroundColor)
   const serialized = new XMLSerializer().serializeToString(documentNode)
   return svgFile(`<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`)
 }

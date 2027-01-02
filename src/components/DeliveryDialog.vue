@@ -59,8 +59,8 @@ function download() {
   saveBlob(new Blob([file], { type: 'text/html;charset=utf-8' }), base.value + '.html')
 }
 watch(() => [props.source, props.svg], () => void close())
-onMounted(async () => {
-  try { chart.value = await officeDiagram(props.source, props.svg, props.background) }
+onMounted(() => {
+  try { chart.value = officeDiagram(props.source, props.svg, props.background) }
   catch (e) { failure.value = (e as Error).message }
 })
 </script>

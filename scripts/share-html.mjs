@@ -42,6 +42,14 @@ await studio(async ({ page, button, load, shot, editor }) => {
       await reader.goto(pathToFileURL(local).href)
     } else await reader.goto('https://offline.invalid/share.html')
     await reader.locator('#graphic').evaluate(e => e.decode())
+    const delivered = await reader.locator('#diagram').textContent()
+    assert.equal(delivered, await page.frameLocator('iframe').locator('#diagram').textContent())
+    const { svg, width, height, nodes } = JSON.parse(delivered)
+    // SVG dimensions may be fractional. The decoded image reports whole pixels.
+    const [w,h] = await reader.locator('#graphic').evaluate(img => [img.naturalWidth,img.naturalHeight])
+    assert.ok(w && h && Math.abs(w - width) < 1 && Math.abs(h - height) < 1)
+    assert.ok(nodes.every(n => [n.x,n.y,n.width,n.height].every(Number.isFinite)))
+    assert.doesNotMatch(svg, /data-ast=|<metadata\b|<script\b/i)
   }
   try {
     await load(source + '\n%% 不公开的注释\n%% mermaid-image-studio:flow-note:v1 ' + data)

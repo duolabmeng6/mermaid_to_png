@@ -13,6 +13,7 @@ try {
     const { extractMermaidBlocks } = await import('/src/utils/extractMermaidBlocks.ts')
     const { renderMermaidDiagram } = await import('/src/composables/useMermaidRenderer.ts')
     const { createRasterBlob, createSvgBlob } = await import('/src/utils/exportDiagram.ts')
+    const { officeDiagram } = await import('/src/utils/officeDiagram.ts')
     const pixels = async file => {
       const image = new Image()
       image.src = URL.createObjectURL(file)
@@ -34,10 +35,13 @@ try {
         const blocks = extractMermaidBlocks(code)
         if (!blocks.length) throw Error('没有可渲染图表')
         for (const block of blocks) {
-          const { svg, dimensions } = await renderMermaidDiagram(block.code, 'default')
+          const { svg, dimensions, exportSvg } = await renderMermaidDiagram(block.code, 'default')
           const color = '#f8fafc'
           const reference = await pixels(createSvgBlob(svg, color))
           if (await pixels(createRasterBlob(svg, dimensions, color)) !== reference) throw Error('预览与导出图像不一致')
+          const chart = officeDiagram(block.code, exportSvg, color)
+          if (await pixels(new Blob([chart.svg], { type:'image/svg+xml' })) !== reference)
+            throw Error('交付预览与导出图像不一致')
         }
         output.push({ id, ok: true })
       } catch (error) { output.push({ id, ok: false, error: String(error) }) }

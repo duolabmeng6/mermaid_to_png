@@ -1,6 +1,6 @@
 import { flowchartStructure, isFlowchartSource } from './editFlowchartNode'
 import { getMindmapNodeStructure, isMindmapSource, mindmapAnnotations } from './editMindmapNode'
-import { createSvgBlob } from './exportDiagram'
+import { exportSvgDocument } from './exportDiagram'
 import { flowElements } from './flowElements'
 import { createRun } from './flowRun'
 import { flowAnnotations, type NodeAnnotation } from './nodeAnnotation'
@@ -20,18 +20,17 @@ export interface OfficeDiagram {
 
 // Translate SVG positions (including transforms and negative viewBox origins)
 // to the same page coordinates used in HTML and presentation exports.
-export function pageBounds(root: SVGSVGElement, el: SVGGraphicsElement) {
-  const origin = root.getBoundingClientRect()
+export function pageBounds(origin: DOMRect, el: SVGGraphicsElement) {
   const box = el.getBoundingClientRect()
   return { x: box.left - origin.left, y: box.top - origin.top, width: box.width, height: box.height }
 }
 
-function inspect(root: SVGSVGElement, source: string) {
+function inspect(root: SVGSVGElement, source: string, origin: DOMRect) {
   const nodes: OfficeNode[] = [], edges: OfficeEdge[] = [], starts: number[] = []
   let kind: OfficeDiagram['kind'] = 'other'
   function add(el: SVGGraphicsElement, label: string, annotation?: NodeAnnotation) {
     el.dataset.item = String(nodes.length)
-    nodes.push({ label, ...pageBounds(root, el), annotation })
+    nodes.push({ label, ...pageBounds(origin, el), annotation })
   }
   if (isFlowchartSource(source)) {
     const graph = flowchartStructure(source)
@@ -81,11 +80,8 @@ function inspect(root: SVGSVGElement, source: string) {
 
 // Only accept this editor's rendered image. Never attach an uploaded SVG or
 // model response. Keep measurement styles isolated from the surrounding editor.
-export async function officeDiagram(source: string, svg: string, background: string): Promise<OfficeDiagram> {
-  const text = await createSvgBlob(svg, background).text()
-  const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
-  const root = doc.documentElement as unknown as SVGSVGElement
-  if (root.localName !== 'svg') throw new Error('无法读取当前图片，请重新预览。')
+export function officeDiagram(source: string, svg: string, background: string): OfficeDiagram {
+  const root = exportSvgDocument(svg, background).documentElement as unknown as SVGSVGElement
   for (const el of root.querySelectorAll('script,iframe,object,embed,metadata,link,animate,set,animateTransform')) el.remove()
   for (const el of [root, ...root.querySelectorAll('*')]) {
     for (const a of Array.from(el.attributes)) {
@@ -93,19 +89,19 @@ export async function officeDiagram(source: string, svg: string, background: str
           (a.localName === 'href' && !a.value.startsWith('#'))) el.removeAttributeNode(a)
     }
   }
-  return measureDiagram(root, () => {
-    const { width, height } = root.getBoundingClientRect()
+  return measureDiagram(root, origin => {
+    const { width, height } = origin
     if (!width || !height) throw new Error('无法测量图表尺寸。')
-    const details = inspect(root, source)
+    const details = inspect(root, source, origin)
     for (const el of root.querySelectorAll('[data-ast]')) el.removeAttribute('data-ast')
     return { width, height, ...details, svg: new XMLSerializer().serializeToString(root) }
   })
 }
 
-export function measureDiagram<T>(root: SVGSVGElement, inspect: () => T): T {
+export function measureDiagram<T>(root: SVGSVGElement, inspect: (origin: DOMRect) => T): T {
   const container = document.createElement('div')
   container.style.cssText = 'position:fixed;inset:0;visibility:hidden;overflow:hidden;pointer-events:none;contain:strict'
   container.attachShadow({ mode: 'closed' }).append(root)
   document.body.append(container)
-  try { return inspect() } finally { container.remove() }
+  try { return inspect(root.getBoundingClientRect()) } finally { container.remove() }
 }

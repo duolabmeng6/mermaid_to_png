@@ -56,9 +56,8 @@ function block(bounds: Bounds, group: SVGGElement, label: string, form: string):
 
 // Keep the bends that route around other steps. Bound work on very long
 // paths, and drop samples on straight lines to avoid huge editable objects.
-function route(root: SVGSVGElement, path: SVGPathElement) {
+function route(origin: DOMRect, path: SVGPathElement) {
   const matrix = path.getScreenCTM()
-  const origin = root.getBoundingClientRect()
   const length = path.getTotalLength()
   if (!matrix || !length) return []
   const points: Point[] = []
@@ -81,7 +80,7 @@ function route(root: SVGSVGElement, path: SVGPathElement) {
 export function slideDiagram(chart: OfficeDiagram, source: string): SlideDrawing | null {
   if (chart.kind === 'other') return null
   const root = new DOMParser().parseFromString(chart.svg, 'image/svg+xml').documentElement as unknown as SVGSVGElement
-  return measureDiagram(root, () => {
+  return measureDiagram(root, origin => {
     const forms = chart.kind === 'flow' ? flowchartForms(source) : new Map<string, string>()
     const indexed = <T extends SVGElement>(selector: string, field: 'item' | 'route') =>
       new Map(Array.from(root.querySelectorAll<T>(selector), el => [Number(el.dataset[field]), el]))
@@ -93,20 +92,20 @@ export function slideDiagram(chart: OfficeDiagram, source: string): SlideDrawing
     for (const group of root.querySelectorAll<SVGGElement>('g.cluster')) {
       const rect = group.querySelector('rect'), name = group.querySelector('text')
       if (!rect) return null
-      const frame = block(pageBounds(root,rect),group,'','')
+      const frame = block(pageBounds(origin,rect),group,'','')
       frames.push({ ...frame, text: '' })
-      if (name) labels.push({ ...frame, ...pageBounds(root,name), stroke: '', fill: '' })
+      if (name) labels.push({ ...frame, ...pageBounds(origin,name), stroke: '', fill: '' })
     }
     for (const [i,node] of chart.nodes.entries()) {
       const g = groups.get(i)
       if (!g) return null
-      nodes.push(block(pageBounds(root, g), g, node.label, forms.get(g.dataset.id!) || ''))
+      nodes.push(block(pageBounds(origin, g), g, node.label, forms.get(g.dataset.id!) || ''))
     }
     for (const [i,edge] of chart.edges.entries()) {
       const el = paths.get(i)
       const path = el?.localName === 'path' ? el as SVGPathElement : el?.querySelector<SVGPathElement>('path:not(.marker)')
       if (!path) return null
-      const points = route(root, path)
+      const points = route(origin, path)
       if (!points.length) return null
       const style = getComputedStyle(path)
       const stroke = color(style.stroke) || '445779'
@@ -122,7 +121,7 @@ export function slideDiagram(chart: OfficeDiagram, source: string): SlideDrawing
       if (arrow.endsWith('>')) extend(points.at(-1)!, points.at(-2)!)
       links.push({ ...edge, points, color: stroke, dash, weight: parseFloat(style.strokeWidth) || 1 })
       const badge = badges.get(i)
-      if (badge && edge.label) labels.push(block(pageBounds(root, badge), badge, edge.label, ''))
+      if (badge && edge.label) labels.push(block(pageBounds(origin, badge), badge, edge.label, ''))
       else if (edge.label) return null
     }
     return { frames, nodes, links, labels }
