@@ -195,12 +195,6 @@ const DocumentLinkDialog = lazyDialog(() => import('./DocumentLinkDialog.vue'))
 const delivering = ref(false)
 const AiSelection = lazyDialog(() => import('./AiSelection.vue'))
 const selectionTask = shallowRef<string[]>()
-function editSelection() {
-  const ids = contextMenu.value?.nodeIds
-  if (!ids?.length || !isDiagramInteractionCurrent() || props.draftNode) return
-  closeContextMenu()
-  selectionTask.value = ids
-}
 watch([() => props.activeDiagramCode, () => props.activeDiagramIndex], () => { selectionTask.value = undefined })
 
 const running = ref(false)
@@ -310,7 +304,6 @@ function shortCaption(text: string) {
 
 type MenuAction = { icon: Component | FlowchartNodeShape; label: string; run: () => void; disabled: boolean; title?: string }
 
-const protectsRoot = computed(() => isMindmapDiagram.value && contextMenu.value?.nodeIds.includes('node_0'))
 const menuContent = computed(() => {
   const menu = contextMenu.value
   if (!menu) return
@@ -350,18 +343,22 @@ const menuContent = computed(() => {
   const many = nodeIds.length > 1
   if (id && !many) {
     const linked = nodeLinks.value.has(id)
-    add(StickyNote, '备注与链接', openNodeAnnotation)
+    add(StickyNote, '备注与链接', () => openNodeDetails(id, 'note'))
     if (linked && destination(id)) add(ArrowUpRight, '打开子流程', () => openLink(id))
     if (flow || mind) add(Link2, linked ? '管理文档关联' : '子流程与关联文档', () => manageLink(id))
   }
   if (id || many) {
     if (!mind) add(Palette, many ? '设置选中节点外观' : '设置节点外观', openNodeAppearance)
     if (id && !many) add(Pencil, '编辑节点文字', () => openNodeLabelEditor(id))
-    if (flow) add(Sparkles, 'AI 修改选中内容', editSelection)
+    if (flow) add(Sparkles, 'AI 修改选中内容', () => {
+      closeContextMenu()
+      selectionTask.value = nodeIds
+    }, !!props.draftNode)
   }
-  const protect = protectsRoot.value
+  const protect = mind && nodeIds.includes('node_0')
+  const remove = () => requestDeletion(nodeIds)
   if (many) {
-    add(Trash2, '删除选中节点（' + nodeIds.length + '）', requestDeletion, protect, protect ? '脑图根节点不能删除，请取消根节点选择' : undefined)
+    add(Trash2, '删除选中节点（' + nodeIds.length + '）', remove, protect, protect ? '脑图根节点不能删除，请取消根节点选择' : undefined)
     return panel('批量节点操作', '已选 ' + nodeIds.length + ' 个节点', protect ? '选中集合包含脑图根节点，批量删除已禁用'
       : mind ? '选中父节点时会连同整棵子树删除，删除后可撤销' : '节点及相关连线会一次删除，删除后可撤销')
   }
@@ -370,20 +367,35 @@ const menuContent = computed(() => {
       add(RectangleHorizontal, '更换形状', toggleShapeMenu, !currentShape.value)
       if (!currentShape.value) add(CodeXml, '需单一常用形状 · 定位源码', () => locateShapeSource(id))
     }
-    add(Info, '查看节点信息', openNodeInspector)
+    add(Info, '查看节点信息', () => openNodeDetails(id, 'view'))
     actions.push(null)
   }
   if (mind && id) {
-    const folded = contextFoldedCount.value
-    add(folded ? ChevronRight : ChevronDown, folded ? '展开分支（' + folded + ' 个节点）' : '折叠下级分支', toggleBranch, !canFoldContextNode.value)
-    add(ArrowUp, '分支上移', () => shiftContextNode(-1), !contextSibling(-1))
-    add(ArrowDown, '分支下移', () => shiftContextNode(1), !contextSibling(1))
+    const nodes = mindmapNodeOptions.value
+    const index = getMindmapNodeIndexFromDomId(id) ?? -1
+    const branch = nodes[index]
+    const folded = foldedBranches.value.get(index)
+    add(folded ? ChevronRight : ChevronDown, folded ? '展开分支（' + folded + ' 个节点）' : '折叠下级分支',
+      () => toggleBranch(id, false), !folded && !(branch?.subtreeSize > 1))
+    for (const dir of [-1, 1] as const) {
+      const neighbor = mindmapSibling(nodes, index, dir)
+      add(dir < 0 ? ArrowUp : ArrowDown, dir < 0 ? '分支上移' : '分支下移', () => {
+        if (!neighbor) return
+        setPendingNodeFocus(`node_${dir < 0 ? neighbor.index : index + neighbor.subtreeSize}`)
+        closeContextMenu()
+        clearNodeSelection()
+        props.commands.shiftNode(id, dir)
+      }, !neighbor)
+    }
     add(ListPlus, '新增子节点', () => openInsertNodeEditor('rectangle'))
     if (id !== 'node_0') {
       add(ListPlus, '新增同级节点', () => openInsertNodeEditor('rectangle', 'sibling'))
-      const canMove = moveTargetOptions.value.length > 0
-      add(MoveRight, '移动到其他父节点…', openMoveNodeDialog, !canMove,
-        canMove ? '选择另一个节点作为新父节点' : '当前没有可移动到的其他父节点')
+      const first = branch && nodes.find(node => canMoveMindmapNode(branch, node.index))
+      add(MoveRight, '移动到其他父节点…', () => {
+        if (!first) return
+        closeContextMenu(true)
+        editingNode.value = { mode: 'move', nodeId: id, nodeIndex: index, targetIndex: first.index }
+      }, !first, first ? '选择另一个节点作为新父节点' : '当前没有可移动到的其他父节点')
     }
   } else if (!mind) {
     if (!id) add(ListPlus, '快速添加并命名', quickInsert)
@@ -391,7 +403,7 @@ const menuContent = computed(() => {
   }
   if (!id) return mind ? panel('脑图操作', undefined, '请先右键一个节点，再插入子节点') : panel('画布操作', '插入独立节点', '位置由 Mermaid 自动排版')
   actions.push(null)
-  add(Trash2, mind ? '删除节点及子树' : '删除节点及连线', requestDeletion, protect, protect ? '脑图根节点不能删除' : undefined)
+  add(Trash2, mind ? '删除节点及子树' : '删除节点及连线', remove, protect, protect ? '脑图根节点不能删除' : undefined)
   return panel(mind ? '脑图节点操作' : '节点操作', nodeCaption(id),
     !mind ? '新节点会自动连接到当前节点' : id === 'node_0' ? '根节点受保护，可继续新增子节点' : '结构变化会保留整棵子树，并可撤销')
 })
@@ -600,15 +612,14 @@ const exportOptions = computed(() => [
   { value: 'full' as const, label: '完整脑图 ' + fullNodes.value.length + ' 个节点' },
   { value: 'visible' as const, label: '当前视图 ' + mindmapNodeOptions.value.length + ' 个节点' },
 ])
-const contextIndex = computed(() => getMindmapNodeIndexFromDomId(contextMenu.value?.nodeId ?? '') ?? -1)
-const moveTargetOptions = computed(() => {
+const parentOptions = computed(() => {
+  if (editingNode.value?.mode !== 'move') return []
   const nodes = mindmapNodeOptions.value
-  const target = nodes[editingNode.value?.mode === 'move' ? editingNode.value.nodeIndex : contextIndex.value]
-  return target ? nodes.filter(candidate => canMoveMindmapNode(target, candidate.index)) : []
+  const target = nodes[editingNode.value.nodeIndex]
+  return target ? nodes.filter(node => canMoveMindmapNode(target, node.index)).map(({ index, label, depth }) => ({
+    value: index, label: label.replace(/\s+/g, ' '), depth,
+  })) : []
 })
-const parentOptions = computed(() => moveTargetOptions.value.map(option => ({
-  value: option.index, label: option.label.replace(/\s+/g, ' '), depth: option.depth,
-})))
 
 const svgMarkup = computed(() => props.preview?.svg ?? '')
 const previewReady = computed(() => Boolean(props.preview) && !props.errorMessage && !props.isRendering)
@@ -1121,40 +1132,23 @@ function saveInlineNodeLabel(restoreFocus = true) {
 }
 
 const foldedBranches = computed(() => isMindmapDiagram.value ? getMindmapFoldedCounts(props.activeDiagramCode) : new Map<number, number>())
-const contextFoldedCount = computed(() => foldedBranches.value.get(contextIndex.value) ?? 0)
-const canFoldContextNode = computed(() =>
-  contextFoldedCount.value > 0 || (mindmapNodeOptions.value[contextIndex.value]?.subtreeSize ?? 0) > 1,
-)
-function toggleBranch(outlineId?: string) {
-  const id = outlineId ?? contextMenu.value?.nodeId
-  if (!id || !isDiagramInteractionCurrent() || (!outlineId && !canFoldContextNode.value)) return
-  pendingNode = { id, selectOnly: !!outlineId }
+function toggleBranch(id: string, selectOnly = true) {
+  if (!isDiagramInteractionCurrent()) return
+  pendingNode = { id, selectOnly }
   closeContextMenu()
   clearNodeSelection()
   props.commands.toggleBranch(id)
 }
 
-function contextSibling(direction: -1 | 1) {
-  return mindmapSibling(mindmapNodeOptions.value, contextIndex.value, direction)
-}
-function shiftContextNode(direction: -1 | 1) {
-  const nodeId = contextMenu.value?.nodeId
-  const neighbor = contextSibling(direction)
-  if (!nodeId || !neighbor) return
-  setPendingNodeFocus(`node_${direction === -1 ? neighbor.index : contextIndex.value + neighbor.subtreeSize}`)
-  closeContextMenu()
-  clearNodeSelection()
-  props.commands.shiftNode(nodeId, direction)
-}
-
-function openNodeAnnotation() {
-  const id = contextMenu.value?.nodeId
-  if (!id || !isDiagramInteractionCurrent()) return
-  const label = editableNodes.value.get(id)?.label
-  const value = isMindmapDiagram.value ? readMindmapNodeAnnotation(props.activeDiagramCode, id) : readFlowchartNodeAnnotation(props.activeDiagramCode, id)
+function openNodeDetails(id: string, mode: 'view' | 'note') {
+  const label = editableNodes.value.get(id)?.label ?? id
   setPendingNodeFocus(id)
   closeContextMenu()
-  note.value = { id, label: label ?? id, value, original: props.activeDiagramCode }
+  if (mode === 'view') editingNode.value = { mode, nodeId: id, label }
+  else {
+    const read = isMindmapDiagram.value ? readMindmapNodeAnnotation : readFlowchartNodeAnnotation
+    note.value = { id, label, value: read(props.activeDiagramCode, id), original: props.activeDiagramCode }
+  }
 }
 
 function toggleColors(event?: MouseEvent) {
@@ -1182,16 +1176,6 @@ function openNodeAppearance() {
 function styleSelectedNodes(change: NodeStyleChange) {
   if (!isDiagramInteractionCurrent() || !isFlowchart.value || props.draftNode || !selectedIds.value.length) return
   styledSource = props.commands.styleNodes(selectedIds.value, change)
-}
-
-function openNodeInspector() {
-  const nodeId = contextMenu.value?.nodeId
-  if (!nodeId) return
-  const label = editableNodes.value.get(nodeId)?.label
-  if (label === undefined) return
-  setPendingNodeFocus(nodeId)
-  closeContextMenu()
-  editingNode.value = { mode: 'view', nodeId, label }
 }
 
 function openEdgeLabelEditor(target: EdgeTarget) {
@@ -1503,15 +1487,6 @@ function insertAndFocus(shape: FlowchartNodeShape, label: string, parent: string
   return id
 }
 
-function openMoveNodeDialog() {
-  const nodeId = contextMenu.value?.nodeId
-  const nodeIndex = contextIndex.value
-  const first = moveTargetOptions.value[0]
-  if (!nodeId || !first) return
-  closeContextMenu(true)
-  editingNode.value = { mode: 'move', nodeId, nodeIndex, targetIndex: first.index }
-}
-
 function confirmMoveNode(moving: MindmapMoveState) {
   if (moving.targetIndex === null) return
   const nodeId = moving.nodeId
@@ -1529,14 +1504,12 @@ function confirmMoveNode(moving: MindmapMoveState) {
   props.commands.moveNode(nodeId, targetNodeId)
 }
 
-function requestDeletion() {
-  const ids = contextMenu.value?.nodeIds
-  if (!ids?.length || protectsRoot.value) return
+function requestDeletion(ids: string[]) {
   const multiple = ids.length > 1
   const label = multiple ? `已选 ${ids.length} 个节点` : editableNodes.value.get(ids[0])?.label ?? ids[0]
   let suffix = '及其相关连线'
   if (isMindmapDiagram.value) {
-    const index = contextIndex.value
+    const index = getMindmapNodeIndexFromDomId(ids[0]) ?? -1
     const size = mindmapNodeOptions.value[index]?.subtreeSize ?? 1
     if (multiple) suffix = '；选中父节点时会连同其整棵子树'
     else if ([...foldedBranches.value.keys()].some(i => i >= index && i < index + size))
@@ -2362,7 +2335,7 @@ onBeforeUnmount(() => {
           <hr v-if="!item" aria-hidden="true" />
           <button v-else type="button" role="menuitem" class="diagram-context-menu__item"
             :class="{ 'diagram-context-menu__item--danger': item.icon === Trash2 }"
-            :disabled="item.disabled" :title="item.title" :data-shapes="item.run === toggleShapeMenu || undefined" @click="item.run()">
+            :disabled="item.disabled" :title="item.title" :data-shapes="item.run === toggleShapeMenu || undefined" @click="isDiagramInteractionCurrent() && item.run()">
             <span v-if="typeof item.icon === 'string'" class="node-shape-icon" :class="'node-shape-icon--' + item.icon" aria-hidden="true" />
             <component v-else :is="item.icon" :size="15" aria-hidden="true" />
             {{ item.label }}
@@ -2487,7 +2460,7 @@ onBeforeUnmount(() => {
             <Trash2 :size="15" aria-hidden="true" />确认删除
           </button>
           <button v-else-if="editingNode.mode === 'move'" class="primary" type="submit"
-            :disabled="editingNode.targetIndex === null || !moveTargetOptions.length">
+            :disabled="editingNode.targetIndex === null || !parentOptions.length">
             <MoveRight :size="15" aria-hidden="true" />移动并重绘
           </button>
           <button v-else-if="editingNode.mode === 'view'" class="primary" type="submit">编辑此节点</button>
