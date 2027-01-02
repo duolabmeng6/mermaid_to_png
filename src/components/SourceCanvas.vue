@@ -4,15 +4,15 @@ import { usePreviewImages } from '../composables/usePreviewImages'
 import type { DocumentSettings } from '../utils/workDocuments'
 import { scanMermaid } from '../utils/extractMermaidBlocks'
 
-const props = defineProps<{ compact?: boolean; code: string; settings: DocumentSettings; label: string; empty: string }>()
-const emit = defineEmits<{ rendered: [] }>()
+const props = defineProps<{ compact?: boolean; live?: boolean; code: string; settings: DocumentSettings; label: string; empty: string }>()
+const emit = defineEmits<{ rendered: [valid: boolean] }>()
 const { images, error } = usePreviewImages(() => props.code, () => props.settings, code => {
   if (!code.trim()) return []
   const { blocks, open } = scanMermaid(props.compact ? plainDiagram(code)?.code ?? code : code)
   if (open && !props.compact) throw new Error('第 ' + open.line + ' 行的 Mermaid 代码块尚未闭合')
   if (!blocks.length) throw new Error('请添加 Mermaid 代码块')
   return props.compact ? [blocks[0].code] : blocks.map(block => block.code)
-}, valid => { if (valid) emit('rendered') })
+}, valid => emit('rendered', valid), props.live)
 </script>
 
 <template>

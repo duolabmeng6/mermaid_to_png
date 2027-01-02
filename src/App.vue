@@ -148,8 +148,12 @@ const documentContent = computed<DocumentContent>(() => ({ code: code.value, set
 // already reflect the active tab, including a deliberately empty canvas.
 const documents = useWorkDocuments(documentContent, isExporting, loadDocument, initial.sample)
 const welcome = ref(initial.sample)
+// Plain steps cannot start a Mermaid diagram unless they begin like a
+// diagram keyword or preamble. Let the renderer decide ambiguous cases.
+const textDraft = computed(() => !openFence.value && (!activeDiagram.value || !/^\s*[a-z%]/i.test(code.value))
+  ? plainDiagram(code.value) : undefined)
 const { preview, errorMessage, isRendering, lastGood, retry, markInput } = useMermaidRenderer(
-  viewCode,
+  computed(() => textDraft.value ? '' : viewCode.value),
   theme,
   layout,
   nodeSizing,
@@ -441,8 +445,8 @@ function loadDocument(document: EditorDocument, external: boolean) {
 }
 
 const TextDiagramPreview = lazyPanel('文字预览', () => import('./components/TextDiagramPreview.vue'))
-const conversion = computed(() => displayedErrorMessage.value && !isRendering.value && !openFence.value
-  ? plainDiagram(code.value) : undefined)
+const conversion = computed(() => textDraft.value ?? (displayedErrorMessage.value && !isRendering.value && !openFence.value
+  ? plainDiagram(code.value) : undefined))
 async function useTextDiagram(copy: boolean) {
   const diagram = conversion.value
   if (!diagram || documents.writing.value) return
@@ -924,7 +928,7 @@ onBeforeUnmount(() => {
           :is-exporting="isExporting"
         />
 
-        <TextDiagramPreview v-if="conversion" :diagram="conversion" :settings="documentContent.settings"
+        <TextDiagramPreview v-if="conversion" :key="documentId" :diagram="conversion" :settings="documentContent.settings"
           :busy="documents.writing.value || isExporting" :synced="!!sync.link.value"
           @use="useTextDiagram(false)" @copy="useTextDiagram(true)" @edit="locateSource(1)" />
         <MermaidPreview v-else

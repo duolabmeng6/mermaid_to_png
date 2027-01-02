@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { isSmallEdit } from '../utils/editorInteraction'
 import { createRasterBlob, resolveBackgroundColor } from '../utils/exportDiagram'
 import type { DocumentSettings } from '../utils/workDocuments'
@@ -20,18 +20,28 @@ function borrowImage({ svg, dimensions }: RenderedMermaidDiagram, color: string,
 }
 
 export function usePreviewImages(source: () => string, settings: () => Omit<DocumentSettings, 'pngScale' | 'pngPadding'>,
-  diagrams = (code: string) => [code], done?: (valid: boolean) => void) {
+  diagrams = (code: string) => [code], done?: (valid: boolean) => void, live = false) {
   const images = shallowRef<string[]>([])
   const error = ref('')
+  // Only the inline text editor retains an image across keystrokes. Its
+  // displayed URL outlives a cancelled render, but never the document.
+  let displayed: AbortController | undefined
+  function clear() {
+    displayed?.abort()
+    displayed = undefined
+    images.value = []
+  }
+  if (live) onScopeDispose(() => displayed?.abort())
   watch([source, () => settings().theme, () => settings().layout, () => settings().nodeSizing, () => settings().background],
     async ([code, theme, layout, sizing, background], [previous], cleanup) => {
-      images.value = []
+      const typing = isSmallEdit(previous, code)
+      if (!live || !typing) clear()
       error.value = ''
       const controller = new AbortController()
       const { signal } = controller
       const urls: string[] = []
-      cleanup(() => controller.abort())
-      if (isSmallEdit(previous, code)) await new Promise(resolve => setTimeout(resolve, 120))
+      cleanup(() => { if (controller !== displayed) controller.abort() })
+      if (typing) await new Promise(resolve => setTimeout(resolve, 120))
       if (signal.aborted) return
       try {
         for (const text of diagrams(code)) {
@@ -39,10 +49,15 @@ export function usePreviewImages(source: () => string, settings: () => Omit<Docu
           if (signal.aborted) return
           urls.push(borrowImage(diagram, resolveBackgroundColor(background, theme), signal))
         }
+        if (live) {
+          displayed?.abort()
+          displayed = controller
+        }
         images.value = urls
       } catch (e) {
         if (signal.aborted) return
         controller.abort()
+        clear()
         error.value = (e as Error).message || '暂时无法预览'
       }
       done?.(!!images.value.length)

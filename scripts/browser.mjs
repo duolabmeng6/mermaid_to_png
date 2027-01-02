@@ -234,6 +234,23 @@ try {
   await click('清空')
   await click('确认清空')
   await page.locator('.empty-state').waitFor()
+  // A keystroke in ordinary steps must not remount the diagram editor,
+  // drop the previous image during debounce or apply an outdated conversion.
+  await editor.fill('提交申请 → 主管审批 → 财务打款')
+  const live = page.getByAltText('文字转换预览')
+  const oldImage = await live.elementHandle()
+  await oldImage.evaluate(img => img.decode())
+  await editor.press('End')
+  await editor.pressSequentially('2027')
+  await page.locator('.text-preview .use:enabled').waitFor()
+  assert.ok(await oldImage.evaluate(async img => {
+    if (!img.isConnected) return false
+    await img.decode()
+    return (await (await fetch(img.src)).text()).includes('财务打款2027')
+  }))
+  await click('使用这张图')
+  await ready()
+  assert.match(await editor.inputValue(), /财务打款2027/)
   await editor.fill('flowchart LR\n A[')
   await page.locator('.render-status.is-error').waitFor()
   const repairs = page.locator('.error-card')
