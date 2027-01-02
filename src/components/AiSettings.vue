@@ -187,7 +187,7 @@ p { margin: 0; font-size: 12px; color: var(--text-faint); line-height: 1.6; }
 .field { display: grid; gap: 7px; min-width: 0; }
 strong { font-size: 13px; font-weight: 600; }
 strong span { font-weight: 400; margin-left: 3px; font-size: 12px; color: var(--text-faint); }
-button { justify-content: center; padding: 0 13px; border: var(--line-strong); background: white; border-radius: 8px; height: 35px; color: var(--text-secondary); font-weight: 550; font-size: 12.5px; cursor: pointer; }
+button { justify-content: center; padding: 0 13px; border: var(--line-strong); background: white; border-radius: 8px; height: 35px; color: var(--text-secondary); font-weight: 550; font-size: 12.5px; }
 button:hover:enabled { background: var(--surface-hover); }
 button:disabled { cursor: wait; opacity: .65; }
 .service-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -207,7 +207,7 @@ button.icon { height: 30px; width: 30px; padding: 0; border: 0; background: tran
 .privacy { padding: 12px; border-radius: 9px; background: var(--surface-soft); }
 .privacy p { font-size: 11.5px; }
 .toggles { gap: 25px; margin-bottom: 6px; }
-.toggles label { color: var(--text-secondary); cursor: pointer; font-weight: 500; font-size: 12.5px; }
+.toggles label { color: var(--text-secondary); font-weight: 500; font-size: 12.5px; }
 .success { color: #047655; }
 .warn { color: #b62942; }
 footer .clear, footer strong { margin-right: auto; }

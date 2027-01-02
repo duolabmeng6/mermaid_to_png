@@ -93,7 +93,7 @@ const visible = computed(() => rows.value.map((item, i) => ({
 <style scoped>
 .rows { overflow-anchor: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 ul { height: var(--list-height); margin: 0; padding: var(--before) 0 0; list-style: none; overflow: clip; }
-[role=option] { display: flex; align-items: center; gap: 11px; height: var(--row-height); padding: 0 11px 0 9px; border-radius: 9px; cursor: pointer; }
+[role=option] { display: flex; align-items: center; gap: 11px; height: var(--row-height); padding: 0 11px 0 9px; border-radius: 9px; }
 [role=option].highlighted { background: var(--surface-hover); }
 [role=option][aria-selected=true] { color: var(--primary-strong); }
 [role=option][aria-selected=true].highlighted { background: #eff0ff; }

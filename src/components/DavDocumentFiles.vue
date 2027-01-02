@@ -35,7 +35,7 @@ const files = [
 bdi { overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); font-weight: 550; }
 .label { flex: none; color: var(--text-muted); font-size: 12px; }
 button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; font: inherit; font-weight: 550;
-  color: var(--primary-strong); background: transparent; border: none; border-radius: 6px; cursor: pointer; }
+  color: var(--primary-strong); background: transparent; border: none; border-radius: 6px; }
 button:hover { background: #e7e8ff; }
 button:disabled { cursor: default; opacity: .5; }
 </style>

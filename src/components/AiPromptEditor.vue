@@ -129,7 +129,7 @@ textarea[aria-invalid=true] { border-color: #d6586b; box-shadow: none; }
 .feedback { justify-content: space-between; }
 .feedback span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 [role=alert], .warn { color: #b62942; }
-button { font: 550 12.5px var(--font-sans); cursor: pointer; background: white; color: var(--text-secondary);
+button { font: 550 12.5px var(--font-sans); background: white; color: var(--text-secondary);
   border: var(--line-strong); height: 35px; padding: 0 13px; border-radius: 8px; }
 button:hover:enabled { background: var(--surface-hover); }
 button:disabled { opacity: .5; cursor: default; }

@@ -174,7 +174,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
 button, header, footer { display: flex; align-items: center; gap: 6px; }
 button {
   min-height: 32px; white-space: nowrap; padding: 6px 8px; border: none; border-radius: 8px; background: transparent;
-  color: var(--text-secondary); font: inherit; cursor: pointer;
+  color: var(--text-secondary); font: inherit;
 }
 button:disabled { cursor: not-allowed; opacity: .6; }
 button:enabled:hover, .save-status[aria-expanded=true] { background: var(--surface-hover); color: var(--primary-strong); }

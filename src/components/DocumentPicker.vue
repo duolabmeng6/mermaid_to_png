@@ -240,7 +240,7 @@ input:focus { outline: none; }
 .document-switch {
   justify-content: center; width: 36px; height: 32px; border: 0;
   border-left: var(--line); border-radius: 0 8px 8px 0;
-  background: transparent; color: inherit; cursor: pointer;
+  background: transparent; color: inherit;
 }
 .document-switch:is(:hover, :focus-visible, [aria-expanded=true]) { background: #eeefff; color: var(--primary-strong); }
 .document-switch[aria-disabled=true] { cursor: wait; opacity: .6; }
@@ -270,7 +270,7 @@ input:focus { outline: none; }
 .switch-caption .wait { gap: 5px; margin: 0 4px 0 0; font-weight: 450; }
 .switch-caption button {
   padding: 4px 7px; border: none; border-radius: 6px; min-height: 26px;
-  font: 550 12px var(--font-sans); color: var(--primary-strong); background: none; cursor: pointer;
+  font: 550 12px var(--font-sans); color: var(--primary-strong); background: none;
 }
 .switch-caption button:hover { background: var(--surface-hover); }
 .switch-caption .connect { background: #f1f1ff; padding-inline: 10px; }

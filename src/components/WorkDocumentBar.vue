@@ -788,7 +788,7 @@ async function submitAction() {
 .intake button { display:flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap; font-size:13px; }
 .chosen-template { grid-column:1/-1; font-size:13px; color:var(--text-secondary) }
 .office button[aria-pressed=true] { background:var(--primary-strong); color:white }
-.pick-template { grid-column:1/-1; color:var(--primary-strong); background:#eff1ff; padding:8px; border:none; border-radius:8px; cursor:pointer }
+.pick-template { grid-column:1/-1; color:var(--primary-strong); background:#eff1ff; padding:8px; border:none; border-radius:8px; }
 .document-bar, button, header, footer, .filters, [role=group], .row-actions, .doc-info, .doc-name, .confirm-buttons {
   display: flex;
   align-items: center;
@@ -804,7 +804,7 @@ button, :where(.search, .name-field) input {
   background: var(--surface);
   font: 500 12px var(--font-sans);
 }
-button { justify-content: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+button { justify-content: center; gap: 5px; white-space: nowrap; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button:hover:not(:disabled) { color: var(--primary-strong); background: var(--surface-hover); border-color: transparent; }
 .document-bar > button { height: 34px; padding-inline: 11px; font-size: 13px; border-color: transparent; }
@@ -856,7 +856,7 @@ button.primary { color: white; border-color: var(--primary-strong); background: 
 button.primary:hover:not(:disabled) { color: white; background: #423eba; }
 button.destructive { color: white; border-color: #ba2540; background: #ba2540; }
 button.destructive:hover:not(:disabled) { color: white; background: #981431; }
-.thumbnail-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 8px; cursor: pointer; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
+.thumbnail-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 8px; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
 .filters, footer { justify-content: space-between; padding: 8px 22px 16px; }
 [role=group] { gap: 3px; padding: 3px; border-radius: 9px; background: var(--surface-hover); }
 [role=group] button { border-color: transparent; min-height: 30px; background: transparent; }
@@ -910,7 +910,7 @@ time, footer { color: var(--text-faint); font-size: 12px; }
 .cloud-choice {
   display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 12px 13px;
   background: var(--surface-soft); border: var(--line); border-radius: 10px;
-  color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer;
+  color: var(--text-primary); font-size: 13px; font-weight: 600;
 }
 .cloud-choice:has(:checked) { border-color: #b4b6fa; background: #f4f4ff; }
 .cloud-choice span { min-width: 0; flex: 1; }
@@ -938,7 +938,7 @@ footer :is([role=status], [role=alert]) { white-space: normal; overflow-wrap: an
 .name-field input[aria-invalid=true] { border-color: #b82942; }
 fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 8px; }
-fieldset label { display: flex; align-items: center; justify-content: center; gap: 7px; flex-direction: column; padding: 18px 4px; border: var(--line-strong); border-radius: 8px; cursor: pointer; }
+fieldset label { display: flex; align-items: center; justify-content: center; gap: 7px; flex-direction: column; padding: 18px 4px; border: var(--line-strong); border-radius: 8px; }
 fieldset label:hover { background: var(--surface-soft); border-color: #b3b9e4; }
 fieldset label:has(:checked) { border-color: var(--primary); color: var(--primary-strong); background: #f4f3ff; }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }

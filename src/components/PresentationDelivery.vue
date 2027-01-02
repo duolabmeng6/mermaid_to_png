@@ -120,7 +120,6 @@ aside { padding: 22px; flex: none; width: 305px; border-right: var(--line); over
 strong, .switch, .options, .preview div, footer { display: flex; gap: 7px; align-items: center; }
 strong { color: var(--primary-strong); font-size: 15px; }
 label, .name { display: block; margin-top: 18px; font-weight: 600; }
-.switch { cursor: pointer; }
 input:not([type=checkbox]), textarea { border: var(--line-strong); border-radius: 9px; box-sizing: border-box; width: 100%; padding: 8px 10px;
   margin-top: 8px; font: 400 14px/1.6 var(--font-sans); color: var(--text-primary); resize: vertical; }
 p { font-size: 13px; line-height: 1.65; margin: 9px 0 0; color: var(--text-secondary); }

@@ -83,7 +83,7 @@ function escape(event: KeyboardEvent) {
 .help-articles { scroll-padding-top: 48px; }
 .related { font-size: 12px; margin: 6px 0; color: var(--primary-strong); }
 .tutorial { margin-bottom:12px; padding:10px; border-radius:8px; background:#f2f4ff; line-height:1.7 }
-.tutorial summary { color:var(--primary-strong); cursor:pointer; font-weight:600 }
+.tutorial summary { color:var(--primary-strong); font-weight:600 }
 .tutorial ol { padding-left:20px; margin-bottom:0 }
 .guides label { position: sticky; top: -16px; display: block; padding-block: 10px; background: #f2f4ff; z-index: 1; }
 .guides input { width:100%; padding:7px; border:var(--line); border-radius:7px; background: white; }

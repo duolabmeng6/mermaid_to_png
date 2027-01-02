@@ -235,7 +235,7 @@ aside { display: flex; flex-direction: column; min-height: 0; border-left: var(-
 h3 { margin: 6px 0; font-size: 21px; }
 p { font-size: 13px; color: var(--text-secondary); }
 .choice { margin-top: 9px; width: 100%; padding: 12px; text-align: left; background: white; border: var(--line-strong);
-  color: var(--text-secondary); font: inherit; cursor: pointer; border-radius: 11px; overflow-wrap: anywhere; }
+  color: var(--text-secondary); font: inherit; border-radius: 11px; overflow-wrap: anywhere; }
 .choice svg, kbd { flex: none; }
 .choice:hover, .choice:focus-visible { border-color: #9293ef; background: #f3f4ff; }
 .choice strong { color: var(--text-primary); }
@@ -246,7 +246,7 @@ footer .button { flex: 1; min-height: 38px; }
 .playing .button { flex: 0 0 auto; }
 .error { display: grid; place-content: center; justify-items: center; text-align: center; gap: 20px; flex: 1; }
 .return-route { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 9px; margin: 0;
-  font: 600 13px var(--font-sans); cursor: pointer; color: var(--primary-strong); background: #f3f4ff; border: 0; border-bottom: var(--line); }
+  font: 600 13px var(--font-sans); color: var(--primary-strong); background: #f3f4ff; border: 0; border-bottom: var(--line); }
 .return-route:hover { background: #e6e9ff; }
 .subflow { display: flex; align-items: center; width: 100%; padding: 10px 12px; margin: 10px 0; gap: 7px; border: 1px solid #d7d7ff;
   background: white; color: var(--primary-strong); border-radius: 10px; font: 600 13px var(--font-sans); }

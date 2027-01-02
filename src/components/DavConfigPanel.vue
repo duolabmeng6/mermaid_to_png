@@ -69,12 +69,12 @@ onBeforeUnmount(dismiss)
 .config-panel { display: grid; gap: 9px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: var(--line); }
 .actions, button, label, p { display: flex; align-items: center; gap: 7px; }
 button { border: var(--line-strong); color: var(--text-secondary); font: 550 12.5px var(--font-sans);
-  background: var(--surface); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
+  background: var(--surface); border-radius: 8px; padding: 7px 11px; }
 button:hover:enabled { color: var(--primary-strong); background: var(--surface-hover); }
 button:disabled { opacity: .55; cursor: default; }
 .automatic { border: none; padding: 0; font-size: 13px; }
 .automatic:hover:enabled { background: transparent; }
-label { font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+label { font-size: 12px; color: var(--text-secondary); }
 .actions label { margin-left: auto; }
 p { margin: 0; color: #087556; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 p span, .privacy { color: var(--text-muted); }

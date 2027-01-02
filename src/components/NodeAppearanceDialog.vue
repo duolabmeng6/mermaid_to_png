@@ -99,7 +99,7 @@ function apply(reset = false) {
   border: var(--line-strong); border-radius: 8px;
 }
 .color-field:focus-within, .color-field:hover { border-color: var(--primary); }
-.color-field input[type=color] { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.color-field input[type=color] { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
 .color-field input::-webkit-color-swatch-wrapper { padding: 0; }
 .color-field input::-webkit-color-swatch { border: 1px solid #0002; border-radius: 6px; }
 .color-field input::-moz-color-swatch { border: 1px solid #0002; border-radius: 6px; }

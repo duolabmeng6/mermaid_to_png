@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
   border: 1px solid #6663df; border-radius: 11px; color: #fff;
   background: linear-gradient(135deg, #8679ff, #514ce4 75%);
   box-shadow: 0 3px 10px #4c4de138, inset 0 1px 1px #ffffff38;
-  cursor: pointer; transition: translate .16s, box-shadow .16s;
+  transition: translate .16s, box-shadow .16s;
 }
 .ai-launcher:hover { translate: 0 -1px; box-shadow: 0 5px 14px #4c4de153; }
 .ai-launcher:active { translate: 0 0; }

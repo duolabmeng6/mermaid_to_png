@@ -45,7 +45,7 @@ dialog { width:min(980px,90vw); padding:24px; background:var(--surface); color:v
 h3 { margin:0; font-size:18px }
 p { margin:8px 0 20px; color:var(--text-secondary); font-size:13px }
 .directions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
-.directions button { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:min(42vh,360px) auto; align-items:center; gap:12px; padding:12px; cursor:pointer; border:var(--line-strong); border-radius:12px; background:white; color:var(--text-secondary) }
+.directions button { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:min(42vh,360px) auto; align-items:center; gap:12px; padding:12px; border:var(--line-strong); border-radius:12px; background:white; color:var(--text-secondary) }
 .directions button:enabled:hover:not([aria-pressed=true]) { border-color:#a6a7ed; background:#f8f9ff; color:var(--text-primary) }
 .directions button[aria-pressed=true] { border-color:var(--primary-strong); color:var(--primary-strong); background:#f3f4ff; box-shadow:inset 0 0 0 1px currentColor }
 img { width:100%; min-width:0; height:100%; object-fit:contain; border-radius:6px }

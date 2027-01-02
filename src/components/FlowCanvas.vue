@@ -206,6 +206,6 @@ watch(() => props.current, id => focusNode(id), { flush: 'post' })
 .tools { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; display: flex; padding: 3px;
   background: var(--surface); box-shadow: 0 3px 12px #1e2d5114; border: var(--line-strong); border-radius: 10px; }
 .tools button { display: grid; place-items: center; min-width: 30px; height: 28px; border: none; border-radius: 7px;
-  background: transparent; color: var(--text-secondary); cursor: pointer; font: 500 12px var(--font-sans); }
+  background: transparent; color: var(--text-secondary); font: 500 12px var(--font-sans); }
 .tools button:hover { color: var(--primary-strong); background: var(--surface-hover); }
 </style>

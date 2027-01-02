@@ -337,7 +337,7 @@ footer :is(button, a) { padding-inline: 6px; gap: 6px; }
 .output-info span, .copy-message, .png-options > span { margin: 0; font-size: 12px; color: var(--text-muted); }
 .png-preview-actions :is(button, a) { justify-content: center; min-height: 39px; font-size: 13px; }
 dialog button:enabled:hover, .preview-tools button[aria-pressed=true] { background: var(--surface-hover); color: var(--primary-strong); }
-.embed-option { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.embed-option { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
 a, .save-editable { color: white; background: var(--primary-strong); border-color: transparent; }
 a:hover, dialog .save-editable:enabled:hover { background: #403ec3; color: white; }
 .oversize { display: grid; gap: 12px; justify-items: center; margin: auto; text-align: center; line-height: 1.7; color: var(--text-secondary); }
@@ -356,6 +356,6 @@ img { flex: none; max-width: 100%; max-height: 100%; margin: auto; object-fit: c
   .png-options { gap: 9px; padding-block: 14px; }
 }
 .uses { display:flex; gap:4px }
-.png-preview-actions .uses button { flex:1 0 auto; padding:4px; min-height:30px; cursor:pointer }
+.png-preview-actions .uses button { flex:1 0 auto; padding:4px; min-height:30px; }
 .uses button[aria-pressed=true] { background:#eef0ff; color:var(--primary-strong); border-color:currentColor }
 </style>

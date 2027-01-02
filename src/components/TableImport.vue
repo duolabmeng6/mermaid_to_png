@@ -174,7 +174,6 @@ onMounted(() => read(props.file))
 textarea { color: var(--text-primary); padding: 14px; border: var(--line-strong); border-radius: 10px; resize: none;
   flex: 1; min-height: 110px; font: 14px/1.9 ui-monospace, monospace; tab-size: 6.5em; }
 textarea::placeholder { color: #79829b; }
-label { cursor: pointer; }
 .columns { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .columns > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; color: var(--text-secondary); }
 .columns :deep(.select-trigger) { width: 100%; }

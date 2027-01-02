@@ -73,7 +73,7 @@ b { margin-left: 5px; font-variant-numeric: tabular-nums; }
 small { grid-column: 2; }
 ul { list-style: none; margin: 0; padding: 0; }
 li + li { margin-top: 5px; }
-summary { padding: 12px 0; cursor: pointer; color: var(--primary-strong); }
+summary { padding: 12px 0; color: var(--primary-strong); }
 .sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 pre { background: var(--surface-soft); padding: 10px; border-radius: 8px; font: 12px/1.7 monospace; max-height: 250px; overflow: auto; white-space: pre-wrap; }
 footer span { margin-right: auto; color: #97430f; }

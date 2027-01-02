@@ -61,6 +61,9 @@ dialog :is(input, textarea, select):where(:not([type=checkbox], [type=radio])):f
 dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(18 25 50 / 48%); overflow: hidden; }
 button, select, textarea { font-family: inherit; }
+:where(button:enabled, summary, [role=option], input[type=color]:enabled,
+  label:has(> input:is([type=checkbox], [type=radio]):enabled)) { cursor: pointer; }
+:where(button:disabled) { cursor: not-allowed; }
 
 /* Shared dialog frame. Only direct children participate, embedded previews keep their controls. */
 dialog.tool-dialog { padding: 0; white-space: normal; }
@@ -72,7 +75,7 @@ dialog.tool-dialog { padding: 0; white-space: normal; }
 .dialog-close.push-end { margin-left: auto; }
 button.dialog-close {
   display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0;
-  background: transparent; border: 0; border-radius: 9px; padding: 0; color: var(--text-secondary); cursor: pointer;
+  background: transparent; border: 0; border-radius: 9px; padding: 0; color: var(--text-secondary);
 }
 button.dialog-close:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
 
@@ -80,7 +83,6 @@ button.dialog-close:hover:enabled { background: var(--surface-hover); color: var
 button.button, .dialog-actions > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px;
   padding: 0 10px; border: 1px solid transparent; border-radius: 9px; font: 550 13px/1 var(--font-sans);
-  cursor: pointer;
   transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
 button.button:disabled, .dialog-actions > button:disabled, button.dialog-close:disabled { opacity: .46; cursor: not-allowed; }
@@ -116,7 +118,7 @@ button.button--primary:hover:enabled, .dialog-actions > button.primary:hover:ena
 }
 .node-options button {
   background: var(--surface); color: var(--text-secondary); border: var(--line-strong);
-  border-radius: 8px; padding: 8px 15px; cursor: pointer; font-size: 13px;
+  border-radius: 8px; padding: 8px 15px; font-size: 13px;
 }
 .node-options button:hover { background: var(--surface-hover); }
 .node-options button[type=submit] { color: white; background: var(--primary-strong); border-color: transparent; }
@@ -149,7 +151,7 @@ button.button--primary:hover:enabled, .dialog-actions > button.primary:hover:ena
   border-radius: 7px; background: transparent; color: var(--text-secondary); font-size: 12px;
   font-weight: 500; text-decoration: none; transition: 150ms ease;
 }
-.history-control { justify-content: center; gap: 5px; padding-inline: 9px; cursor: pointer; }
+.history-control { justify-content: center; gap: 5px; padding-inline: 9px; }
 .history-control:is(:hover, :focus-visible):not(:disabled), .header-link:hover {
   color: var(--primary-strong); background: var(--surface-hover);
 }
@@ -253,7 +255,7 @@ button.button--primary:hover:enabled, .dialog-actions > button.primary:hover:ena
 
 .toast-undo {
   flex: none; border: 0; border-radius: 6px; padding: 5px 8px; background: #eef0ff;
-  color: var(--primary-strong); font: inherit; cursor: pointer;
+  color: var(--primary-strong); font: inherit;
 }
 .toast-undo:hover { background: #e0e4ff; }
 .workspace-grid.source-only { grid-template-columns: minmax(0,1fr); }

@@ -190,7 +190,7 @@ watch([() => props.steps, tab], () => nextTick(() => {
 
 <style scoped>
 nav { display: flex; padding: 8px 12px; gap: 4px; border-bottom: var(--line); }
-button:not(.button) { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font: 500 13px/1.5 var(--font-sans);
+button:not(.button) { border: 0; background: transparent; color: var(--text-secondary); font: 500 13px/1.5 var(--font-sans);
   padding: 6px 8px; border-radius: 7px; }
 button:not(.button):hover { background: var(--surface-hover); }
 .route small.continue { color: #047857; }

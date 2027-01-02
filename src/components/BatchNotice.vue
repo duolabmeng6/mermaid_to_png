@@ -32,7 +32,7 @@ watch(() => props.report, () => { index.value = 0 })
 <style scoped>
 .batch-notice { display: flex; align-items: center; flex: none; gap: 6px; padding: 5px 10px; background: #fff7ed; border-bottom: 1px solid #ffe1b6; font: 12px var(--font-sans); color: #924318; }
 span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button { padding: 6px; display: flex; gap: 5px; align-items: center; cursor: pointer; color: inherit; font: 600 12px var(--font-sans); border: none; border-radius: 7px; background: transparent; }
+button { padding: 6px; display: flex; gap: 5px; align-items: center; color: inherit; font: 600 12px var(--font-sans); border: none; border-radius: 7px; background: transparent; }
 .locate { background: white; box-shadow: inset 0 0 0 1px #fadab0; }
 button:hover:enabled { background: #ffe9cc; }
 button:disabled { opacity: .5; cursor: default; }

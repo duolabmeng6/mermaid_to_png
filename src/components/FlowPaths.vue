@@ -55,7 +55,7 @@ strong { color: #4338ca; background: #e0e7ff; padding: 3px 9px; border-radius: 6
 .steps { flex-wrap: wrap; flex: 1; min-width: 0; color: #94a3b8; }
 .steps span { max-width: 100%; overflow-wrap: anywhere; }
 .steps svg { flex: none; }
-button { background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; text-align: left; overflow-wrap: anywhere; padding: 4px 6px; border: none; border-radius: 5px; }
+button { background: transparent; color: var(--text-secondary); font: inherit; text-align: left; overflow-wrap: anywhere; padding: 4px 6px; border: none; border-radius: 5px; }
 .decision { display: block; color: var(--text-primary); margin: 3px 0; }
 button:hover, button:focus-visible { color: var(--primary-strong); background: #e0e7ff; text-decoration: underline; }
 </style>

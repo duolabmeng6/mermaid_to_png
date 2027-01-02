@@ -376,7 +376,6 @@ input, button { min-width: 0; min-height: 34px; padding: 6px 11px; border-radius
 input { width: 100%; height: 38px; font-size: 13px; font-weight: 400; color: var(--text-primary); }
 input::placeholder { color: #78819b; }
 button, .check, .dav-bar, .heading, .remote-row, .dav-dialog header, .dav-dialog footer, .target, .file-name, .choice { display: flex; gap: 7px; align-items: center; }
-button, .check { cursor: pointer; }
 button { justify-content: center; white-space: nowrap; }
 button:hover:enabled { color: var(--primary-strong); border-color: transparent; background: var(--surface-hover); }
 button:disabled { opacity: .55; cursor: default; }

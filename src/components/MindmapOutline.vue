@@ -65,7 +65,7 @@ function navigate(event: KeyboardEvent, index: number) {
 header { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px 8px 12px; }
 p { margin: 0; padding: 0 12px 10px; color: var(--text-faint); font-size: 11px; line-height: 1.5; }
 button, .leaf-dot { flex: none; display: grid; place-items: center; width: 26px; height: 26px; }
-button { border: 0; border-radius: 6px; padding: 0; background: transparent; color: inherit; cursor: pointer; }
+button { border: 0; border-radius: 6px; padding: 0; background: transparent; color: inherit; }
 [role='treeitem'] {
   display: flex; align-items: center; gap: 3px; padding: 4px 8px; margin: 2px 5px;
   border-radius: 7px; font: 13px/1.45 var(--font-sans); cursor: pointer;

@@ -126,7 +126,7 @@ async function apply(newDocument: boolean, reviewed = false) {
 header, .actions, button, .loading, .actions span { display: flex; align-items: center; gap: 5px; }
 header { padding: 6px 8px; background: var(--surface-soft); border-bottom: var(--line); }
 button, .actions span { font-size: 12px; font-weight: 550; }
-button { justify-content: center; padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); border-radius: 7px; cursor: pointer; }
+button { justify-content: center; padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); border-radius: 7px; }
 button:hover:enabled { color: var(--primary-strong); background: #eef0ff; }
 button:disabled { cursor: default; opacity: .6; }
 button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 4px #18204016; }

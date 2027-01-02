@@ -153,7 +153,7 @@ onMounted(() => choose(props.file))
 .choices, .choices label { display: flex; align-items: center; gap: 6px; }
 .choices { flex-wrap: wrap; margin-top: 4px; gap: 8px 15px; }
 .choices button { margin-left: auto; }
-.choices label { cursor: pointer; min-height: 32px; font-weight: 500; }
+.choices label { min-height: 32px; font-weight: 500; }
 .meta button { padding: 6px 8px; color: var(--primary-strong); border: 0; background: none; border-radius: 7px; font-weight: 600; }
 .meta button:hover:enabled { background: var(--surface-hover); }
 .drop, .photo { min-height: 140px; flex: 1; border-radius: 13px; }

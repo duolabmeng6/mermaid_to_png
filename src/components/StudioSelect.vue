@@ -163,7 +163,7 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
 .select-trigger {
   width: 100%; min-width: 0; height: 38px; gap: 8px; padding: 0 11px; text-align: left;
   border: var(--line-strong); color: var(--text-primary); border-radius: 9px;
-  background: var(--surface); font: 500 13px/1.4 var(--font-sans); cursor: pointer;
+  background: var(--surface); font: 500 13px/1.4 var(--font-sans);
   transition: border-color .14s, box-shadow .14s;
 }
 .select-trigger:enabled:hover { border-color: #b3b4e9; }
@@ -192,7 +192,7 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
 .group-title { gap: 12px; margin: 10px 7px 6px; color: #69728b; font-size: 11px; font-weight: 650; }
 .group-title::after { content: ''; height: 1px; background: #edf0f6; flex: 1; }
 [role=option] {
-  gap: 9px; cursor: pointer; user-select: none; min-height: 35px; padding: 6px 10px; border-radius: 8px;
+  gap: 9px; user-select: none; min-height: 35px; padding: 6px 10px; border-radius: 8px;
   font-variant-numeric: tabular-nums;
 }
 [role=option] svg { flex: none; }

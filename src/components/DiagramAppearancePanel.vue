@@ -131,7 +131,7 @@ async function importSettings(event: Event) {
 .look { margin-bottom: 8px; font-size: 12px; }
 .appearance-panel { flex: 0 0 auto; max-height: 35dvh; overflow: auto; padding: 10px 12px; border-bottom: var(--line); background: white; color: var(--text-secondary); }
 .appearance-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; }
+button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); }
 button:hover:enabled, button[aria-pressed='true'] { background: #eeedff; border-color: #a49ceb; color: #5145bd; }
 button:focus-visible, input:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: not-allowed; }

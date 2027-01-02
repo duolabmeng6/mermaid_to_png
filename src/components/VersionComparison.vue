@@ -53,7 +53,7 @@ const sides = computed(() => props.docs.map((doc, index) => {
 .comparison-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
 .comparison-note :slotted(span) { color: var(--text-secondary); font-size: 12px; }
 button { margin-left: auto; padding: 6px 10px; border: var(--line); border-radius: 8px; color: var(--primary-strong);
-  background: #f2f3ff; cursor: pointer; font: 600 13px var(--font-sans); white-space: nowrap; }
+  background: #f2f3ff; font: 600 13px var(--font-sans); white-space: nowrap; }
 button + button { margin-left: 0; }
 button:hover { border-color: var(--primary); }
 .visual { grid-column: 1 / -1; }

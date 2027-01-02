@@ -142,7 +142,7 @@ main { flex: 1; min-height: 0; display: flex; }
 aside { flex: none; width: 276px; border-right: var(--line); padding: 20px; overflow: auto; }
 .format { color: var(--primary-strong); font-size: 15px; }
 p { margin: 9px 0 18px; line-height: 1.7; }
-label { font-weight: 600; margin: 12px 0; cursor: pointer; }
+label { font-weight: 600; margin: 12px 0; }
 .filename { flex-direction: column; align-items: stretch; margin-bottom: 20px; }
 .filename span { border: var(--line-strong); border-radius: 9px; padding: 8px; }
 .filename input { border: 0; padding: 0; font-size: 14px; flex: 1; min-width: 0; }

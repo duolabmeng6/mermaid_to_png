@@ -109,7 +109,7 @@ nav, label, strong, button:where(:not(.dialog-close)) { display: flex; align-ite
 label { margin-left: auto; border: var(--line); padding: 8px 12px; border-radius: 9px; color: var(--text-muted); }
 label:focus-within { border-color: var(--primary); }
 input { border: none; outline: none; font: inherit; }
-button:where(:not(.dialog-close)) { background: transparent; font: 550 13px var(--font-sans); border: none; color: var(--text-secondary); cursor: pointer; padding: 8px 12px; border-radius: 8px; }
+button:where(:not(.dialog-close)) { background: transparent; font: 550 13px var(--font-sans); border: none; color: var(--text-secondary); padding: 8px 12px; border-radius: 8px; }
 nav button:hover, button[aria-pressed=true] { color: var(--primary-strong); background: #eeefff; }
 nav button { gap: 5px; padding-inline: 9px; }
 nav span { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }

@@ -113,7 +113,7 @@ strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-wid
 input:focus-visible { outline: none; }
 input { color: var(--text-primary); border: none; outline: none; padding: 6px 0; width: 100%; min-width: 0; font: inherit; }
 .instruction { color: #586481; font-size: 12px; }
-button { margin-left: auto; display: flex; align-items: center; gap: 4px; border: none; border-radius: 7px; padding: 7px; color: inherit; background: none; cursor: pointer; }
+button { margin-left: auto; display: flex; align-items: center; gap: 4px; border: none; border-radius: 7px; padding: 7px; color: inherit; background: none; }
 .back-link { margin-left: 0; max-width: 33%; color: #6d28d9; background: #ede9fe; font-weight: 600; }
 .back-link span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 @container (height < 58px) and (width < 850px) { .back-link + .instruction { display: none; } }
@@ -126,7 +126,7 @@ button:hover { background: #e2e7ff; }
 ul { height: var(--list-height); margin: 0; padding: var(--before) 4px 0; list-style: none; overflow: clip; }
 li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 li:has(small) span, small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-[role=option] { display: flex; flex-direction: column; justify-content: center; height: var(--row-height); line-height: 19px; padding: 0 10px; color: var(--text-primary); border-radius: 7px; cursor: pointer; }
+[role=option] { display: flex; flex-direction: column; justify-content: center; height: var(--row-height); line-height: 19px; padding: 0 10px; color: var(--text-primary); border-radius: 7px; }
 [aria-selected=true] { color: #4338ca; background: #eef2ff; }
 small, p { display: block; font-size: 12px; color: var(--text-muted); }
 p { margin: 6px; }

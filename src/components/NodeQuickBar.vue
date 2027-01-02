@@ -113,7 +113,7 @@ watchEffect(cleanup => {
 
 <style scoped>
 .node-quick { visibility:hidden; position:absolute; z-index:4; display:flex; padding:3px; border:1px solid #dae0f0; border-radius:11px; box-shadow:0 4px 16px #19285024; background:white; white-space:nowrap }
-button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; cursor:pointer }
+button { display:flex; align-items:center; gap:3px; border:none; background:transparent; border-radius:7px; color:#475575; padding:5px 5px; font-size:12px; line-height:16px; font-weight:500; }
 .node-quick { max-width:calc(100% - 8px); flex-wrap:wrap; width:max-content }
 .node-quick button:is([title="形状"],[title="颜色"],[title="外观"]) { font-size:0; gap:0; padding-inline:7px }
 .compact button:not(.subflow, .open-page) { font-size:0; gap:0; padding:5px 7px }

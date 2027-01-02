@@ -128,7 +128,7 @@ textarea:focus { outline: 2px solid #e0e7ff; outline-offset: 0; }
 .actions { display: flex; align-items: center; gap: 5px; font: 11px/1.5 var(--font-sans); color: var(--text-faint); }
 .actions span { margin-right: auto; }
 [role=alert] { color: #b2384f; }
-button { padding: 5px 3px; border: 0; border-radius: 6px; cursor: pointer; font: 500 12px/1.4 var(--font-sans); }
+button { padding: 5px 3px; border: 0; border-radius: 6px; font: 500 12px/1.4 var(--font-sans); }
 .words button { background: #f2f4fd; color: #464e80; }
 .actions button { padding-inline: 12px; background: transparent; color: #475575; }
 button:hover { color: #4338ca; background: #e0e7ff; }

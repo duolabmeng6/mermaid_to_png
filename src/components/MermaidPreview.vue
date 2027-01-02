@@ -2623,7 +2623,7 @@ onBeforeUnmount(() => {
 .reset-view-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; flex: none;
   padding: 0 9px; border: var(--line); border-radius: 7px; color: var(--text-secondary);
-  background: var(--surface); font: 500 12px/1 var(--font-sans); cursor: pointer;
+  background: var(--surface); font: 500 12px/1 var(--font-sans);
 }
 .reset-view-button:is(:enabled:hover, [aria-expanded=true]) {
   color: var(--primary-strong); background: #eef0ff; border-color: #c4c5fd;
@@ -2794,7 +2794,6 @@ onBeforeUnmount(() => {
   display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; width: 100%;
   min-height: 34px; padding: 6px 9px; color: var(--text-secondary); border: 0; border-radius: 7px;
   outline: none; background: transparent; font: 500 13px/1.2 var(--font-sans); text-align: left;
-  cursor: pointer;
 }
 .diagram-context-menu__item:enabled:is(:hover, :focus-visible) { color: var(--primary-strong); background: #f2f1ff; }
 .diagram-context-menu__item--danger { color: #b2384f; }
@@ -2862,7 +2861,6 @@ onBeforeUnmount(() => {
 }
 .line-tools button {
   border: none; padding: 5px 7px; font-size: 12px; border-radius: 6px; background: white; color: #4848be;
-  cursor: pointer;
 }
 .line-tools button:hover { background: #eef0ff; }
 .drawing-notice {
@@ -2891,7 +2889,7 @@ onBeforeUnmount(() => {
 .check-list button {
   display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; padding: 12px;
   background: #f6f7fc; color: #344361; border: 1px solid transparent; border-radius: 9px;
-  text-align: left; overflow-wrap: anywhere; cursor: pointer; line-height: 1.6; font-size: 13px;
+  text-align: left; overflow-wrap: anywhere; line-height: 1.6; font-size: 13px;
 }
 .check-list button:is(:hover, :focus-visible) { background: #eef2ff; border-color: #c7d2fe; outline-offset: -2px; }
 .check-list svg { color: #b45309; }

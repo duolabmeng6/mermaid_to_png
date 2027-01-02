@@ -28,7 +28,7 @@ async function toggle() {
 
 <style scoped>
 .more, .file-actions :slotted(button) {
-  display: flex; align-items: center; gap: 9px; cursor: pointer; background: transparent;
+  display: flex; align-items: center; gap: 9px; background: transparent;
   color: var(--text-secondary); border: 0; font: 500 12.5px var(--font-sans); border-radius: 7px;
 }
 .more { justify-content: center; width: 32px; height: 32px; padding: 0; }

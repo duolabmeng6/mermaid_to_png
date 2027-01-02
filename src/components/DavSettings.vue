@@ -251,7 +251,7 @@ p, .privacy, small { font-size: 12px; font-weight: 400; line-height: 1.7; color:
 button, footer, .check, .privacy, .server-title, .identity, .warning, .explain { display: flex; align-items: center; gap: 8px; }
 button {
   font: 550 12.5px var(--font-sans); color: var(--text-secondary); background: var(--surface); border-radius: 8px;
-  border: var(--line-strong); min-height: 36px; padding: 6px 14px; cursor: pointer; flex: none;
+  border: var(--line-strong); min-height: 36px; padding: 6px 14px; flex: none;
 }
 button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
 button:disabled { opacity: .55; cursor: default; }
@@ -275,7 +275,7 @@ input::placeholder { color: #7a8297; }
 .pass { position: relative; }
 .pass input { padding-right: 40px; }
 .eye { padding: 0 7px; min-height: 31px; position: absolute; right: 4px; bottom: 4px; }
-.check { width: fit-content; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
+.check { width: fit-content; font-weight: 500; color: var(--text-secondary); }
 .preferences, .memory { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .preferences { min-height: 26px; }
 .forget { padding: 2px 6px; min-height: 26px; margin-left: auto; color: var(--primary-strong); }
@@ -286,7 +286,7 @@ input::placeholder { color: #7a8297; }
 .memory button { min-height: 31px; padding: 4px 10px; font-size: 12px; }
 .memory .quiet { margin-left: auto; }
 details { font-size: 12px; color: var(--text-muted); border-top: var(--line); padding-top: 14px; }
-summary { cursor: pointer; color: var(--text-secondary); }
+summary { color: var(--text-secondary); }
 .server { display: grid; grid-template-columns: minmax(0, 1fr); margin-bottom: 16px; }
 .server-title svg { flex: none; color: var(--primary-strong); }
 .server-title strong { flex: none; }

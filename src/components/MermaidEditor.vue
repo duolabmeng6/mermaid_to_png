@@ -347,7 +347,7 @@ watch(() => props.modelValue, value => {
 .collapse-button {
   display: flex; gap: 3px; font-size: 12px; justify-content: center; place-items: center; flex: 0 0 30px; width: 30px;
   height: 30px; padding: 0; color: var(--text-secondary); border: var(--line); border-radius: 8px;
-  background: var(--surface); cursor: pointer;
+  background: var(--surface);
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
 .editor-panel:not(.is-collapsed) .collapse-button { flex-basis: auto; width: auto; padding-inline: 7px; }
@@ -368,11 +368,11 @@ watch(() => props.modelValue, value => {
 .example-count { background: #dedfff; padding: 1px 5px; border-radius: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .example-label:hover { background: #e3e4ff; }
 .example-label {
-  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; border: 0; border-radius: 7px; padding: 7px;
+  display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 7px; padding: 7px;
   background: #eeefff; flex: 0 0 auto; color: var(--primary-strong); font-size: 12px; font-weight: 650;
 }
 .example-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.example-button, .text-button { border: 0; color: var(--text-secondary); background: transparent; font: inherit; cursor: pointer; }
+.example-button, .text-button { border: 0; color: var(--text-secondary); background: transparent; font: inherit; }
 .example-button {
   flex: 0 0 auto; padding: 6px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent;
   font-size: 12px; font-weight: 600; transition: 160ms ease;
@@ -418,7 +418,7 @@ watch(() => props.modelValue, value => {
 .error-card > div { min-width: 0; }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 6px; }
 .dialog-actions button { min-height: 28px; font-size: 12px; box-shadow: none; }
-.error-card summary { cursor: pointer; line-height: 24px; }
+.error-card summary { line-height: 24px; }
 .error-card summary:hover { text-decoration: underline; }
 .error-card pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.55 "SFMono-Regular", Consolas, monospace; }
 .editor-footer {
@@ -455,6 +455,6 @@ watch(() => props.modelValue, value => {
 .editor-panel.is-collapsed .render-status { display: none; }
 .editor-panel.is-collapsed .editor-header-actions { order: -1; flex-direction: column; margin-left: 0; }
 .modes { display: flex; padding: 3px; border-radius: 10px; background: #f1f4fa; }
-.modes button { padding: 5px 12px; color: #526080; background: none; border: none; border-radius: 7px; cursor: pointer; font-size: 13px; }
+.modes button { padding: 5px 12px; color: #526080; background: none; border: none; border-radius: 7px; font-size: 13px; }
 .modes button[aria-pressed=true] { background: white; color: var(--primary-strong); box-shadow: 0 1px 4px #29336720; }
 </style>

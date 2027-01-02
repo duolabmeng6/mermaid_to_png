@@ -210,7 +210,7 @@ ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; list-style:
 .thumbnail-card {
   display: block; width: 100%; padding: 5px; overflow: hidden; color: var(--text-primary);
   text-align: left; border: var(--line); border-radius: 10px; background: var(--surface-soft);
-  cursor: pointer; transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
 }
 .thumbnail-card:hover:not(:disabled) { border-color: #cbc9f3; background: #faf9ff; }
 .thumbnail-card.is-active {

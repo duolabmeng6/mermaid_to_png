@@ -9,10 +9,12 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   const preview = dialog.locator('.paper > svg')
   const current = await editor.inputValue()
   await button('表格转流程图').click()
+  assert.equal(await button('选择文件').evaluate(el => getComputedStyle(el).cursor), 'pointer')
   await shot('table-intro')
   await button('试用报销示例').click()
   await preview.waitFor()
   const sample = await input.inputValue()
+  assert.equal(await button('查看源码').evaluate(el => getComputedStyle(el).cursor), 'pointer')
   await shot('table-example')
   // A single-cell correction should never clear the canvas, reset a manual
   // zoom or offer to save a chart while the previous version is still visible.

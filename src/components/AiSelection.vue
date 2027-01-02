@@ -116,7 +116,7 @@ dialog[open] { display: flex; flex-direction: column; }
 .scope, label, .ideas, .chips { display: flex; align-items: center; gap: 8px; }
 main { padding: 18px 22px; overflow: auto; }
 .scope { justify-content: space-between; }
-label, .ideas button { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+label, .ideas button { color: var(--text-secondary); font-size: 13px; }
 .chips, .ideas { flex-wrap: wrap; gap: 6px; }
 .chips { max-height: 100px; overflow: auto; margin: 10px 0 16px; }
 .chips span { background: #f0f2ff; color: #4347aa; font-size: 13px; padding: 3px 9px; border-radius: 6px; overflow-wrap: anywhere; }
@@ -126,7 +126,6 @@ textarea:focus { outline: 3px solid #6668ff1c; border-color: #7e80ea; }
 .ideas button { background: white; border: var(--line-strong); border-radius: 8px; padding: 4px 9px; }
 .ideas button:hover:enabled { background: var(--surface-hover); }
 details { color: var(--primary-strong); margin-top: 16px; font-size: 13px; overflow-wrap: anywhere; }
-summary { cursor: pointer; }
 summary svg { vertical-align: -2px; margin-right: 6px; }
 pre { font-size: 12px; padding: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; color: var(--text-secondary); background: var(--surface-soft); }
 p { color: var(--text-muted); font-size: 12px; margin: 8px 0 0; }

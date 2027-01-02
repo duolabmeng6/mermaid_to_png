@@ -112,7 +112,7 @@ small { display: block; margin-top: 4px; font-size: 12px; color: var(--text-mute
 p { color: var(--text-secondary); font-size: 13px; line-height: 1.65; margin: 12px 0 0; overflow-wrap: anywhere; }
 fieldset { margin: 16px 0 0; border: 0; padding: 0; }
 legend { padding: 0; font-weight: 600; }
-label { cursor: pointer; font-weight: 550; margin-top: 8px; }
+label { font-weight: 550; margin-top: 8px; }
 fieldset label, .optional { border-radius: 10px; border: var(--line); padding: 12px; }
 fieldset label:has(:checked) { border-color: #9390f9; background: #f6f6ff; color: var(--primary-strong); }
 .warning { background: #fff6ef; padding: 10px 12px; margin-top: 12px; border-radius: 10px; }

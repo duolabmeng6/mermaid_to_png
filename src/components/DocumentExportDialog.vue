@@ -37,7 +37,7 @@ header, button { display: flex; align-items: center; justify-content: space-betw
 h3 { margin: 0; font-size: 18px; }
 p, small { color: var(--text-secondary); font-size: 13px; margin: 4px 0; line-height: 1.65; overflow-wrap: anywhere; }
 strong { display: block; margin-top: 12px; color: var(--text-primary); font-size: 15px; }
-button { padding: 6px; border: 0; color: var(--text-secondary); background: transparent; font: inherit; border-radius: 8px; cursor: pointer; }
+button { padding: 6px; border: 0; color: var(--text-secondary); background: transparent; font: inherit; border-radius: 8px; }
 button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 button:hover { background: var(--surface-hover); }
 .choice { text-align: left; padding: 14px; border: var(--line-strong); border-radius: 12px; width: 100%; margin-top: 12px; font-weight: 600; font-size: 14px; }

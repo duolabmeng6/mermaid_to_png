@@ -131,7 +131,7 @@ watch(pair, async (value, _, cleanup) => {
 .summary { min-width: 0; display: grid; gap: 3px; font-size: 12px; }
 .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .group:empty { display: none; }
-.group button { border: 1px solid transparent; cursor: pointer; }
+.group button { border: 1px solid transparent; }
 .group button:hover, .group button[aria-pressed="true"] { border-color: currentColor; }
 .group:last-child button { background: transparent; font-weight: 500; }
 .legend label { flex: none; }
@@ -139,14 +139,14 @@ watch(pair, async (value, _, cleanup) => {
 .added { color: #047857; background: #dcfce7; }
 .removed { color: #be123c; background: #ffe4e6; }
 .changed { color: #a94e0b; background: #ffedd5; }
-label { margin-left: auto; font-size: 12px; cursor: pointer; gap: 4px; }
+label { margin-left: auto; font-size: 12px; gap: 4px; }
 .side { display: grid; grid-template-rows: auto minmax(0,1fr); border-radius: 10px; border: var(--line); overflow: hidden; }
 .side strong { text-align: center; font-size: 12px; padding: 5px; border-bottom: var(--line); }
 .side :deep(.paper g.node) { cursor: pointer; }
 .navigator { font-size: 12px; white-space: nowrap; }
 .description { min-width: 0; flex: 1; padding-block: 4px; overflow: hidden; text-overflow: ellipsis; }
 .description b { margin-right: 5px; }
-.navigator button { display: grid; place-items: center; cursor: pointer; border: var(--line-strong); color: var(--primary-strong);
+.navigator button { display: grid; place-items: center; border: var(--line-strong); color: var(--primary-strong);
   background: white; height: 26px; width: 28px; border-radius: 7px; }
 .navigator button:hover { background: var(--surface-hover); }
 </style>

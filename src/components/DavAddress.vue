@@ -64,7 +64,7 @@ async function copy() {
 }
 button {
   display: flex; align-items: center; justify-content: center; gap: 6px; flex: none;
-  width: 96px; height: 32px; padding: 0; border: 0; border-radius: 7px; cursor: pointer;
+  width: 96px; height: 32px; padding: 0; border: 0; border-radius: 7px;
   background: #eeefff; color: var(--primary-strong); font: 600 12.5px var(--font-sans);
 }
 button:hover { background: #e0e3ff; }

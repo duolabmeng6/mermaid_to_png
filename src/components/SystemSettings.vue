@@ -130,7 +130,7 @@ nav { background: var(--surface-soft); padding: 24px 13px; border-right: var(--l
 h2, header, button, .status, .storage-title, footer { display: flex; align-items: center; gap: 9px; }
 h2 { padding: 0 12px; margin: 0 0 31px; font-size: 17px; }
 h2 svg, .storage-title svg { color: var(--primary-strong); }
-button { font: 550 13px var(--font-sans); color: var(--text-secondary); border: none; border-radius: 9px; background: none; cursor: pointer; }
+button { font: 550 13px var(--font-sans); color: var(--text-secondary); border: none; border-radius: 9px; background: none; }
 nav button { width: 100%; gap: 11px; padding: 12px; margin-bottom: 5px; }
 button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
 button:disabled { opacity: .6; cursor: default; }

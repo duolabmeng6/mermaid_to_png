@@ -123,7 +123,7 @@ p { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.6; }
 [role=img] { border-radius: 10px; border: var(--line); }
 .transparent { background: linear-gradient(100deg, #f5f7fb 50%, #273449 50%); }
 [role=group], [role=group] button, .colors, label { display: flex; gap: 8px; align-items: center; }
-[role=group] button { flex: 1; justify-content: center; padding: 8px; border-radius: 8px; background: #f5f7fb; border: 1px solid transparent; color: #43516c; cursor: pointer; }
+[role=group] button { flex: 1; justify-content: center; padding: 8px; border-radius: 8px; background: #f5f7fb; border: 1px solid transparent; color: #43516c; }
 [role=group] button:hover:enabled, [role=group] button[aria-pressed=true] { color: #5046e5; background: #eef0ff; border-color: #b8b6fc; }
 .colors { justify-content: space-between; }
 .reset { margin-right: auto; }

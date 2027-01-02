@@ -78,7 +78,6 @@ p, pre { margin: 0; }
 label, small { margin-top: 5px; font-weight: 500; }
 pre { background: var(--surface-soft); font: 12px/1.65 monospace; white-space: pre-wrap; }
 .hint, summary { color: var(--text-muted); font-size: 12px; }
-summary, label { cursor: pointer; }
 details { border-top: var(--line); padding: 9px 0; }
 summary { font-weight: 600; }
 </style>

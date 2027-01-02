@@ -84,7 +84,7 @@ small { display: block; margin-top: 3px; color: var(--text-faint); font-size: 11
 button {
   padding: 0 8px; height: 30px; font-size: 12px; font-weight: 550; border-radius: 7px;
   white-space: nowrap; color: var(--text-secondary); border: 1px solid transparent;
-  background: transparent; cursor: pointer;
+  background: transparent;
 }
 button:disabled { opacity: .5; cursor: default; }
 button:hover:enabled { color: var(--primary-strong); background: var(--surface-hover); }

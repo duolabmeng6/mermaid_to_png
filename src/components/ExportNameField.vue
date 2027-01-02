@@ -25,5 +25,5 @@ defineProps<{ suggestion: string; extension: 'png' | 'svg' }>()
 .file-base { display: flex; align-items: center; gap: 5px; border: var(--line-strong); border-radius: 8px; padding: 0 9px; color: var(--text-muted); }
 .file-base:focus-within { border-color: #888af0; box-shadow: 0 0 0 3px #e7e8fd; }
 input { min-width: 0; width: 100%; border: 0; padding: 9px 0; font: inherit; color: var(--text-primary); outline: none; }
-button { cursor: pointer; display: grid; place-items: center; background: transparent; padding: 3px; border: 0; color: var(--primary-strong); }
+button { display: grid; place-items: center; background: transparent; padding: 3px; border: 0; color: var(--primary-strong); }
 </style>

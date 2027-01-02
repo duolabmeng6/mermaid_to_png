@@ -87,7 +87,7 @@ header, footer, button { display:flex; align-items:center; justify-content:space
 header { font-size:19px; margin-bottom:9px }
 p { margin:0 0 10px; color:var(--text-secondary); font-size:12px; line-height:1.6 }
 footer { justify-content:center; gap:16px; margin-top:6px }
-button { border:0; background:transparent; color:var(--text-secondary); cursor:pointer; font:500 12px var(--font-sans); padding:5px; border-radius:8px }
+button { border:0; background:transparent; color:var(--text-secondary); font:500 12px var(--font-sans); padding:5px; border-radius:8px }
 .choices { display:grid; grid-template-columns:repeat(2,1fr); gap:8px }
 .choices button { background:white; border:1px solid #dde4f4; padding:10px; font-size:14px; justify-content:center; font-weight:600 }
 button:hover:enabled { color:var(--primary-strong); background:#ebeaff }
