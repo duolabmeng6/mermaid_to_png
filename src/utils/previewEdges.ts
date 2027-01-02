@@ -24,21 +24,22 @@ export function prepareEditableEdges(diagram: HTMLElement, ids: ReadonlyMap<stri
   const paths = diagram.querySelectorAll<SVGPathElement>('path.flowchart-link[id], g.edge.flowchart-link[data-id] > path:not(.marker):not(.edge-step-highlight)')
   for (const path of paths) {
     if (!path.dataset.id && !path.id) path.dataset.id = path.parentElement?.dataset.id
-    const edge = getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, ids)
+    const edge = getFlowchartEdgeFromDomId(path.dataset.id ?? path.id, ids, path.parentElement?.dataset.ast)
     if (!edge) continue
     const pair = edge.fromNodeId + '\0' + edge.toNodeId
     const group = groups.get(pair) ?? []
     group.push({ path, edge })
     groups.set(pair, group)
   }
-  // Mermaid assigns the first pair suffix 0 and later ones increasing IDs
-  // with gaps. SVG paint order can differ from declaration order.
-  const suffix = (path: SVGPathElement) => Number(/(\d+)$/.exec(path.dataset.id ?? path.id)?.[1])
+  // Paint order can differ from source order. Older SVGs only expose a numeric suffix.
+  const order = ({ path, edge }: { path: SVGPathElement; edge: FlowchartEdge }) =>
+    edge.occurrence ?? Number(/(\d+)$/.exec(path.dataset.id ?? path.id)?.[1])
   for (const group of groups.values()) {
     if (group.length > 1) {
-      group.sort((a, b) => suffix(a.path) - suffix(b.path))
-      if (new Set(group.map(item => suffix(item.path))).size !== group.length) continue
+      group.sort((a, b) => order(a) - order(b))
+      if (new Set(group.map(order)).size !== group.length) continue
     }
+    if (group.some(({ edge }, i) => edge.occurrence !== undefined && edge.occurrence !== i)) continue
     for (const [occurrence, { path, edge }] of group.entries()) {
       edge.occurrence = occurrence
       edge.parallelCount = group.length

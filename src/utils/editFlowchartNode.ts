@@ -55,10 +55,17 @@ export function getFlowchartNodeIdFromDomId(svgId: string, nodeDomId: string): s
 export function getFlowchartEdgeFromDomId<T>(
   edgeDomId: string,
   nodeIds: string[] | ReadonlyMap<string, T | null>,
+  ast?: string,
 ): FlowchartEdge | null {
+  const ids = Array.isArray(nodeIds) ? indexUnique(nodeIds) : nodeIds
+  // A user-supplied edge ID need not encode either endpoint or a sequence number.
+  if (ast?.startsWith('e:')) {
+    const [, fromNodeId, toNodeId, rank] = /^e:([^>#]+)>([^>#]+)(?:#([1-9]\d*))?$/.exec(ast) ?? []
+    if (fromNodeId === toNodeId || !ids.get(fromNodeId) || !ids.get(toNodeId)) return null
+    return { fromNodeId, toNodeId, occurrence: Number(rank ?? 1) - 1 }
+  }
   const body = edgeDomId.match(/(?:^|-)L[_-](.+)[_-]\d+$/)?.[1]
   if (!body) return null
-  const ids = Array.isArray(nodeIds) ? indexUnique(nodeIds) : nodeIds
   let match: FlowchartEdge | null = null
   // IDs themselves can contain either delimiter. Only accept a unique split.
   for (let i = 0; i < body.length; i++) {
@@ -114,7 +121,7 @@ function appendDeclaration(source: string, declaration: string) {
 }
 
 interface FlowNode extends Range { id: string; label: NodeLabelRange }
-interface FlowLink extends Range { arrow: string; label: string }
+interface FlowLink extends Range { arrow: string; label: string; name?: string; referenced?: boolean }
 interface Statement { text: string; offset: number; groups: FlowNode[][]; links: FlowLink[] }
 interface FlowLine extends MermaidSourceLine { statements: Statement[] }
 
@@ -122,6 +129,7 @@ interface FlowLine extends MermaidSourceLine { statements: Statement[] }
 // arrows, comments and semicolons. Keep unsupported statements untouched.
 const identifier = /(?:[\p{L}\p{M}\p{N}_]|-(?![-.]))+/uy
 const suffix = /:::(?:[\w,]|-(?![-.]))+/y
+const edgeName = /([\p{L}\p{M}\p{N}_-]+)@/uy
 const inlineLink = /([<ox]?(?:--|==|-\.))[ \t]+(.+?)[ \t]+([-.=]+[>ox]?)/y
 const simpleLink = /([<ox]?[-.=~]{2,}[>ox]?)(?:[ \t]*\|("(?:\\.|[^"\\])*"|[^|\r\n]*)\|)?/y
 
@@ -158,15 +166,18 @@ function readFlowNode(text: string, start: number): FlowNode | null {
 }
 
 function readFlowLink(text: string, start: number): FlowLink | null {
+  edgeName.lastIndex = start
+  const name = edgeName.exec(text)?.[1]
+  if (name) start = edgeName.lastIndex
   inlineLink.lastIndex = start
   const inline = inlineLink.exec(text)
   if (inline) {
     const arrow = inline[1] + inline[3].slice(inline[3].startsWith('.') ? 1 : 2)
-    return { start, end: inlineLink.lastIndex, arrow, label: decodeLabel(inline[2]) }
+    return { name, start, end: inlineLink.lastIndex, arrow, label: decodeLabel(inline[2]) }
   }
   simpleLink.lastIndex = start
   const plain = simpleLink.exec(text)
-  return plain ? { start, end: simpleLink.lastIndex, arrow: plain[1], label: decodeLabel(plain[2] ?? '') } : null
+  return plain ? { name, start, end: simpleLink.lastIndex, arrow: plain[1], label: decodeLabel(plain[2] ?? '') } : null
 }
 
 function parseStatement(text: string, offset: number): Statement {
@@ -203,6 +214,7 @@ const flowchart = memoizeSource((source: string) => {
   const nodes = new Map<string, { line: FlowLine; range: NodeLabelRange; open: string; repeated: boolean }>()
   const outgoing = new Map<string, FlowLine>()
   const incoming = new Map<string, FlowNode[][]>()
+  const named = new Map<string, FlowLink>()
   let partial = false
   const header = diagramHeader(source)
   const raw = header && FLOWCHART_HEADER_PATTERN.test(header.text) ? scanMermaidSourceLines(source, header) : []
@@ -216,10 +228,25 @@ const flowchart = memoizeSource((source: string) => {
       if (!text) continue
       const statement = parseStatement(text, offset)
       line.statements.push(statement)
-      const { groups } = statement
+      const { groups, links } = statement
+      for (const link of links) if (link.name && !named.has(link.name)) named.set(link.name, link)
+      if (named.size && !groups.length) {
+        const ids = /^(?:style|class|click)\s+(\S+)/.exec(text)?.[1]
+        for (const id of ids?.split(',') ?? []) {
+          const link = named.get(id)
+          if (link) link.referenced = true
+        }
+      }
       if (!groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) partial = true
       for (const [i, group] of groups.entries()) for (const node of group) {
         const { id, label } = node
+        // e1@{animate: true} describes an existing edge. Removing only the
+        // edge would make this declaration appear as a new, unrelated node.
+        const edge = named.get(id)
+        if (edge) {
+          edge.referenced = true
+          continue
+        }
         if (i < groups.length - 1) outgoing.set(id, line)
         if (i) {
           if (!incoming.has(id)) incoming.set(id, [])
@@ -431,7 +458,7 @@ export function deleteFlowchartNodes(source: string, nodeIds: string[]): string 
   for (const line of lines) {
     let changed = false
     const kept: string[] = []
-    for (const { text, groups } of line.statements) {
+    for (const { text, groups, links } of line.statements) {
       if (!groups.length) {
         const directive = text.match(/^((?:style|class|click)\s+)(\S+)(.*)$/)
         if (directive) {
@@ -458,6 +485,7 @@ export function deleteFlowchartNodes(source: string, nodeIds: string[]): string 
           else remaining.push(text.slice(node.start, node.end))
         }
         if (!remaining.length) {
+          if (links[i - 1]?.referenced || links[i]?.referenced) return null
           if (run) kept.push(run)
           run = ''
           continue
@@ -568,7 +596,7 @@ export function deleteFlowchartEdge(
   if (fromNodeId === toNodeId || !isEditableFlowchartNodeId(fromNodeId) || !isEditableFlowchartNodeId(toNodeId)) return null
   const lines = flowchart(source).lines
   const match = findLink(lines, { fromNodeId, toNodeId, occurrence })
-  if (!match) return null
+  if (!match || match.link.referenced) return null
   const { line, statement, text, from, to } = match
   let replacement: string
   if (statement.links.length > 1) {

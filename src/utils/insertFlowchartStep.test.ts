@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { canInsertFlowchartStep, insertionRoutes, updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
+import {
+  deleteFlowchartEdge, deleteFlowchartNode, flowchartStructure, getFlowchartEdgeFromDomId, getFlowchartEdgeLabel,
+  updateFlowchartEdgeLabel, canInsertFlowchartStep, insertionRoutes, updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
 
 const edge = { fromNodeId: 'A', toNodeId: 'B' }
 describe('在指定连线上插入步骤', () => {
+  it('按源码顺序编辑命名的平行线，保留名称、动画和相邻分支的索引样式', () => {
+    const source = 'flowchart TD\n A --> B\n A refund@-.->|复核| B\n refund@{ animate: true }\n B --> C\n linkStyle 1,2 stroke:red'
+    const target = getFlowchartEdgeFromDomId('refund', ['A', 'B', 'C'], 'e:A>B#2')!
+    expect(target).toEqual({ ...edge, occurrence: 1 })
+    expect(getFlowchartEdgeFromDomId('refund', ['A', 'B', 'B'], 'e:A>B#2')).toBeNull()
+    expect(getFlowchartEdgeFromDomId('refund', ['A', 'B'], 'e:A>B#0')).toBeNull()
+    expect(getFlowchartEdgeLabel(source, target)).toBe('复核')
+    expect(updateFlowchartEdgeLabel(source, target, '驳回')).toBe(source.replace('|复核|', '|"驳回"|'))
+    expect(insertFlowchartStep(source, target, '主管审批')?.source).toBe(source
+      .replace('|复核| B', '|复核| newNode1["主管审批"] -.-> B').replace('1,2 stroke', '1,2,3 stroke'))
+    expect([...flowchartStructure(source).labels.keys()]).toEqual(['A', 'B', 'C'])
+    expect(deleteFlowchartEdge(source, 'A', 'B', 1)).toBeNull()
+    expect(deleteFlowchartNode(source, 'A')).toBeNull()
+    expect(deleteFlowchartNode(source.replace('refund@{ animate: true }', 'style refund stroke:red'), 'B')).toBeNull()
+    expect(deleteFlowchartEdge('flowchart TD\n A 退回@--> B', 'A', 'B')).toBe('flowchart TD\n A; B')
+  })
   it('同向边只列出可拆分的路线，保留原始序号、线型和指定形状', () => {
     const source = 'flowchart TD\nA & C --> B\nA <-->|双向| B\nA -.->|补件| B\nA --> A'
     const choices = insertionRoutes(source, 'A')

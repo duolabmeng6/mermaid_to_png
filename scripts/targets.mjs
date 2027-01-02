@@ -278,6 +278,19 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await page.getByRole('button', { name: '定位连线源码' }).click()
   await page.locator('.code-input:focus').waitFor()
   assert.equal(await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), original.split('\n')[1])
+  const named = 'flowchart TD\n A{主管审批} refund@-->|通过| B[打款]\n A -->|备选| B\n A e1@-->|驳回| C[补充资料] --> A\n A back@-.->|其他| B\n A -->|重试| B\n linkStyle 0,4 stroke:red'
+  await load(named)
+  assert.equal(await edges.count(), 6)
+  await page.locator('.diagram .is-edge-label-editable').filter({ hasText: '其他' }).click({ button: 'right' })
+  assert.match(await menu.innerText(), /第 3\/4 条同向连线/)
+  await insert.click()
+  await input.fill('主管复核')
+  await input.press('Enter')
+  await node('newNode1').waitFor()
+  await ready()
+  assert.equal(await editor.inputValue(), named.replace('|其他| B', '|其他| newNode1["主管复核"] -.-> B')
+    .replace('0,4 stroke', '0,4,5 stroke'))
+  assert.equal(await edges.count(), 7)
   // Another unparsed wire can make linkStyle renumbering unsafe even on a simple edge.
   const partial = 'flowchart TD\n A{审核} -->|通过| B[打款]\n A --> 财务.补充[补件] --> A\n linkStyle 0 stroke:red'
   await load(partial)
