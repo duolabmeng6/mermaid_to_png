@@ -63,8 +63,10 @@ const disabled = computed(() => props.busy || (mode.value === 'replace' && !conf
       <div v-else class="warning">
         <p>本地 {{ library.documents.length }} 份文档将被替换，不会移入回收站。
           <template v-if="localDrafts">请先备份 SOP 草稿。</template>
-          <button type="button" class="button link" :disabled="busy" @click="emit('download', true, true, !!localDrafts)">先导出本地副本{{ localDrafts ? '（含 SOP 草稿）' : '' }}</button>
         </p>
+        <button type="button" class="button button--secondary" :disabled="busy" @click="emit('download', true, true, !!localDrafts)">
+          <Download :size="15" />先导出本地副本{{ localDrafts ? '（含 SOP 草稿）' : '' }}
+        </button>
         <p v-if="reviewed && !confirmed" role="alert">文档库已更新，请核对后重新勾选。</p>
         <label><input v-model="confirmed" type="checkbox" :disabled="busy" />我确认替换本地文档</label>
       </div>
@@ -117,5 +119,5 @@ fieldset label:has(:checked) { border-color: #9390f9; background: #f6f6ff; color
 .warning p { margin: 0; color: #914326; }
 .error { color: #b82942; }
 footer { justify-content: flex-end; margin-top: 18px; }
-.link { display: inline; padding: 0; border: 0; color: var(--primary-strong); background: transparent; min-height: 0; }
+.warning button { margin-block: 8px 2px; }
 </style>
