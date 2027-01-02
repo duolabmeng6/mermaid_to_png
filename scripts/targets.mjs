@@ -57,9 +57,16 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   // A zoom can move every obstacle without replacing the SVG. A toolbar
   // kept open across the change must agree with a freshly measured one.
   const quick = page.locator('.node-quick')
+  await page.evaluate(() => {
+    window.mapResizeErrors = []
+    window.addEventListener('error', e => {
+      if (e.message?.includes('ResizeObserver')) window.mapResizeErrors.push(e.message)
+    })
+  })
   await node('Root').click()
   for (const value of ['1', 'fit']) {
     await pick(zoom, value)
+    await page.getByRole('button', { name: '小地图', exact: true }).waitFor({ state: value === 'fit' ? 'hidden' : 'visible' })
     await node('X12').click()
     await quick.waitFor()
     const moved = await quick.boundingBox()
@@ -69,6 +76,7 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
     await quick.waitFor()
     assert.deepEqual(await quick.boundingBox(), moved)
   }
+  assert.deepEqual(await page.evaluate(() => window.mapResizeErrors), [])
   await dismiss()
   await node('Root').click({ button: 'right' })
   assert.ok((await menu.innerText()).includes('编辑节点文字'), await menu.innerText())

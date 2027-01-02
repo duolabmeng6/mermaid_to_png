@@ -2,42 +2,52 @@
 import { ref, watchEffect } from 'vue'
 import { useCanvasNotice } from '../composables/useCanvasNotice'
 import { Map } from '@lucide/vue'
-import { createRasterBlob, getSvgDimensions } from '../utils/exportDiagram'
+import { createRasterBlob } from '../utils/exportDiagram'
+import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 
-const props = defineProps<{ stage: HTMLElement | null; diagram: HTMLElement | null; svg: string; anchor?: Element }>()
+const props = defineProps<{ stage: HTMLElement | null; diagram: HTMLElement | null; preview: RenderedMermaidDiagram; anchor?: Element }>()
 const map = ref<HTMLElement>()
 useCanvasNotice(map, () => props.anchor, 'map')
 const open = ref(false)
 const overflow = ref(false)
 const image = ref('')
 const frame = ref({})
+
+function bounds(stage: HTMLElement, diagram: HTMLElement) {
+  const view = stage.getBoundingClientRect(), { left, top, width, height } = diagram.getBoundingClientRect()
+  return { x: view.left + stage.clientLeft - left, y: view.top + stage.clientTop - top, width, height }
+}
+
 watchEffect(cleanup => {
   const { stage, diagram } = props
   if (!stage || !diagram) return
-  const visible = open.value
-  function measure() {
-    if (!stage || !diagram) return
-    overflow.value = stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1
-    if (!visible) return
-    const box = diagram.getBoundingClientRect()
-    const view = stage.getBoundingClientRect()
-    const x = view.left + stage.clientLeft - box.left, y = view.top + stage.clientTop - box.top
+  const measure = () => {
+    if (!open.value || !overflow.value) return
+    const { x, y, width, height } = bounds(stage, diagram)
     const inset = (offset: number, size: number) => Math.max(0, offset / Math.max(1, size) * 100) + '%'
     frame.value = {
-      left: inset(x, box.width), top: inset(y, box.height),
-      right: inset(box.width - x - stage.clientWidth, box.width),
-      bottom: inset(box.height - y - stage.clientHeight, box.height),
+      left: inset(x, width), top: inset(y, height),
+      right: inset(width - x - stage.clientWidth, width), bottom: inset(height - y - stage.clientHeight, height),
     }
   }
-  const observer = new ResizeObserver(measure)
+  // Showing the map also resizes an obstacle observed by the node toolbar.
+  // Finish the current ResizeObserver delivery before changing its display.
+  let pending = 0
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(pending)
+    pending = requestAnimationFrame(() => {
+      overflow.value = stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1
+      measure()
+    })
+  })
   observer.observe(stage)
   observer.observe(diagram)
-  if (visible) stage.addEventListener('scroll', measure)
-  cleanup(() => { observer.disconnect(); stage.removeEventListener('scroll', measure) })
+  if (open.value) stage.addEventListener('scroll', measure)
+  cleanup(() => { cancelAnimationFrame(pending); observer.disconnect(); stage.removeEventListener('scroll', measure) })
 }, { flush: 'post' })
 watchEffect(cleanup => {
   if (!open.value || !overflow.value) return
-  const url = URL.createObjectURL(createRasterBlob(props.svg, getSvgDimensions(props.svg)))
+  const url = URL.createObjectURL(createRasterBlob(props.preview.svg, props.preview.dimensions))
   image.value = url
   cleanup(() => URL.revokeObjectURL(url))
 })
@@ -46,12 +56,11 @@ function locate(event: MouseEvent) {
   if (!stage || !diagram) return
   const target = event.currentTarget as HTMLElement
   const map = target.getBoundingClientRect()
-  const view = stage.getBoundingClientRect()
-  const box = diagram.getBoundingClientRect()
+  const box = bounds(stage, diagram)
   const x = event.detail ? (event.clientX - map.left - target.clientLeft) / target.clientWidth : .5
   const y = event.detail ? (event.clientY - map.top - target.clientTop) / target.clientHeight : .5
-  stage.scrollBy(box.left + x * box.width - view.left - stage.clientLeft - stage.clientWidth / 2,
-    box.top + y * box.height - view.top - stage.clientTop - stage.clientHeight / 2)
+  stage.scrollBy(x * box.width - box.x - stage.clientWidth / 2,
+    y * box.height - box.y - stage.clientHeight / 2)
 }
 </script>
 
