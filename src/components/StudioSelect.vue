@@ -167,7 +167,6 @@ watch(() => [props.disabled, props.options.length, props.modelValue], () => {
   transition: border-color .14s, box-shadow .14s;
 }
 .select-trigger:enabled:hover { border-color: #b3b4e9; }
-.select-trigger:disabled { opacity: .55; cursor: not-allowed; }
 .select-trigger:is([aria-expanded=true], :focus-visible) {
   outline: none; border-color: #817df5; box-shadow: 0 0 0 3px #6159ed1b;
 }

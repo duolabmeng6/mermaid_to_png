@@ -619,7 +619,7 @@ async function submitAction() {
                           @click="openDocument(recover(doc.id))"><RotateCcw :size="14" />恢复</button>
                         <button v-else type="button" class="purple" :disabled="busy" @click="openDocument(selectDocument(doc.id))">打开</button>
                         <button v-if="!showTrash && !doc.sync && connection && !temporary && normalStatus && (!doc.pendingUpload || connection.account === doc.pendingUpload)" type="button"
-                          class="row-upload" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
+                          class="row-upload" :aria-busy="sync.isBusy(doc.id)" :disabled="busy || !canRequest || sync.isBusy(doc.id)"
                           :title="sync.problem(doc.id) || '上传这一份文档，后续修改自动同步到 ' + connection.base"
                           @click="saveToCloud(doc)"><CloudUpload :size="14" />{{ sync.isBusy(doc.id) ? '保存中…' : sync.problem(doc.id) ? '重试保存' : doc.restoreHint ? '另存至云端' : '保存至云端' }}</button>
                         <FileActions :name="doc.title">
@@ -805,7 +805,6 @@ button, :where(.search, .name-field) input {
   font: 500 12px var(--font-sans);
 }
 button { justify-content: center; gap: 5px; white-space: nowrap; }
-button:disabled { opacity: .5; cursor: not-allowed; }
 button:hover:not(:disabled) { color: var(--primary-strong); background: var(--surface-hover); border-color: transparent; }
 .document-bar > button { height: 34px; padding-inline: 11px; font-size: 13px; border-color: transparent; }
 .document-bar > .create { color: var(--primary-strong); background: #eeefff; font-weight: 600; }

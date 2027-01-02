@@ -63,7 +63,6 @@ button {
   display: flex; align-items: center; gap: 5px; border: 0; border-radius: 8px; padding: 6px 8px;
   color: var(--text-secondary); background: var(--surface-soft); font-size: 11.5px; white-space: nowrap;
 }
-button:disabled { cursor: default; opacity: .6; }
 .attachment.active, .choices [aria-pressed=true] { color: #4c49cb; background: #eeefff; }
 .attachment[aria-expanded=true] svg:last-child { rotate: 180deg; }
 .choices {

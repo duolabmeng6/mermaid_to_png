@@ -109,5 +109,4 @@ function apply(reset = false) {
 .color-field input[type=text] { min-width: 0; padding: 0; border: 0; border-radius: 0; font: 13px ui-monospace, monospace; }
 .color-field input[type=text]:focus-visible { outline: 0; }
 .actions button:first-child { display: inline-flex; align-items: center; gap: 5px; margin-right: auto; border-color: transparent; }
-.actions button:disabled { opacity: .45; cursor: default; }
 </style>

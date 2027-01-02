@@ -71,7 +71,6 @@ onBeforeUnmount(dismiss)
 button { border: var(--line-strong); color: var(--text-secondary); font: 550 12.5px var(--font-sans);
   background: var(--surface); border-radius: 8px; padding: 7px 11px; }
 button:hover:enabled { color: var(--primary-strong); background: var(--surface-hover); }
-button:disabled { opacity: .55; cursor: default; }
 .automatic { border: none; padding: 0; font-size: 13px; }
 .automatic:hover:enabled { background: transparent; }
 label { font-size: 12px; color: var(--text-secondary); }

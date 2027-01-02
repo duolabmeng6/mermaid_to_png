@@ -91,7 +91,6 @@ button { border:0; background:transparent; color:var(--text-secondary); font:500
 .choices { display:grid; grid-template-columns:repeat(2,1fr); gap:8px }
 .choices button { background:white; border:1px solid #dde4f4; padding:10px; font-size:14px; justify-content:center; font-weight:600 }
 button:hover:enabled { color:var(--primary-strong); background:#ebeaff }
-button:disabled { opacity:.6; cursor:default }
 svg { width:17px; height:17px; color:var(--primary-strong) }
 small { font-weight:400; font-size:11px }
 textarea { margin-top:10px; width:100%; border:1px solid #d2d9f6; border-radius:9px; padding:9px; font:13px/1.5 var(--font-sans); resize:vertical }

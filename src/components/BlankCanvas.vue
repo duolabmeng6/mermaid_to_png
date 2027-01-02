@@ -69,6 +69,5 @@ button:hover:enabled { background: #f5f6ff; border-color: #a8aafa; color: var(--
 .line input { min-width: 0; width: min(254px, 25vw); border: var(--line-strong); font: 14px var(--font-sans); }
 .line button { gap: 5px; }
 .create, .create:hover:enabled { background: var(--primary-strong); color: white; }
-.create:disabled { opacity: .5; cursor: default; }
 @media (display-mode: fullscreen) { .assistant { display: none; } }
 </style>

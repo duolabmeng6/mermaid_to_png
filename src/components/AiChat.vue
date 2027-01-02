@@ -409,7 +409,6 @@ h2, h3, p, pre { margin: 0; }
 h2 { font-size: 15px; flex: none; }
 svg { flex: none; }
 button { justify-content: center; border: 0; background: transparent; color: var(--text-secondary); padding: 0; border-radius: 8px; font-size: 12px; }
-button:disabled { cursor: default; opacity: .5; }
 button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
 .icon { width: 30px; height: 30px; flex: none; }
 .new-chat { margin-left: auto; }

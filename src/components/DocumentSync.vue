@@ -24,7 +24,7 @@ const waiting = computed(() => active.value?.pendingUpload)
 const action = computed(() => {
   if (showReconnect.value) return restoring.value ? { label: '重连中…', icon: LoaderCircle } : { label: '立即重连', icon: RefreshCw }
   if (restoring.value) return { label: '连接中…', icon: LoaderCircle }
-  if (saving.value && !link.value) return { label: active.value?.uploadReceipt ? '核对中…' : '上传中…', icon: LoaderCircle }
+  if (saving.value) return { label: link.value ? '同步中…' : active.value?.uploadReceipt ? '核对中…' : '上传中…', icon: LoaderCircle }
   if (waiting.value && !online.value) return { label: '等待联网', icon: Cloud }
   if (waiting.value && !connected.value) return { label: connection.value ? '切换连接' : '重新连接', icon: Cloud }
   if (active.value?.restoreHint) return { label: '另存至云端', icon: CloudUpload }
@@ -88,7 +88,7 @@ function show(action: 'bind' | 'compare') { close(true); emit('show', action) }
 <template>
   <div class="sync-control" @keydown.esc.stop.prevent="close(true)">
     <button type="button" class="cloud-action" :class="{ primary: connected && !link && !active?.restoreHint && online && !showReconnect, attention: conflict || error && !showReconnect }"
-      :disabled="disabled || saving || !canRequest" :title="hint" :aria-description="hint" @click="cloudAction">
+      :disabled="disabled || saving || !canRequest" :aria-busy="action.icon === LoaderCircle" :title="hint" :aria-description="hint" @click="cloudAction">
       <component :is="action.icon" :size="16" aria-hidden="true" :class="{ spinning: action.icon === LoaderCircle }" />{{ action.label }}
     </button>
     <button ref="trigger" type="button" class="save-status" :class="state.kind"
@@ -176,7 +176,6 @@ button {
   min-height: 32px; white-space: nowrap; padding: 6px 8px; border: none; border-radius: 8px; background: transparent;
   color: var(--text-secondary); font: inherit;
 }
-button:disabled { cursor: not-allowed; opacity: .6; }
 button:enabled:hover, .save-status[aria-expanded=true] { background: var(--surface-hover); color: var(--primary-strong); }
 .cloud-action {
   height: 34px; min-width: 111px; padding: 0 11px; justify-content: center;

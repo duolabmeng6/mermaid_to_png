@@ -133,7 +133,6 @@ h2 svg, .storage-title svg { color: var(--primary-strong); }
 button { font: 550 13px var(--font-sans); color: var(--text-secondary); border: none; border-radius: 9px; background: none; }
 nav button { width: 100%; gap: 11px; padding: 12px; margin-bottom: 5px; }
 button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
-button:disabled { opacity: .6; cursor: default; }
 nav button[aria-pressed=true] { color: #4845ca; background: #e9eaff; font-weight: 650; }
 section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 header { padding: 18px 21px 16px 26px; border-bottom: var(--line); gap: 15px; }

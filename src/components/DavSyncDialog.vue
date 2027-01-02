@@ -166,13 +166,13 @@ async function submit() {
             <button type="button" :disabled="busy || !canRequest" @click="confirm = 'local'">只用本机版本</button>
             <button type="button" :disabled="busy || !canRequest" @click="confirm = 'remote'">只用远端版本</button>
           </template>
-          <button type="submit" :class="confirm ? 'danger' : 'primary'" :disabled="busy || !canRequest">
+          <button type="submit" :class="confirm ? 'danger' : 'primary'" :aria-busy="busy" :disabled="busy || !canRequest">
             {{ busy ? '正在核对…' : confirm ? '确认覆盖' + destination : '保留两个版本' }}
           </button>
         </template>
         <template v-else>
           <button type="button" :disabled="busy" @click="dialog?.close()">取消</button>
-          <button type="submit" class="primary" :disabled="busy || (action === 'bind' && (!name.trim() || !canRequest))">
+          <button type="submit" class="primary" :aria-busy="busy && action === 'bind'" :disabled="busy || (action === 'bind' && (!name.trim() || !canRequest))">
             {{ action === 'unlink' ? '解除关联' : busy ? '正在上传并核对…' : cloud ? '保存至云端' : '上传并关联' }}
           </button>
         </template>

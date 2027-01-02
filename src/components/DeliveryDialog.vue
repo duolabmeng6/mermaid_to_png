@@ -136,7 +136,6 @@ nav { background: #f1f4fa; border-radius: 10px; padding: 4px; margin-right: auto
 nav button { font: 600 13px var(--font-sans); border: 0; border-radius: 8px; padding: 7px 14px; color: var(--text-secondary); background: transparent; }
 nav button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 2px 6px #222d5012; }
 nav button:hover:enabled { color: var(--primary-strong); }
-nav button:disabled { opacity: .55; cursor: default; }
 .dialog-close { margin-left: 12px; }
 main { flex: 1; min-height: 0; display: flex; }
 aside { flex: none; width: 276px; border-right: var(--line); padding: 20px; overflow: auto; }

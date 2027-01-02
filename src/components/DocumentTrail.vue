@@ -36,5 +36,4 @@ button { background: transparent; border: 0; border-radius: 7px; color: inherit;
 small { font-size: 12px; }
 button:hover:enabled, .back { background: #eef0ff; color: var(--primary-strong); }
 .back:hover:enabled { background: #e0e4ff; }
-button:disabled { cursor: default; opacity: .6; }
 </style>

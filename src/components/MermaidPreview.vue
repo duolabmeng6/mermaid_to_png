@@ -2041,7 +2041,7 @@ onBeforeUnmount(() => {
           v-if="diagramCount > 1"
           class="button button--secondary batch-download"
           type="button"
-          :disabled="!canExportAll"
+          :disabled="!canExportAll" :aria-busy="exportingType === 'zip'"
           title="打包全部 PNG。超出浏览器限制的图会单独调整，尺寸说明随 ZIP 下载。"
           @pointerenter="emit('prepareZip', 'dwell')" @pointerleave="emit('prepareZip')"
           @focus="($event.target as HTMLElement).matches(':focus-visible') && emit('prepareZip', 'dwell')" @blur="emit('prepareZip')"
@@ -2546,7 +2546,6 @@ onBeforeUnmount(() => {
 .node-tools .node-actions { min-inline-size: 84px; }
 .color-toggle svg:first-child { color: var(--primary-strong); }
 .color-toggle[aria-expanded=true] svg:last-child { rotate: 180deg; }
-.node-actions:disabled, .color-toggle:disabled { opacity: .55; cursor: default; }
 .node-count {
   min-inline-size: 18px; padding-inline: 2px; border-radius: 5px; font-size: 10px; line-height: 18px;
   background: #ebeaff; color: var(--primary-strong);
@@ -2577,7 +2576,7 @@ onBeforeUnmount(() => {
 .preview-header .export-actions > .svg-name {
   position: relative; width: 28px; padding: 0; color: var(--text-muted);
 }
-.export-actions .batch-download:has(.zip-progress) { position: relative; opacity: 1; color: var(--primary-strong); }
+.batch-download[aria-busy=true] { position: relative; color: var(--primary-strong); }
 .batch-download > span { display: inline-flex; align-items: center; justify-content: center; gap: inherit; }
 .batch-download > [aria-hidden=true] { visibility: hidden; }
 .zip-progress { position: absolute; inset: 0; font-variant-numeric: tabular-nums; }
@@ -2805,7 +2804,7 @@ onBeforeUnmount(() => {
 .diagram-context-menu__item:enabled:is(:hover, :focus-visible) { color: var(--primary-strong); background: #f2f1ff; }
 .diagram-context-menu__item--danger { color: #b2384f; }
 .diagram-context-menu__item--danger:enabled:is(:hover, :focus-visible) { color: #9b243c; background: #fff0f2; }
-.diagram-context-menu__item:disabled { color: var(--text-faint); opacity: 0.55; cursor: not-allowed; }
+.diagram-context-menu__item:disabled { color: var(--text-faint); }
 .node-shape-icon { display: block; width: 15px; height: 12px; justify-self: center; border: 1.5px solid currentColor; }
 .node-shape-icon--rounded { border-radius: 5px; }
 .node-shape-icon--diamond { width: 11px; height: 11px; transform: rotate(45deg); }

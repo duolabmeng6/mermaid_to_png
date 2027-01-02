@@ -34,5 +34,4 @@ pre { font-size: 13px; line-height: 1.65; overflow: auto; background: var(--surf
 footer { justify-content: flex-end; margin-top: 18px; }
 button { background: white; border: var(--line); border-radius: 9px; padding: 9px 15px; font: 600 13px var(--font-sans); color: var(--text-secondary); }
 .primary { color: white; background: var(--primary-strong); }
-.primary:disabled { opacity: .5; cursor: default; }
 </style>

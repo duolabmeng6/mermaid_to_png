@@ -90,6 +90,5 @@ dialog { width: min(450px, 94vw); padding: 22px; }
 .switch { display: flex; background: var(--surface-soft); border-radius: 10px; padding: 3px; border: var(--line); }
 .switch button { display: flex; justify-content: center; gap: 6px; flex: 1; border: 0; background: transparent; }
 .switch button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 6px #31446a24; }
-button:disabled { opacity: .55; cursor: default; }
 textarea { resize: vertical; }
 </style>

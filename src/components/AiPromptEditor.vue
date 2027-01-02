@@ -132,7 +132,6 @@ textarea[aria-invalid=true] { border-color: #d6586b; box-shadow: none; }
 button { font: 550 12.5px var(--font-sans); background: white; color: var(--text-secondary);
   border: var(--line-strong); height: 35px; padding: 0 13px; border-radius: 8px; }
 button:hover:enabled { background: var(--surface-hover); }
-button:disabled { opacity: .5; cursor: default; }
 .locate, .reset, .overwrite { border: none; color: var(--primary-strong); height: 29px; padding: 0 7px; }
 .locate span { display: flex; padding-left: 3px; }
 .locate i { width: 13px; height: 13px; border: 1px solid #1e285938; border-radius: 50%; margin-left: -3px; }

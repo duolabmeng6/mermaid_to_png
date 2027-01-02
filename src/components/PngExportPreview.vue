@@ -298,7 +298,6 @@ defineExpose({ open })
 .png-check-button, button, a { box-sizing: border-box; min-height: 34px; padding: 8px 12px; border: var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .png-check-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: white; background: var(--primary-strong); border-color: var(--primary-strong); }
 .png-check-button:hover:not(:disabled) { background: #4342ba; }
-button:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, a:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
 .png-preview-dialog {
   width: min(1100px, calc(100vw - 48px));

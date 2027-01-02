@@ -35,5 +35,4 @@ span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 button { padding: 6px; display: flex; gap: 5px; align-items: center; color: inherit; font: 600 12px var(--font-sans); border: none; border-radius: 7px; background: transparent; }
 .locate { background: white; box-shadow: inset 0 0 0 1px #fadab0; }
 button:hover:enabled { background: #ffe9cc; }
-button:disabled { opacity: .5; cursor: default; }
 </style>

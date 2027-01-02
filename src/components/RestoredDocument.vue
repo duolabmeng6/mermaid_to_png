@@ -54,5 +54,4 @@ span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; 
 button { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 550; border-radius: 7px; padding: 7px 12px; }
 .review { display: flex; gap: 6px; align-items: center; color: var(--primary-strong); background: #eaeaff; }
 button:hover:enabled { background: #e0e4ff; }
-button:disabled { opacity: .65; cursor: default; }
 </style>

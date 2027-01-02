@@ -122,6 +122,5 @@ button { display:flex; align-items:center; gap:3px; border:none; background:tran
 .port { cursor:crosshair; background:#e5f5ff; color:#15689c; touch-action:none }
 .open-page, .add-child { color:var(--primary-strong); background:#f3f4ff }
 button:hover,button:focus-visible { background:#eef0ff; color:#5046e5 }
-button:disabled { opacity:.45; cursor:default }
 svg { width:15px; height:15px }
 </style>

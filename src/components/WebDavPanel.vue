@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
       <span class="symbol"><Cloud :size="30" /></span>
       <h4>WebDAV 暂时不可用</h4>
       <p>本地文档可继续编辑。{{ retryText }}</p>
-      <button type="button" class="primary" :disabled="!canRequest" @click="directory.retryNow">
+      <button type="button" class="primary" :disabled="!canRequest" :aria-busy="restoring" @click="directory.retryNow">
         <RefreshCw :size="15" :class="{ spinning: restoring }" />立即重连
       </button>
       <button type="button" class="quiet" @click="emit('settings')">重连设置</button>
@@ -212,10 +212,10 @@ onBeforeUnmount(() => {
           <Search :size="16" aria-hidden="true" />
           <input ref="search" v-model="query" type="search" aria-label="搜索远端文件" placeholder="搜索文档标题或文件名" />
         </label>
-        <button v-if="retrying" type="button" class="quiet" :disabled="blocked || !canRequest" @click="directory.retryNow">
+        <button v-if="retrying" type="button" class="quiet" :disabled="blocked || !canRequest" :aria-busy="restoring" @click="directory.retryNow">
           <RefreshCw :size="14" :class="{ spinning: restoring }" />立即重连
         </button>
-        <button v-else type="button" class="quiet" aria-label="刷新" :disabled="blocked || refreshing || !canRequest" @click="notice = ''; refresh()">
+        <button v-else type="button" class="quiet" aria-label="刷新" :aria-busy="refreshing" :disabled="blocked || refreshing || !canRequest" @click="notice = ''; refresh()">
           <RefreshCw :size="14" :class="{ spinning: refreshing }" />{{ refreshing ? '刷新中' : '刷新' }}
         </button>
         <button type="button" :disabled="blocked || !canRequest" @click="show('upload')"><Upload :size="15" />上传备份</button>
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
             <button v-if="selected.kind === 'library'" type="button" :disabled="blocked" @click="download(selected)"><Download :size="14" />先下载副本</button>
             <button type="submit" class="destructive" :disabled="blocked || !canRequest || typedName + extension !== deletion.name">直接删除远端文件</button>
           </template>
-          <button v-else type="submit" :class="action === 'remove' ? 'destructive' : 'primary'" :disabled="blocked || !canRequest">
+          <button v-else type="submit" :class="action === 'remove' ? 'destructive' : 'primary'" :aria-busy="pending" :disabled="blocked || !canRequest">
             {{ pending ? '正在处理…' : action === 'remove' ? '确认删除' : action === 'update' ? '确认更新' : '上传' }}
           </button>
         </footer>
@@ -378,7 +378,6 @@ input::placeholder { color: #78819b; }
 button, .check, .dav-bar, .heading, .remote-row, .dav-dialog header, .dav-dialog footer, .target, .file-name, .choice { display: flex; gap: 7px; align-items: center; }
 button { justify-content: center; white-space: nowrap; }
 button:hover:enabled { color: var(--primary-strong); border-color: transparent; background: var(--surface-hover); }
-button:disabled { opacity: .55; cursor: default; }
 .quiet { background: transparent; border: 0; padding-inline: 8px; }
 .primary { color: white; background: var(--primary-strong); border-color: transparent; }
 .primary:hover:enabled { background: #423eba; color: white; }

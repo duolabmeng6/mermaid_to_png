@@ -60,5 +60,4 @@ async function lookup() {
 <style scoped>
 .lookup { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; color: var(--text-muted); font: 12px var(--font-sans); background: var(--surface-soft); }
 .lookup button { padding: 4px 7px; border-radius: 6px; border: none; background: #eeefff; color: var(--primary-strong); font: inherit; }
-.lookup button:disabled { opacity: .6; cursor: default; }
 </style>

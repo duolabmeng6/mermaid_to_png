@@ -107,7 +107,16 @@ try {
   const slow = pauseNext('PUT')
   await cloud.click()
   await slow.reached()
-  assert.ok(await cloud.isDisabled())
+  const working = async title => {
+    assert.ok(await cloud.isDisabled())
+    assert.equal(await cloud.getAttribute('aria-busy'), 'true')
+    assert.equal((await cloud.innerText()).trim(), title)
+    assert.deepEqual(await cloud.evaluate(el => {
+      const style = getComputedStyle(el)
+      return [style.opacity, style.cursor]
+    }), ['1', 'progress'])
+  }
+  await working('上传中…')
   await checkPicker('订单/退款', '正在保存至云端')
   await checkLayout()
   await shot('cloud-saving', page.locator('.document-bar'))
@@ -138,8 +147,14 @@ try {
   await page.keyboard.press('Escape')
   await editor.fill(draft)
   await status('待同步')
+  const heldSync = pauseNext('PUT')
   await click('立即同步')
+  await heldSync.reached()
+  try {
+    await working('同步中…')
+  } finally { heldSync.release() }
   await synced()
+  assert.equal(await cloud.getAttribute('aria-busy'), 'false')
   assert.equal(read(name).code, draft)
   assert.equal((await selected()).sync.auto, false)
 

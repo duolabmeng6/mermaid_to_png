@@ -92,7 +92,7 @@ function disconnect() {
           <strong>{{ retryText }}</strong>
           <p>{{ online ? retryReason : '网络已断开。本地文档可继续编辑。' }}</p>
         </div>
-        <button v-if="connection" type="button" :disabled="!canRequest" @click="directory.retryNow">
+        <button v-if="connection" type="button" :disabled="!canRequest" :aria-busy="restoring" @click="directory.retryNow">
           <RefreshCw :size="14" :class="{ spinning: restoring }" />立即重连
         </button>
       </div>
@@ -212,7 +212,7 @@ function disconnect() {
     </div>
     <footer v-if="!connection && retrying">
       <button type="button" @click="disconnect">暂停重连</button>
-      <button type="button" class="primary" :disabled="!canRequest" @click="directory.retryNow">
+      <button type="button" class="primary" :disabled="!canRequest" :aria-busy="restoring" @click="directory.retryNow">
         <RefreshCw :size="15" :class="{ spinning: restoring }" />立即重连
       </button>
     </footer>
@@ -221,7 +221,7 @@ function disconnect() {
       <button v-else-if="link" type="button" class="quiet unlink" :disabled="blocked" @click="emit('navigate', 'unlink')">
         <Link2Off :size="14" />解除关联
       </button>
-      <button type="submit" class="primary" :disabled="pending || !online || !login.base.trim()">
+      <button type="submit" class="primary" :aria-busy="pending" :disabled="pending || !online || !login.base.trim()">
         <LoaderCircle v-if="pending" :size="15" class="spinning" /><Cloud v-else :size="16" />
         {{ pending ? '正在连接…' : '连接 WebDAV' }}
       </button>
@@ -254,7 +254,6 @@ button {
   border: var(--line-strong); min-height: 36px; padding: 6px 14px; flex: none;
 }
 button:hover:enabled { background: var(--surface-hover); color: var(--primary-strong); }
-button:disabled { opacity: .55; cursor: default; }
 .quiet { background: none; border-color: transparent; }
 .explain, .server { padding: 14px 16px; background: var(--surface-soft); border-radius: 12px; gap: 10px; }
 .explain { align-items: flex-start; margin-bottom: 23px; }

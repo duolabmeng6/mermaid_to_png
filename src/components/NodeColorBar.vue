@@ -86,7 +86,6 @@ button {
   white-space: nowrap; color: var(--text-secondary); border: 1px solid transparent;
   background: transparent;
 }
-button:disabled { opacity: .5; cursor: default; }
 button:hover:enabled { color: var(--primary-strong); background: var(--surface-hover); }
 button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .swatch { width: 32px; font: 600 13px/1 system-ui, sans-serif; padding: 0; }

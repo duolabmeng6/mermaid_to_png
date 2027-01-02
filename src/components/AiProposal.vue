@@ -128,7 +128,6 @@ header { padding: 6px 8px; background: var(--surface-soft); border-bottom: var(-
 button, .actions span { font-size: 12px; font-weight: 550; }
 button { justify-content: center; padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); border-radius: 7px; }
 button:hover:enabled { color: var(--primary-strong); background: #eef0ff; }
-button:disabled { cursor: default; opacity: .6; }
 button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 4px #18204016; }
 .copy { margin-left: auto; }
 button.image { display: block; width: 100%; height: 186px; padding: 9px 12px; cursor: zoom-in; border-radius: 0; }

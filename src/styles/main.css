@@ -63,7 +63,8 @@ dialog::backdrop { background: rgb(18 25 50 / 48%); overflow: hidden; }
 button, select, textarea { font-family: inherit; }
 :where(button:enabled, summary, [role=option], input[type=color]:enabled,
   label:has(> input:is([type=checkbox], [type=radio]):enabled)) { cursor: pointer; }
-:where(button:disabled) { cursor: not-allowed; }
+:where(button:disabled) { cursor: not-allowed; opacity: .55; }
+button:disabled[aria-busy=true] { cursor: progress; opacity: 1; }
 
 /* Shared dialog frame. Only direct children participate, embedded previews keep their controls. */
 dialog.tool-dialog { padding: 0; white-space: normal; }
@@ -85,7 +86,6 @@ button.button, .dialog-actions > button {
   padding: 0 10px; border: 1px solid transparent; border-radius: 9px; font: 550 13px/1 var(--font-sans);
   transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
-button.button:disabled, .dialog-actions > button:disabled, button.dialog-close:disabled { opacity: .46; cursor: not-allowed; }
 button.button--secondary, .dialog-actions > button:where(:not(.primary, .danger)) {
   color: var(--text-secondary); border-color: var(--border-strong); background: var(--surface);
   box-shadow: 0 1px 2px rgb(25 31 58 / 4%);

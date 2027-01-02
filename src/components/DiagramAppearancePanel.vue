@@ -134,7 +134,6 @@ async function importSettings(event: Event) {
 button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); color: var(--text-secondary); font: 600 12px var(--font-sans); }
 button:hover:enabled, button[aria-pressed='true'] { background: #eeedff; border-color: #a49ceb; color: #5145bd; }
 button:focus-visible, input:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
-button:disabled { opacity: .5; cursor: not-allowed; }
 .appearance-files { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
 .appearance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; margin-top: 9px; }
 .appearance-field { display: grid; align-content: start; gap: 4px; font-size: 12px; font-weight: 650; }

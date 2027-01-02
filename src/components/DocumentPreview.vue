@@ -89,7 +89,6 @@ h4, .caption { margin: 0; white-space: nowrap; text-overflow: ellipsis; overflow
 h4 { font-size: 18px; }
 .switch { flex: none; gap: 2px; background: var(--surface-hover); padding: 3px; border-radius: 9px; }
 button { padding: 7px 11px; border-radius: 7px; color: var(--text-secondary); border: none; background: transparent; font: 600 13px var(--font-sans); }
-button:disabled { opacity: .4; cursor: not-allowed; }
 button:hover:enabled { color: var(--primary-strong); background: #eeefff; }
 button[aria-pressed=true] { color: var(--primary-strong); background: white; box-shadow: 0 1px 4px #28325221; }
 p, .controls, .viewport { font-size: 12px; color: var(--text-muted); }

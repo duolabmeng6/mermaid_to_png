@@ -32,6 +32,5 @@ p { margin:0; font-size:13px; color:var(--text-secondary) }
 button { padding:9px 14px; font:600 13px var(--font-sans); color:var(--text-secondary); background:white; border:var(--line); border-radius:9px; }
 button:first-child { margin-right:auto }
 .use { background:var(--primary-strong); color:white }
-button:disabled { opacity:.5; cursor:default }
 button:hover:enabled { border-color:var(--primary-strong) }
 </style>

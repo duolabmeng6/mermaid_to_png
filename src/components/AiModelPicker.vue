@@ -79,7 +79,7 @@ function navigate(event: KeyboardEvent) {
         </li>
       </ul>
     </div>
-    <button class="refresh" type="button" title="从当前接口获取模型列表" :disabled="loading" @click="emit('refresh')">
+    <button class="refresh" type="button" title="从当前接口获取模型列表" :disabled="loading" :aria-busy="loading" @click="emit('refresh')">
       <LoaderCircle v-if="loading" :size="15" class="spinning" /><RefreshCw v-else :size="14" />获取模型
     </button>
   </div>
@@ -93,7 +93,6 @@ button { justify-content: center; border: 0; border-radius: 7px; background: tra
 button:hover:enabled, li.highlighted { background: var(--surface-hover); }
 .model-field button { position: absolute; right: 4px; top: 4px; width: 30px; height: 30px; }
 .refresh { border: var(--line-strong); height: 38px; padding-inline: 12px; font-size: 12.5px; font-weight: 550; }
-.refresh:disabled { cursor: wait; }
 ul { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 186px; overflow-y: auto; margin: 0; padding: 5px; border: var(--line-strong); border-radius: 10px; background: white; box-shadow: 0 8px 25px #101b3824; scrollbar-width: thin; z-index: 2; }
 li { justify-content: space-between; padding: 8px; border-radius: 6px; color: var(--text-secondary); font-size: 13px; }
 li span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
