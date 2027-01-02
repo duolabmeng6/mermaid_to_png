@@ -35,7 +35,7 @@ import {
 import { useCanvasNotice } from '../composables/useCanvasNotice'
 import type { RenderedMermaidDiagram } from '../composables/useMermaidRenderer'
 import type { ExportBackground } from '../types/diagram'
-import { previewTextEdit, type TextEdit } from '../utils/previewText'
+import type { TextEdit } from '../utils/previewText'
 import { branchPaths, decisionTools, reviewFlow, type BranchPath, type FlowIssue } from '../utils/flowReview'
 import { lineAtOffset, previewSourceLine, sourceSpan } from '../utils/previewSource'
 import { edgeAtPointer, findEditableEdge, getEditableEdge, prepareEditableEdges, type EdgeTarget } from '../utils/previewEdges'
@@ -1207,7 +1207,7 @@ function editPreviewLabel(event: MouseEvent | KeyboardEvent, node = getEditableN
   if (!(event instanceof MouseEvent) || props.draftNode || props.isExporting) return
   const hit = event.target === previewStage.value ? document.elementFromPoint(event.clientX, event.clientY) : event.target
   if (!(hit instanceof Element) || !diagramElement.value?.contains(hit)) return
-  const text = previewTextEdit(props.activeDiagramCode, event, hit, sourceSpan(hit, props.preview?.ranges))
+  const text = props.preview?.editText?.(props.activeDiagramCode, event, hit, sourceSpan(hit, props.preview.ranges))
   if (text) {
     event.preventDefault()
     openNodeLabelEditor('', text)

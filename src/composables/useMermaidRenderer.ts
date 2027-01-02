@@ -27,6 +27,7 @@ interface Diagram {
   dimensions: DiagramDimensions
   positions?: Position[]
   ranges?: ReadonlyMap<string, SourceSpan>
+  editText?: typeof import('../utils/previewText').previewTextEdit
 }
 export type RenderedMermaidDiagram = Diagram & { exportSvg: string }
 type Template = Diagram & { id: string }
@@ -80,7 +81,8 @@ function materialize(template: Template, mounted: boolean): RenderedMermaidDiagr
   // Blob thumbnails and exports are isolated. Keep the original bytes for
   // PNG reuse across visits to a diagram, even when its live ID changes.
   const svg = mounted ? template.svg.replaceAll(template.id, nextId()) : template.svg
-  return { svg, exportSvg: template.svg, ranges: template.ranges, positions: template.positions, dimensions: { ...template.dimensions } }
+  const { editText, ranges, positions, dimensions } = template
+  return { svg, exportSvg: template.svg, editText, ranges, positions, dimensions: { ...dimensions } }
 }
 
 export async function renderMermaidDiagram(
@@ -201,12 +203,12 @@ async function renderDiagram(
   const indigo = selectedPreset.group === 'indigo'
   const fontFamily = indigo ? 'Arimo, Arial, "Liberation Sans", Helvetica, ' + FONT_FAMILY : FONT_FAMILY
   if (/^json\b/i.test(source)) {
-    const { jsonDiagram } = await import('../utils/jsonDiagram')
+    const { jsonDiagram, editText } = await import('../utils/jsonDiagram')
     const json = jsonDiagram(source, id, isDarkMermaidTheme(selectedTheme), indigo ? selectedPreset.palette : undefined)
-    if (json) return { id, svg: json, dimensions: getSvgDimensions(json) }
+    if (json) return { id, editText, svg: json, dimensions: getSvgDimensions(json) }
   }
   engine ??= await import('../utils/mermaidEngine')
-  const { radialLayout } = engine
+  const { radialLayout, editText } = engine
   const appearance = getAppearanceConfig(nodeSizing)
   const flow = isFlowchartSource(source)
   // These document formats have their own routing and lane decorations.
@@ -231,7 +233,7 @@ async function renderDiagram(
     flowchart: { useMaxWidth: true, ...appearance.flowchart },
     sequence: { useMaxWidth: true },
   }, radial ? (graph, tree) => radialLayout(graph, source, radial, tree) : undefined)
-  return { id, svg, ranges, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
+  return { id, svg, editText, ranges, positions: radial?.positions, dimensions: getSvgDimensions(svg) }
 }
 
 function formatMermaidError(error: unknown): string {

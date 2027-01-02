@@ -102,3 +102,26 @@ export function jsonDiagram(source: string, id: string, dark: boolean, palette?:
   draw(root, 14, 14, 0)
   return `<svg xmlns="http://www.w3.org/2000/svg" id="${id}" viewBox="0 0 ${right + 14} ${root.span + 28}" font-family="Arial, sans-serif" font-size="14">${parts.join('')}</svg>`
 }
+
+export function jsonValueEdit(source: string, range: string) {
+  const [start, size] = range.split(':').map(Number)
+  const raw = source.slice(start, start + size)
+  const jsonType = raw.startsWith('"') ? 'string' : /^(true|false)$/.test(raw) ? 'boolean' : 'number'
+  if (!raw || raw === 'null') return
+  const label = jsonType === 'string' ? JSON.parse(raw) as string : raw
+  return { label, jsonType, apply(value: string) {
+    if (jsonType === 'string') value = JSON.stringify(value)
+    else if (jsonType === 'boolean') {
+      value = value === '是' ? 'true' : value === '否' ? 'false' : value.toLowerCase()
+      if (value !== 'true' && value !== 'false') return null
+    } else if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) return null
+    return source.slice(0, start) + value + source.slice(start + size)
+  } } as const
+}
+
+export function editText(source: string, _event: MouseEvent, hit: Element) {
+  const anchor = hit.closest('text[data-json-value]')
+  if (!anchor || anchor.closest('a')) return
+  const edit = jsonValueEdit(source, anchor.getAttribute('data-json-value')!)
+  return edit && { original: source, anchor, ...edit }
+}

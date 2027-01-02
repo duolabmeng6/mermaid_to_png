@@ -98,29 +98,9 @@ export function literalEdit(row: string, label: string, diagram: string) {
   }
 }
 
-export function jsonValueEdit(source: string, range: string) {
-  const [start, size] = range.split(':').map(Number)
-  const raw = source.slice(start, start + size)
-  const jsonType = raw.startsWith('"') ? 'string' : /^(true|false)$/.test(raw) ? 'boolean' : 'number'
-  if (!raw || raw === 'null') return
-  const label = jsonType === 'string' ? JSON.parse(raw) as string : raw
-  return { label, jsonType, apply(value: string) {
-    if (jsonType === 'string') value = JSON.stringify(value)
-    else if (jsonType === 'boolean') {
-      value = value === '是' ? 'true' : value === '否' ? 'false' : value.toLowerCase()
-      if (value !== 'true' && value !== 'false') return null
-    } else if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) return null
-    return source.slice(0, start) + value + source.slice(start + size)
-  } } as const
-}
-
 export function previewTextEdit(source: string, event: MouseEvent, hit: Element, span?: SourceSpan): TextEdit | undefined {
   const anchor = hit.closest('text, foreignObject')
   if (!anchor || !anchor.closest('.diagram svg') || anchor.closest('a')) return
-  if (/^json\s/i.test(source)) {
-    const edit = jsonValueEdit(source, anchor.getAttribute('data-json-value') ?? '')
-    return edit && { original: source, anchor, ...edit }
-  }
   const label = anchor.textContent?.trim()
   if (!label) return
   if (span?.symbols && anchor.matches('.commit-label, .wardley-node-label')) {

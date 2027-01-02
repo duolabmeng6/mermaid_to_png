@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
-import { jsonValueEdit } from './previewText'
-import { jsonDiagram } from './jsonDiagram'
+import { jsonDiagram, jsonValueEdit } from './jsonDiagram'
 import { extractMermaidBlocks } from './extractMermaidBlocks'
 
 const draw = (body: string) => jsonDiagram('json\n' + body, 'test', false)!

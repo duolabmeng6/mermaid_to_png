@@ -1,4 +1,4 @@
-import { downloadFrom, studio } from './studio.mjs'
+import { downloadFrom, reloadSaved, studio } from './studio.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
@@ -12,6 +12,13 @@ await studio(async ({ page, editor, load, button, exportSvg, inline, ready, shot
   await button('回到原稿').click()
   const sample = '# 报销记录\n~~~mermaid\njson\n{"发票": [480, 480], "提交": true, "说明": "报销"}\n~~~\n附注 480'
   await load(sample)
+  // Reloading a JSON-only document must keep both drawing and editing local
+  // to its renderer, even after invalid input, undo and image export.
+  const engines = []
+  page.on('request', request => {
+    if (/\/(?:mermaidEngine\.ts|mermaid-default-[\w-]+\.js)(?:\?|$)/.test(request.url())) engines.push(request.url())
+  })
+  await reloadSaved(page, sample)
   const value = (name, index = 0) => page.locator('.diagram text').filter({ hasText: name }).nth(index)
   await value(/^480$/, 1).dblclick()
   await inline.fill('480元')
@@ -53,5 +60,6 @@ await studio(async ({ page, editor, load, button, exportSvg, inline, ready, shot
   const link = page.locator('.png-preview-dialog[open] a[download]')
   const file = await downloadFrom(link)
   assert.equal((await readFile(await file.path())).toString('hex', 0, 8), '89504e470d0a1a0a')
-  console.log('JSON gallery, linked source, SVG and PNG OK')
+  assert.deepEqual(engines, [], 'JSON-only editing does not need Mermaid')
+  console.log('JSON gallery, independent reload and editing, linked source, SVG and PNG OK')
 })
