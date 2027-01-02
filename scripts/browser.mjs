@@ -285,6 +285,10 @@ try {
       .evaluateAll((images) => Promise.all(images.map((img) => img.decode())))
     const clipped = await page.evaluate(() => {
       const failures = []
+      const name = document.querySelector('.export-actions .svg-name')
+      const target = name.getBoundingClientRect()
+      if (target.width < 28 || name.previousElementSibling.getBoundingClientRect().right > target.left)
+        failures.push('SVG download and filename buttons')
       for (const element of document.querySelectorAll(
         'html, .app-header, .panel-title-wrap, .panel-header, .example-list, .settings-bar, .export-actions, .document-bar, .thumbnail-list, .appearance-panel',
       )) {
@@ -325,6 +329,8 @@ try {
     [1440, 900],
     [1920, 1080],
   ]
+  // Check the transitions from compact to labelled actions with ZIP visible.
+  for (const width of [1472, 1576, 1840, 1928, 2080]) await desktop(width, 900)
   for (const [width, height] of sizes) {
     await desktop(width, height)
     assert.equal(await page.locator('.export-actions button:not(.rehearse):visible').count(), 8)

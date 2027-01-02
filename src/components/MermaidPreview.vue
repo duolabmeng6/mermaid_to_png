@@ -2559,7 +2559,7 @@ onBeforeUnmount(() => {
 .preview-header .panel-title-wrap { flex: none; gap: 7px; }
 .export-actions > :is(.button, .diagram-kind-label) { flex: none; white-space: nowrap; }
 
-@container (width < 800px) {
+@container (width < 860px) {
   .preview-header:has(.batch-download) .panel-icon { display: none; }
   .preview-header:has(.batch-download) .finish svg { display: none; }
   .export-actions > :is(.button, .diagram-kind-label) { padding-inline: 5px; gap: 4px; font-size: 12px; }
@@ -2572,7 +2572,10 @@ onBeforeUnmount(() => {
 }
 
 .preview-header .export-actions > .svg-name {
-  margin-left: -5px; padding: 0 3px; border-radius: 5px; color: var(--text-muted);
+  position: relative; width: 28px; padding: 0; color: var(--text-muted);
+}
+.svg-name::before {
+  position: absolute; left: -2px; height: 16px; content: ''; border-left: 1px solid var(--border);
 }
 .export-title { width: min(410px, 90vw); padding: 22px; color: var(--text-secondary); font: 13px/1.6 var(--font-sans); }
 .export-title h3 { margin: 0 0 16px; font-size: 17px; color: var(--text-primary); }
@@ -2657,19 +2660,21 @@ onBeforeUnmount(() => {
 @container (width < 1160px) {
   .view-controls { flex: 1 0 100%; }
   .view-controls .node-search { margin-left: auto; width: 202px; }
+  .output-size svg, .selection-hint span:first-child { display: none; }
+}
+@container (width < 1230px) {
   .preview-identity { flex-direction: column; align-items: flex-start; gap: 1px; }
   .preview-identity .panel-title { line-height: 19px; }
   .output-size { font-size: 10.5px; line-height: 14px; }
-  .output-size svg, .selection-hint span:first-child { display: none; }
 }
 
-@container (width < 1010px) {
+@container (width < 1060px) {
   .preview-header .export-actions > :is(.sort-mode-button, .connection-mode-button, .button--fullscreen) {
     font-size: 0; gap: 0; width: 32px; padding: 0;
   }
 }
 
-@container (770px <= width < 1010px) {
+@container (770px <= width < 1060px) {
   .preview-header .export-actions:not(:has(.batch-download)) > :is(.sort-mode-button, .connection-mode-button) {
     font-size: 12px; gap: 4px; width: auto; padding-inline: 5px;
   }
