@@ -1,3 +1,4 @@
+import { fileTime } from './documentTime'
 import PngWorker from './png.worker?worker&inline'
 import { metadataId } from './editableImage'
 import { Zip, ZipPassThrough } from 'fflate'
@@ -99,16 +100,7 @@ export function prepareSvgForXmlParsing(svgSource: string): string {
 }
 
 export function createDownloadName(extension: 'png' | 'svg' | 'zip', now = new Date()): string {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  const stamp = [
-    now.getFullYear(),
-    pad(now.getMonth() + 1),
-    pad(now.getDate()),
-    '-',
-    pad(now.getHours()),
-    pad(now.getMinutes()),
-    pad(now.getSeconds()),
-  ].join('')
+  const stamp = fileTime(now, true)
   return `mermaid-${stamp}.${extension}`
 }
 

@@ -3,6 +3,7 @@ import { computed, inject, nextTick, ref } from 'vue'
 import { Check, ChevronRight, FileText, Link2, Link2Off, Plus, Search, X } from '@lucide/vue'
 import { workDocumentsKey } from '../composables/useWorkDocuments'
 import { diagramRef, linkAnchor, linkTarget, type DocumentLink } from '../utils/documentLinks'
+import { linkedTime } from '../utils/documentTime'
 import { insertFlowchartNode } from '../utils/editFlowchartNode'
 import { availableTitle, createWorkDocument, MAX_TITLE_LENGTH } from '../utils/workDocuments'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
@@ -102,7 +103,7 @@ async function save(remove = false) {
           <button type="button" class="new" :aria-pressed="creating" :disabled="busy || !anchor || documents.temporary.value" @click="create"><Plus :size="17"/>新建子流程</button>
           <button v-for="item in choices" :key="item.id" type="button" :aria-pressed="selected === item.id"
             :title="item.title" @click="choose(item.id)">
-            <FileText :size="17"/><span>{{ item.title }}<small>{{ item.id === doc.id ? '本文档' : new Date(item.updatedAt).toLocaleString('zh-CN') }}</small></span>
+            <FileText :size="17"/><span>{{ item.title }}<small>{{ item.id === doc.id ? '本文档' : linkedTime(item.updatedAt) }}</small></span>
             <ChevronRight :size="15"/>
           </button>
           <p v-if="!choices.length">{{ query.trim() ? '没有匹配的本地文档。' : '还没有其他图表，可在此新建子流程。' }}</p>

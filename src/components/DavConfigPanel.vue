@@ -2,14 +2,14 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CloudDownload, CloudUpload, Info, LoaderCircle } from '@lucide/vue'
 import type { DavConfig } from '../composables/useDavConfig'
+import { configTime } from '../utils/documentTime'
 import AutoUploadSwitch from './AutoUploadSwitch.vue'
 
 const props = defineProps<{ config: DavConfig; active: boolean }>()
 const { link, status, warning, hasKey, hasSettings, busy, available, review, transfer, setOption, dismiss } = props.config
 const include = ref(false)
 const waiting = computed(() => busy.value === 'upload' || busy.value === 'download')
-const last = computed(() => link.value.last && new Date(link.value.last.at).toLocaleString('zh-CN', { month: 'numeric',
-  day: 'numeric', hour: '2-digit', minute: '2-digit' }))
+const last = computed(() => link.value.last && configTime(link.value.last.at))
 const back = ref<HTMLButtonElement>()
 watch(review, value => {
   if (value) {

@@ -1,3 +1,4 @@
+import { fileTime } from './documentTime'
 import { entries, mergeWorkflow, readWorkflow } from './libraryWorkflow'
 import {
   settingsKey, validateLibrary, type DocumentLibrary, type WorkDocument,
@@ -90,7 +91,5 @@ export function importLibrary(local: DocumentLibrary, incoming: DocumentLibrary,
 }
 
 export function libraryFileName() {
-  const date = new Date()
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString()
-  return 'Mermaid 文档库 ' + local.slice(0, 19).replace('T', ' ').replaceAll(':', '-')
+  return 'Mermaid 文档库 ' + fileTime(new Date())
 }
