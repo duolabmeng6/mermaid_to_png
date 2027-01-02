@@ -45,16 +45,17 @@ export function useSubflows(docs: ReturnType<typeof useWorkDocuments>, index: Re
     } : undefined
     busy.value = true
     try {
-      const ok = await docs.openPage(where.target,where.page)
-      const page = resolve(where)
-      if (!ok || here.value !== where.target || !page) return warn('未能切换图表，请检查文档是否变更或本地保存是否成功。')
-      const stop = trail.value[earlier]
-      trail.value = from ? [...trail.value,from] : trail.value.slice(0,earlier)
-      index.value = page.index
-      sourceOnly.value = false
-      if (stop) canvas.value = stop.canvas
-      await nextTick()
-      preview.value?.restoreVisit(stop,first)
+      // The document is visible before IndexedDB and Web Locks acknowledge it.
+      // Publish its chart and trail in that same Vue update.
+      const ok = await docs.openPage(where, targetIndex => {
+        const stop = trail.value[earlier]
+        trail.value = from ? [...trail.value, from] : trail.value.slice(0, earlier)
+        index.value = targetIndex
+        sourceOnly.value = false
+        if (stop) canvas.value = stop.canvas
+        void nextTick(() => preview.value?.restoreVisit(stop, first))
+      })
+      if (!ok || here.value !== where.target) warn('未能切换图表，请检查文档是否变更或本地保存是否成功。')
     } finally { busy.value = false }
   }
   return {

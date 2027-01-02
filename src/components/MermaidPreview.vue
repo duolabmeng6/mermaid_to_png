@@ -1639,7 +1639,8 @@ function prepareEditableNodes() {
     for (const id of ids.keys()) if (!prepared.has(id)) ids.set(id, null)
     prepareEditableEdges(canvas, ids, id => prepared.get(id)?.label.trim() || id)
   }
-  preparedDiagramCode = props.activeDiagramCode
+  // A newly mounted subflow can still be waiting for its first SVG.
+  preparedDiagramCode = canvas ? props.activeDiagramCode : ''
 }
 
 const hoverEdge = shallowRef<{target: EdgeTarget; left:number; top:number}>()

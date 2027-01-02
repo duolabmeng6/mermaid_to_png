@@ -1,5 +1,5 @@
 import type { InjectionKey } from 'vue'
-import { diagramRef, followLinkEdits, linkTarget, resolveDiagram, validLink, type DiagramRef, type DocumentLink } from '../utils/documentLinks'
+import { diagramRef, followLinkEdits, linkTarget, resolveDiagram, validLink, type DocumentLink } from '../utils/documentLinks'
 import { extractMermaidBlocks } from '../utils/extractMermaidBlocks'
 import { plainDiagram } from '../utils/plainDiagram'
 import { assistantDocumentTitle, mindmapTitle } from '../utils/diagramTitle'
@@ -786,7 +786,12 @@ export function useWorkDocuments(
     exportReview, confirmExport, resolveImport: edit(resolveImport), findDocument, saveNow, protectReplacement, applySync: recordSync, rememberRecovery: edit(rememberRecovery, true),
     exportAll, listedLibrary, isUneditedSample, importAll: reviewedEdit(importAll, ([, mode]) => mode === 'replace'), importRemote: edit((doc: WorkDocument, signal?: AbortSignal) =>
       !signal?.aborted && (!doc.sync || !temporary.value) && addNew(doc)),
-    openPage: edit((id: string, page: DiagramRef) => !!linkTarget(findDocument(id),{ target:id,page }) && selectDocument(id)),
+    openPage: edit((where: Pick<DocumentLink, 'target' | 'page'>, opened: (index: number) => void) => {
+      const to = linkTarget(findDocument(where.target), where)
+      if (!to || !selectDocument(where.target)) return false
+      opened(to.index)
+      return true
+    }),
     selectDocument: edit(selectDocument), newDocument: edit(newDocument), createFromDiagram: edit(createFromDiagram), revise: edit(revise), duplicate: edit(duplicate),
     rename: edit(rename), removeDocument: remove, removeCurrent: remove,
     clearDocuments: reviewedEdit(() => moveToTrash(null)), restoreDocument: edit(restoreDocument), resolveRestored: edit(resolveRestored), emptyTrash: reviewedEdit(emptyTrash) }

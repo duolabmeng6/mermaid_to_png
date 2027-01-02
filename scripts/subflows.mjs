@@ -53,8 +53,26 @@ await studio(async ({ page, node, editor, load, ready, button, inline, shot }) =
   await follow('J')
   assert.equal(await path.count(),1)
   await link('J','凭证查验')
+  // Hold only the completion notification, after the library has switched.
+  // The navigation trail and the displayed page must already agree.
+  await page.evaluate(key => {
+    const locks = navigator.locks
+    const original = locks.request.bind(locks)
+    locks.request = async (...args) => {
+      const result = await original(...args)
+      if (JSON.parse(localStorage.getItem(key)).activeId === 'receipt') {
+        locks.request = original
+        await new Promise(resolve => { window.releaseReceipt = resolve })
+      }
+      return result
+    }
+  }, key)
   await follow('L')
-  assert.equal(await path.count(),2)
+  await page.waitForFunction(() => window.releaseReceipt)
+  assert.equal(await path.count(), 2)
+  assert.ok(await button('返回上级').isDisabled())
+  await page.evaluate(() => window.releaseReceipt())
+  await page.waitForSelector('nav[aria-label="子流程导航"] button.back:enabled')
   await shot('trail')
   await node('M').dblclick()
   await inline.fill('核实报销金额')
