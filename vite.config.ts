@@ -65,7 +65,7 @@ export default defineConfig(({ mode }) => ({
         },
       },
     },
-    // Only the first screen and a few rows ahead travel with the gallery.
+    // Bundle the first screen. Other thumbnails can be cached independently.
     assetsInlineLimit: file => file.includes('/assets/examples/') ? quickImages.some(path => file.endsWith(path)) : undefined,
   },
 }))

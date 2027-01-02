@@ -36,6 +36,10 @@ try {
   const cards = gallery.locator('.samples > button')
   await cards.first().waitFor()
   assert.equal(await cards.count(), 123)
+  assert.ok(await gallery.locator('.samples').evaluate(grid => {
+    const bottom = grid.getBoundingClientRect().bottom
+    return [...grid.querySelectorAll('img')].every(img => img.getBoundingClientRect().top >= bottom || img.loading === 'eager')
+  }), 'Every initially visible thumbnail should be ready to load without scrolling')
   assert.equal(await page.locator('.example-count').innerText(), '123')
   assert.equal(await gallery.getByRole('status').innerText(), '123 个示例')
   // Exercise lazy scrolling before the complete offline asset check.
