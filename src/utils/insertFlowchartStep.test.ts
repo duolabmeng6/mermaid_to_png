@@ -22,6 +22,16 @@ describe('在指定连线上插入步骤', () => {
     expect(deleteFlowchartNode(source.replace('refund@{ animate: true }', 'style refund stroke:red'), 'B')).toBeNull()
     expect(deleteFlowchartEdge('flowchart TD\n A 退回@--> B', 'A', 'B')).toBe('flowchart TD\n A; B')
   })
+  it('分组后的行内规则只调整受影响的位置，保持原来的缩进、分号、行尾和备注', () => {
+    const source = 'flowchart TD\r\n  P & Q --> X & Y; linkStyle 0, 2 stroke:red\r\n' +
+      '  A-->B; B-->C;  linkStyle 3,4,5 stroke:green  %% 财务复核\r\n  linkStyle 5 stroke:blue\r\n'
+    expect(insertFlowchartStep(source, edge, '复核')?.source).toBe(source
+      .replace('A-->B', 'A--> newNode1["复核"] --> B')
+      .replace('3,4,5 stroke', '3,4,5,6 stroke').replace('5 stroke:blue', '6 stroke:blue'))
+    const invalid = 'flowchart TD\n A --> B\n linkStyle 9 stroke:red'
+    expect(canInsertFlowchartStep(invalid, edge)).toBe(false)
+    expect(insertFlowchartStep(invalid, edge, '复核')).toBeNull()
+  })
   it('同向边只列出可拆分的路线，保留原始序号、线型和指定形状', () => {
     const source = 'flowchart TD\nA & C --> B\nA <-->|双向| B\nA -.->|补件| B\nA --> A'
     const choices = insertionRoutes(source, 'A')

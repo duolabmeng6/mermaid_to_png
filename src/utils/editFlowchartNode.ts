@@ -124,6 +124,11 @@ interface FlowNode extends Range { id: string; label: NodeLabelRange }
 interface FlowLink extends Range { arrow: string; label: string; name?: string; referenced?: boolean }
 interface Statement { text: string; offset: number; groups: FlowNode[][]; links: FlowLink[] }
 interface FlowLine extends MermaidSourceLine { statements: Statement[] }
+interface IndexedLink {
+  line: FlowLine; statement: Statement; link: FlowLink
+  left: FlowNode[]; right: FlowNode[]; grouped: boolean; index: number
+}
+type Flowchart = ReturnType<typeof flowchart>
 
 // Parse complete chains. A quoted label can contain fake IDs,
 // arrows, comments and semicolons. Keep unsupported statements untouched.
@@ -144,7 +149,7 @@ function readFlowNode(text: string, start: number): FlowNode | null {
   if (!id) return null
   let end = start + id.length
   const shapeStart = skipSpace(text, end)
-  let label: NodeLabelRange = { label: id, start: end, end, kind: 'bare' }
+  let label: NodeLabelRange
   if (text.startsWith('@{', shapeStart)) {
     const data = findMetadataLabel(text, shapeStart)
     if (!data) return null
@@ -159,7 +164,7 @@ function readFlowNode(text: string, start: number): FlowNode | null {
     if (close < 0) return null
     label = { label: decodeLabel(text.slice(content, close)), start: content, end: close, kind: 'replace' }
     end = close + shape.close.length
-  }
+  } else label = { label: id, start: end, end, kind: 'bare' }
   suffix.lastIndex = end
   if (suffix.test(text)) end = suffix.lastIndex
   return { id, start, end, label }
@@ -167,7 +172,7 @@ function readFlowNode(text: string, start: number): FlowNode | null {
 
 function readFlowLink(text: string, start: number): FlowLink | null {
   edgeName.lastIndex = start
-  const name = edgeName.exec(text)?.[1]
+  const name = '<-=.~'.includes(text[start]) ? undefined : edgeName.exec(text)?.[1]
   if (name) start = edgeName.lastIndex
   // Match complete arrows first: in A--oB-->C the "o" is a marker.
   simpleLink.lastIndex = start
@@ -181,8 +186,8 @@ function readFlowLink(text: string, start: number): FlowLink | null {
 }
 
 function parseStatement(text: string, offset: number): Statement {
-  const untouched: Statement = { text, offset, groups: [], links: [] }
-  if (!text || IGNORED_LINE_PATTERN.test(text) || FLOWCHART_HEADER_PATTERN.test(text)) return untouched
+  const untouched = (): Statement => ({ text, offset, groups: [], links: [] })
+  if (!text || IGNORED_LINE_PATTERN.test(text) || FLOWCHART_HEADER_PATTERN.test(text)) return untouched()
 
   const groups: FlowNode[][] = []
   const links: FlowLink[] = []
@@ -190,7 +195,7 @@ function parseStatement(text: string, offset: number): Statement {
   let cursor = 0
   while (cursor < text.length) {
     const node = readFlowNode(text, cursor)
-    if (!node) return untouched
+    if (!node) return untouched()
     group.push(node)
     cursor = skipSpace(text, node.end)
     if (text[cursor] === '&') {
@@ -200,22 +205,25 @@ function parseStatement(text: string, offset: number): Statement {
     groups.push(group)
     if (cursor === text.length) return { text, offset, groups, links }
     const link = readFlowLink(text, cursor)
-    if (!link) return untouched
+    if (!link) return untouched()
     links.push(link)
     cursor = skipSpace(text, link.end)
     group = []
   }
-  return untouched
+  return untouched()
 }
 
 // Retain only the last edited chart. Index declarations once for the canvas,
 // shape tools and insertion, without expanding A & B --> C & D into pairs.
 const flowchart = memoizeSource((source: string) => {
-  const nodes = new Map<string, { line: FlowLine; range: NodeLabelRange; open: string; repeated: boolean }>()
-  const outgoing = new Map<string, FlowLine>()
-  const incoming = new Map<string, FlowNode[][]>()
+  const nodes = new Map<string, {
+    line: FlowLine; range: NodeLabelRange; open: string; repeated: boolean
+    incoming: IndexedLink[]; outgoing?: FlowLine
+  }>()
+  const wires: IndexedLink[] = []
   const named = new Map<string, FlowLink>()
-  let partial = false
+  const rules: { start: number; end: number; ids: number[] }[] = []
+  let partial = false, untracked = false, invalidStyle = false, count = 0
   const header = diagramHeader(source)
   const raw = header && FLOWCHART_HEADER_PATTERN.test(header.text) ? scanMermaidSourceLines(source, header) : []
   const lines = raw.map(row => {
@@ -229,43 +237,60 @@ const flowchart = memoizeSource((source: string) => {
       const statement = parseStatement(text, offset)
       line.statements.push(statement)
       const { groups, links } = statement
-      for (const link of links) if (link.name && !named.has(link.name)) named.set(link.name, link)
-      if (named.size && !groups.length) {
-        const ids = /^(?:style|class|click)\s+(\S+)/.exec(text)?.[1]
-        for (const id of ids?.split(',') ?? []) {
+      if (!groups.length) {
+        const rule = indexedStyle.exec(text)
+        if (rule) {
+          const start = offset + rule[1].length
+          const ids = rule[2].split(',').map(Number)
+          invalidStyle ||= ids.some(i => i >= count)
+          rules.push({ start, end: start + rule[2].length, ids })
+        }
+        if (!IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) {
+          partial = true
+          untracked ||= /--|==|-\.|~~~/.test(text)
+        }
+        const targets = named.size && /^(?:style|class|click)\s+(\S+)/.exec(text)?.[1]
+        if (targets) for (const id of targets.split(',')) {
           const link = named.get(id)
           if (link) link.referenced = true
         }
+        continue
       }
-      if (!groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) partial = true
-      for (const [i, group] of groups.entries()) for (const node of group) {
-        const { id, label } = node
-        // e1@{animate: true} describes an existing edge. Removing only the
-        // edge would make this declaration appear as a new, unrelated node.
-        const edge = named.get(id)
-        if (edge) {
-          edge.referenced = true
-          continue
-        }
-        if (i < groups.length - 1) outgoing.set(id, line)
+      for (let i = 0; i < groups.length; i++) {
+        const right = groups[i]
+        let wire: IndexedLink | undefined
         if (i) {
-          if (!incoming.has(id)) incoming.set(id, [])
-          incoming.get(id)!.push(groups[i - 1])
+          const link = links[i - 1], left = groups[i - 1]
+          if (link.name && !named.has(link.name)) named.set(link.name, link)
+          wire = { line, statement, link, left, right, index: count, grouped: left.length !== 1 || right.length !== 1 }
+          count += left.length * right.length
+          wires.push(wire)
         }
-        const previous = nodes.get(id)
-        if (previous && label.kind === 'bare') continue
-        const range = { ...label, start: offset + label.start, end: offset + label.end }
-        const open = text.slice(skipSpace(text, node.start + id.length), label.start)
-        nodes.set(id, { line, range, open, repeated: !!previous && previous.range.kind !== 'bare' })
+        for (const { id, label, start } of right) {
+          // An e1@{animate: true} declaration refers to the preceding named
+          // edge. Removing just the wire would create a phantom node.
+          const edge = named.size && named.get(id)
+          if (edge) { edge.referenced = true; continue }
+          let node = nodes.get(id)
+          if (!node || label.kind !== 'bare') {
+            const open = text.slice(skipSpace(text, start + id.length), label.start)
+            const range = { ...label, start: offset + label.start, end: offset + label.end }
+            node = { line, range, open, repeated: !!node && node.range.kind !== 'bare',
+              incoming: node?.incoming ?? [], outgoing: node?.outgoing }
+            nodes.set(id, node)
+          }
+          if (wire) node.incoming.push(wire)
+          if (i < links.length) node.outgoing = line
+        }
       }
     }
     return line
   })
-  return { lines, nodes, outgoing, incoming, partial }
+  return { lines, nodes, wires, partial, rules, untracked, invalidStyle }
 })
 
 export function flowchartStructure(source: string) {
-  const { lines, nodes, partial } = flowchart(source)
+  const { wires, nodes, partial } = flowchart(source)
   const decisions = new Set<string>()
   const labels = new Map<string, string>()
   const edges: { from: string; to: string; label: string; arrow: string; grouped?: boolean }[] = []
@@ -274,13 +299,9 @@ export function flowchartStructure(source: string) {
     if (open === '{') decisions.add(id)
   }
   let incomplete = partial
-  for (const { statements } of lines) for (const { groups, links } of statements) {
-    for (const [i, { label, arrow }] of links.entries()) {
-      const left = groups[i], right = groups[i + 1]
-      if (edges.length + left.length * right.length > 5000) { incomplete = true; continue }
-      const grouped = left.length !== 1 || right.length !== 1
-      for (const a of left) for (const b of right) edges.push({ from: a.id, to: b.id, label, arrow, grouped })
-    }
+  for (const { left, right, link: { label, arrow }, grouped } of wires) {
+    if (edges.length + left.length * right.length > 5000) { incomplete = true; continue }
+    for (const a of left) for (const b of right) edges.push({ from: a.id, to: b.id, label, arrow, grouped })
   }
   return { labels, edges, partial: incomplete, decisions }
 }
@@ -303,7 +324,7 @@ export function flowchartLabelRanges(source: string, ids: Pick<ReadonlySet<strin
 }
 
 const findNodeLabelRange = (source: string, id: string) => flowchart(source).nodes.get(id)?.range
-export const hasFlowchartChildren = (source: string, id: string) => flowchart(source).outgoing.has(id)
+export const hasFlowchartChildren = (source: string, id: string) => !!flowchart(source).nodes.get(id)?.outgoing
 
 // Apply presets only to brand-new branches. Editing existing text must never repaint a user's line.
 export function labelNewBranch(source: string, edge: FlowchartEdge, condition: string) {
@@ -333,18 +354,20 @@ export function insertDecisionPair(source: string, id: string) {
 export function getFlowchartParentNodeIds(source: string, nodeId: string): string[] {
   if (!isEditableFlowchartNodeId(nodeId)) return []
   const parents = new Set<string>()
-  for (const group of flowchart(source).incoming.get(nodeId) ?? []) {
-    for (const { id } of group) if (id !== nodeId) parents.add(id)
+  for (const { left } of flowchart(source).nodes.get(nodeId)?.incoming ?? []) {
+    for (const { id } of left) if (id !== nodeId) parents.add(id)
   }
   return [...parents]
 }
 
 /** Insert after the last outgoing statement, retaining the subgraph indent. */
 function appendOutgoingEdges(source: string, parents: string[], target: string) {
-  const { lines, outgoing, nodes } = flowchart(source)
+  const chart = flowchart(source)
+  const { lines, nodes } = chart
   const additions = new Map<number, string[]>()
   for (const id of parents) {
-    const anchor = outgoing.get(id) ?? nodes.get(id)?.line
+    const node = nodes.get(id)
+    const anchor = node?.outgoing ?? node?.line
     if (!anchor) return null
     const indent = anchor.content.match(/^\s*/)?.[0] ?? ''
     if (!additions.has(anchor.start)) additions.set(anchor.start, [])
@@ -358,7 +381,7 @@ function appendOutgoingEdges(source: string, parents: string[], target: string) 
     for (const addition of additions.get(line.start) ?? []) result += (line.ending || ending) + addition
     result += line.ending
   }
-  return preserveLinkStyles(lines, result)
+  return preserveLinkStyles(chart, result)
 }
 
 export function insertFlowchartSiblingNode(
@@ -379,56 +402,41 @@ function rewriteLine(line: FlowLine, segments: string[]) {
   return indent + content + (content && line.comment ? ' ' : '') + line.comment + line.ending
 }
 
-function hasIndexedStyle(lines: FlowLine[]) {
-  return lines.some(line => line.statements.some(s => /^linkStyle[ \t]+\d/.test(s.text)))
-}
-function untrackedLink({ text, groups }: Statement) {
-  return !groups.length && !IGNORED_LINE_PATTERN.test(text) && /--|==|-\.|~~~/.test(text)
-}
+const indexedStyle = /^(linkStyle[ \t]+)(\d+(?:[ \t]*,[ \t]*\d+)*)([ \t]+.*)$/
+
 // linkStyle refers to a global zero-based position, even for grouped links.
 // Match each surviving pair in source order, skipping only the removed parallel
 // occurrence. Never change a number in a comment, label or default rule.
-function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink, splitId?: string) {
-  if (!hasIndexedStyle(before)) return next
-  const after = flowchart(next).lines
+function preserveLinkStyles(before: Flowchart, next: string, removed?: FlowLink) {
+  if (!before.rules.length) return next
+  const after = flowchart(next)
+  if (before.untracked || after.untracked) return null
   const positions = new Map<string, number[]>()
-  const remap = new Map<number, number[]>()
-  for (const [pass, lines] of [before, after].entries()) {
+  const remap = new Map<number, number>()
+  for (const [pass, { wires }] of [before, after].entries()) {
     let index = 0
-    for (const line of lines) {
-      for (const statement of line.statements) {
-        if (untrackedLink(statement)) return null
-        const { links, groups } = statement
-        for (const [i, link] of links.entries()) {
-          for (const from of groups[i]) for (const to of groups[i + 1]) {
-            const key = from.id + ' ' + to.id
-            if (pass === 0) {
-              const pairs = link !== removed ? [key] : splitId ? [from.id + ' ' + splitId, splitId + ' ' + to.id] : []
-              for (const pair of pairs) {
-                if (!positions.has(pair)) positions.set(pair, [])
-                positions.get(pair)!.push(index)
-              }
-            } else {
-              const old = positions.get(key)?.shift()
-              if (old !== undefined) {
-                if (!remap.has(old)) remap.set(old, [])
-                remap.get(old)!.push(index)
-              }
-            }
-            index++
-          }
+    for (const { link, left, right } of wires) for (const from of left) for (const to of right) {
+      const key = from.id + ' ' + to.id
+      if (pass === 0) {
+        if (link !== removed) {
+          if (!positions.has(key)) positions.set(key, [])
+          positions.get(key)!.push(index)
         }
+      } else {
+        const old = positions.get(key)?.shift()
+        if (old !== undefined) remap.set(old, index)
       }
+      index++
     }
   }
   let result = ''
   let available = 0
-  for (const line of after) {
+  for (const line of after.lines) {
     const parts: string[] = []
     let changed = false
     for (const { text, groups } of line.statements) {
       for (let i = 1; i < groups.length; i++) available += groups[i-1].length * groups[i].length
-      const rule = text.match(/^(linkStyle[ \t]+)(\d+(?:[ \t]*,[ \t]*\d+)*)([ \t]+.*)$/)
+      const rule = indexedStyle.exec(text)
       if (!rule) { parts.push(text); continue }
       const indices = rule[2].split(',').flatMap(id => remap.get(Number(id)) ?? [])
       if (indices.some(i => i >= available)) return null
@@ -454,8 +462,8 @@ export function deleteFlowchartNodes(source: string, nodeIds: string[]): string 
   const selected = new Set(nodeIds)
   const missing = new Set(selected)
   let result = ''
-  const lines = flowchart(source).lines
-  for (const line of lines) {
+  const chart = flowchart(source)
+  for (const line of chart.lines) {
     let changed = false
     const kept: string[] = []
     for (const { text, groups, links } of line.statements) {
@@ -497,28 +505,16 @@ export function deleteFlowchartNodes(source: string, nodeIds: string[]): string 
     }
     result += changed ? rewriteLine(line, kept) : line.content + line.ending
   }
-  return missing.size ? null : preserveLinkStyles(lines, removeFlowchartNodeAnnotation(result, selected))
+  return missing.size ? null : preserveLinkStyles(chart, removeFlowchartNodeAnnotation(result, selected))
 }
 
-function matchingLinks(lines: FlowLine[], edge: FlowchartEdge) {
-  const matches = []
-  for (const line of lines) {
-    for (const statement of line.statements) {
-      const { groups, links, text, offset } = statement
-      for (const [i, link] of links.entries()) {
-        const from = groups[i]
-        const to = groups[i + 1]
-        if (!from.some(node => node.id === edge.fromNodeId) || !to.some(node => node.id === edge.toNodeId)) continue
-        matches.push({ line, statement, link, text, offset, from: from[0], to: to[0],
-          grouped: from.length !== 1 || to.length !== 1 })
-      }
-    }
-  }
-  return matches
+function matchingLinks(chart: Flowchart, { fromNodeId, toNodeId }: FlowchartEdge) {
+  return chart.nodes.get(toNodeId)?.incoming.filter(wire => wire.left.some(node => node.id === fromNodeId)) ?? []
 }
 
-function findLink(lines: FlowLine[], edge: FlowchartEdge) {
-  const matches = matchingLinks(lines, edge)
+function findLink(chart: Flowchart, edge: FlowchartEdge, requireUnique = false) {
+  const matches = matchingLinks(chart, edge)
+  if (requireUnique && edge.occurrence === undefined && matches.length !== 1) return null
   const match = matches[edge.occurrence ?? 0]
   // Changing a grouped operator also changes the unselected edges.
   if (!match || match.grouped || (edge.parallelCount !== undefined && edge.parallelCount !== matches.length)) return null
@@ -543,47 +539,52 @@ export function insertionRoutes(source: string, fromNodeId: string) {
   return routes.map(route => ({ ...route, parallelCount: seen.get(route.toNodeId)! }))
 }
 
-function forwardLink(lines: FlowLine[], edge: FlowchartEdge) {
-  const match = findLink(lines, edge)
+function forwardLink(chart: Flowchart, edge: FlowchartEdge) {
+  if (chart.invalidStyle || (chart.untracked && chart.rules.length)) return null
+  const match = findLink(chart, edge)
   return match && forwardArrow.test(match.link.arrow) ? match : null
 }
 
 export function canInsertFlowchartStep(source: string, edge: FlowchartEdge) {
-  const { lines, partial } = flowchart(source)
-  if (partial && hasIndexedStyle(lines) && lines.some(line => line.statements.some(untrackedLink))) return false
-  return edge.fromNodeId !== edge.toNodeId && !!forwardLink(lines, edge)
+  return edge.fromNodeId !== edge.toNodeId && !!forwardLink(flowchart(source), edge)
 }
 
 export function locateFlowchartEdge(source: string, edge: FlowchartEdge) {
-  const match = matchingLinks(flowchart(source).lines, edge)[edge.occurrence ?? 0]
-  return match ? source.slice(0, match.offset + match.link.start).split(/\r\n?|\n/).length : 1
+  const match = matchingLinks(flowchart(source), edge)[edge.occurrence ?? 0]
+  return match ? source.slice(0, match.statement.offset + match.link.start).split(/\r\n?|\n/).length : 1
 }
 
 export function insertFlowchartStep(source: string, edge: FlowchartEdge, label: string, shape: FlowchartNodeShape = 'rectangle') {
   if (!label.trim() || label.length > 5000 || edge.fromNodeId === edge.toNodeId) return null
-  const lines = flowchart(source).lines
-  const match = forwardLink(lines, edge)
+  const chart = flowchart(source)
+  const match = forwardLink(chart, edge)
   if (!match) return null
   const nodeId = getNextFlowchartNodeId(source)
-  const position = match.offset + match.link.end
+  const position = match.statement.offset + match.link.end
   // Insert into the chain, keeping the original condition byte-for-byte
   // on the first half, including inline labels and quoted delimiters.
   const second = ' ' + createNodeDeclaration(nodeId, shape, label.trim()) + ' ' + match.link.arrow
+  // Splitting one edge shifts only later indices. Edit valid rules from
+  // right to left so statement offsets (including inline rules) stay intact.
+  for (let r = chart.rules.length - 1; r >= 0; r--) {
+    const { ids, start, end } = chart.rules[r]
+    if (start < position || ids.every(i => i < match.index)) continue
+    const shifted = ids.flatMap(i => i < match.index ? i : i === match.index ? [i, i + 1] : i + 1)
+    source = source.slice(0, start) + shifted.join(',') + source.slice(end)
+  }
   const suffix = source.slice(position)
-  const next = source.slice(0, position) + second + (/^\s/.test(suffix) ? '' : ' ') + suffix
-  const result = preserveLinkStyles(lines, next, match.link, nodeId)
-  return result === null ? null : { source: result, nodeId }
+  return { source: source.slice(0, position) + second + (/^\s/.test(suffix) ? '' : ' ') + suffix, nodeId }
 }
 
 export function getFlowchartEdgeLabel(source: string, edge: FlowchartEdge): string | null {
-  return findLink(flowchart(source).lines, edge)?.link.label ?? null
+  return findLink(flowchart(source), edge)?.link.label ?? null
 }
 
 export function updateFlowchartEdgeLabel(source: string, edge: FlowchartEdge, label: string): string | null {
   if (label.length > 5000) return null
-  const match = findLink(flowchart(source).lines, edge)
+  const match = findLink(flowchart(source), edge)
   if (!match) return null
-  const { link, offset } = match
+  const { link, statement: { offset } } = match
   // Quoted pipe labels support literal pipes, including in the middle of text.
   const encoded = encodeLabel(label)
   const replacement = link.arrow + (label.trim() ? '|"' + encoded + '"|' : '')
@@ -594,17 +595,18 @@ export function deleteFlowchartEdge(
   source: string, fromNodeId: string, toNodeId: string, occurrence = 0,
 ): string | null {
   if (fromNodeId === toNodeId || !isEditableFlowchartNodeId(fromNodeId) || !isEditableFlowchartNodeId(toNodeId)) return null
-  const lines = flowchart(source).lines
-  const match = findLink(lines, { fromNodeId, toNodeId, occurrence })
+  const chart = flowchart(source)
+  const match = findLink(chart, { fromNodeId, toNodeId, occurrence })
   if (!match || match.link.referenced) return null
-  const { line, statement, text, from, to } = match
+  const { line, statement, left: [from], right: [to] } = match
+  const { text } = statement
   let replacement: string
   if (statement.links.length > 1) {
     replacement = text.slice(0, from.end) + '; ' + text.slice(to.start)
   } else {
     // Keep explicit declarations and any endpoint that would otherwise disappear.
     const elsewhere = new Set<string>()
-    for (const row of lines) {
+    for (const row of chart.lines) {
       for (const other of row.statements) {
         if (other === statement) continue
         for (const group of other.groups) for (const node of group) elsewhere.add(node.id)
@@ -615,7 +617,7 @@ export function deleteFlowchartEdge(
   }
   const updated = rewriteLine(line, line.statements.map(item => item === statement ? replacement : item.text))
   const next = source.slice(0, line.start) + updated + source.slice(line.end + line.ending.length)
-  return preserveLinkStyles(lines, /[\r\n]$/.test(source) ? next : next.replace(/(?:\r\n?|\n)$/, ''), match.link)
+  return preserveLinkStyles(chart, /[\r\n]$/.test(source) ? next : next.replace(/(?:\r\n?|\n)$/, ''), match.link)
 }
 
 export const routeStyles = [
@@ -637,29 +639,24 @@ export function insertFlowchartEdge(source: string, fromNodeId: string, toNodeId
 
 export function reorderFlowchartNode(source: string, nodeId: string, targetNodeId: string): string | null {
   if (nodeId === targetNodeId || !isEditableFlowchartNodeId(nodeId) || !isEditableFlowchartNodeId(targetNodeId)) return null
-  const lines = flowchart(source).lines
-  const incoming = new Map<string, { index: number; parent: string }>()
-  for (const [index, line] of lines.entries()) {
-    for (const { groups } of line.statements) {
-      for (let i = 1; i < groups.length; i++) {
-        for (const { id } of groups[i]) {
-          if (id !== nodeId && id !== targetNodeId) continue
-          if (line.statements.length !== 1 || groups.length !== 2 ||
-              groups[0].length !== 1 || groups[1].length !== 1 || incoming.has(id)) return null
-          incoming.set(id, { index, parent: groups[0][0].id })
-        }
-      }
+  const chart = flowchart(source)
+  const { lines, nodes } = chart
+  function single(id: string) {
+    const links = nodes.get(id)?.incoming
+    if (links?.length !== 1) return
+    const { line, statement, grouped, left } = links[0]
+    if (!grouped && line.statements.length === 1 && statement.links.length === 1) {
+      return { index: lines.indexOf(line), parent: left[0].id }
     }
   }
-  const item = incoming.get(nodeId)
-  const target = incoming.get(targetNodeId)
+  const item = single(nodeId), target = single(targetNodeId)
   if (!item || !target || item.parent !== target.parent) return null
   const indent = (i: number) => lines[i].content.match(/^\s*/)?.[0]
   if (indent(item.index) !== indent(target.index)) return null
   const content = lines.map(line => line.content)
   const [moved] = content.splice(item.index, 1)
   content.splice(target.index - Number(item.index < target.index), 0, moved)
-  return preserveLinkStyles(lines, content.map((text, i) => text + lines[i].ending).join(''))
+  return preserveLinkStyles(chart, content.map((text, i) => text + lines[i].ending).join(''))
 }
 
 export function replaceMermaidBlockCode(
@@ -823,22 +820,13 @@ const paintMarker = '%% mermaid-studio:edge-paint'
 const paintRule = /^linkStyle (\d+(?:,\d+)*) stroke:(#[a-fA-F0-9]{6}),stroke-width:([1-6])px$/
 
 export function edgePaintState(source: string, edge: FlowchartEdge) {
-  const lines = flowchart(source).lines
-  const match = findLink(lines, edge)
-  if (!match || (edge.occurrence === undefined && matchingLinks(lines, edge).length !== 1)) return null
-  let count = 0
-  let index = -1
-  for (const line of lines) {
-    for (const { text, groups, links } of line.statements) {
-      if (!groups.length && !IGNORED_LINE_PATTERN.test(text) && !FLOWCHART_HEADER_PATTERN.test(text)) return null
-      if (groups.some(group => group.length > 1) || /@[<ox=.-]/.test(text)) return null
-      for (const link of links) {
-        if (link === match.link) index = count
-        count++
-      }
-    }
-  }
-  if (index < 0 || (edge.renderedCount !== undefined && count !== edge.renderedCount)) return null
+  const chart = flowchart(source)
+  const { lines, wires, partial } = chart
+  if (partial || wires.some(wire => wire.grouped || wire.link.name) ||
+      (edge.renderedCount !== undefined && wires.length !== edge.renderedCount)) return null
+  const match = findLink(chart, edge, true)
+  if (!match) return null
+  const { index } = match
   let managed
   for (const [i, line] of lines.entries()) {
     if (line.protected) continue
@@ -876,11 +864,9 @@ export const edgeOperators = [
 ]
 
 export function edgeOperator(source: string, edge: FlowchartEdge) {
-  const lines = flowchart(source).lines
-  const match = findLink(lines, edge)
-  if (!match || match.statement.links.length !== 1 ||
-      (edge.occurrence === undefined && matchingLinks(lines, edge).length !== 1)) return null
-  const { link, offset } = match
+  const match = findLink(flowchart(source), edge, true)
+  if (!match || match.statement.links.length !== 1) return null
+  const { link, statement: { offset } } = match
   const start = offset + link.start
   // Inline labels split the operator in two. Leave those and long links intact.
   if (!edgeOperators.some(row => row.includes(link.arrow)) || !source.startsWith(link.arrow, start)) return null
