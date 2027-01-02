@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
-import { insertionRoutes, updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
+import { canInsertFlowchartStep, insertionRoutes, updateEdgePaint, getFlowchartNodeLabel, insertFlowchartStep, locateFlowchartEdge } from './editFlowchartNode'
 
 const edge = { fromNodeId: 'A', toNodeId: 'B' }
 describe('在指定连线上插入步骤', () => {
@@ -23,6 +23,15 @@ describe('在指定连线上插入步骤', () => {
     const result = insertFlowchartStep(original, { ...edge, occurrence: 1, parallelCount: 2 }, '复核')!
     expect(result.source).toBe(original.replace('备选 --> B', '备选 --> newNode1["复核"] --> B')
       .replace('2 stroke', '2,3 stroke'))
+  })
+  it('若无法重排连线序号，先提示在源码中拆分，不先收集步骤名称', () => {
+    const source = 'flowchart TD\n A --> B\n A --> 财务.补充 --> A'
+    expect(canInsertFlowchartStep(source, edge)).toBe(true)
+    expect(canInsertFlowchartStep(source + '\n %% linkStyle 1 stroke:blue', edge)).toBe(true)
+    expect(insertFlowchartStep(source, edge, '示例 linkStyle 0')?.source).toContain('示例 linkStyle 0')
+    const styled = source + '\n linkStyle 0 stroke:red'
+    expect(canInsertFlowchartStep(styled, edge)).toBe(false)
+    expect(insertFlowchartStep(styled, edge, '审核')).toBeNull()
   })
   it('无法拆分时定位到整组边，不改写其他节点', () => {
     const grouped = 'flowchart LR\n %% A --> B\n  subgraph 分组\n  A & C --> B & D\n end'

@@ -261,6 +261,29 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   await insert.click()
   await input.press('Escape')
   assert.equal(await editor.inputValue(), original)
+  // Simulate a commit rejected after the dialog opens. Exceed the command's limit
+  // directly, bypassing the field's own maxlength, to exercise the final guard.
+  await edges.first().press('Shift+F10')
+  await insert.click()
+  await input.evaluate(el => el.removeAttribute('maxlength'))
+  const rejected = '审核'.repeat(2501)
+  await input.fill(rejected)
+  await input.press('Enter')
+  await page.locator('.node-edit-form [role=alert]').waitFor()
+  assert.equal(await input.evaluate(el => document.activeElement === el && el.value.slice(el.selectionStart, el.selectionEnd)), rejected)
+  assert.equal(await editor.inputValue(), original)
+  await page.getByRole('button', { name: '定位连线源码' }).click()
+  await page.locator('.code-input:focus').waitFor()
+  assert.equal(await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), original.split('\n')[1])
+  // Another unparsed wire can make linkStyle renumbering unsafe even on a simple edge.
+  const partial = 'flowchart TD\n A{审核} -->|通过| B[打款]\n A --> 财务.补充[补件] --> A\n linkStyle 0 stroke:red'
+  await load(partial)
+  await edges.first().press('Shift+F10')
+  assert.equal(await insert.count(), 0)
+  await menu.getByRole('menuitem').filter({ hasText: '定位连线源码' }).click()
+  await page.locator('.code-input:focus').waitFor()
+  assert.equal(await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), partial.split('\n')[1])
+  assert.equal(await editor.inputValue(), partial)
   const grouped = '# 组合连线\n~~~mermaid\nflowchart LR\n  A & B --> C\n~~~'
   await load(grouped)
   await edges.first().press('Shift+F10')

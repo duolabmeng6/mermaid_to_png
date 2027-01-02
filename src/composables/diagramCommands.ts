@@ -112,11 +112,7 @@ export function diagramCommands({ view, draft, version, commit, toast, validate,
       const block = view.value
       if (!block) return null
       const step = flow.insertFlowchartStep(block.code, edge, label, shape)
-      if (!step || !commit(block, step.source, '')) {
-        toast('无法安全拆分这条连线，请在源码中编辑。', 'error')
-        navigation.locateEdge(edge)
-        return null
-      }
+      if (!step || !commit(block, step.source, '')) return null
       success('已插入步骤，原连线条件保留在前半段。可撤销。')
       return step.nodeId
     },

@@ -352,19 +352,26 @@ function rewriteLine(line: FlowLine, segments: string[]) {
   return indent + content + (content && line.comment ? ' ' : '') + line.comment + line.ending
 }
 
+function hasIndexedStyle(lines: FlowLine[]) {
+  return lines.some(line => line.statements.some(s => /^linkStyle[ \t]+\d/.test(s.text)))
+}
+function untrackedLink({ text, groups }: Statement) {
+  return !groups.length && !IGNORED_LINE_PATTERN.test(text) && /--|==|-\.|~~~/.test(text)
+}
 // linkStyle refers to a global zero-based position, even for grouped links.
 // Match each surviving pair in source order, skipping only the removed parallel
 // occurrence. Never change a number in a comment, label or default rule.
 function preserveLinkStyles(before: FlowLine[], next: string, removed?: FlowLink, splitId?: string) {
-  if (!/linkStyle[ \t]+\d/.test(next)) return next
+  if (!hasIndexedStyle(before)) return next
   const after = flowchart(next).lines
   const positions = new Map<string, number[]>()
   const remap = new Map<number, number[]>()
   for (const [pass, lines] of [before, after].entries()) {
     let index = 0
     for (const line of lines) {
-      for (const { text, links, groups } of line.statements) {
-        if (!groups.length && !IGNORED_LINE_PATTERN.test(text) && /--|==|-\.|~~~/.test(text)) return null
+      for (const statement of line.statements) {
+        if (untrackedLink(statement)) return null
+        const { links, groups } = statement
         for (const [i, link] of links.entries()) {
           for (const from of groups[i]) for (const to of groups[i + 1]) {
             const key = from.id + ' ' + to.id
@@ -514,7 +521,9 @@ function forwardLink(lines: FlowLine[], edge: FlowchartEdge) {
 }
 
 export function canInsertFlowchartStep(source: string, edge: FlowchartEdge) {
-  return edge.fromNodeId !== edge.toNodeId && !!forwardLink(flowchart(source).lines, edge)
+  const { lines, partial } = flowchart(source)
+  if (partial && hasIndexedStyle(lines) && lines.some(line => line.statements.some(untrackedLink))) return false
+  return edge.fromNodeId !== edge.toNodeId && !!forwardLink(lines, edge)
 }
 
 export function locateFlowchartEdge(source: string, edge: FlowchartEdge) {
