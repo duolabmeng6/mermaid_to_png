@@ -81,3 +81,14 @@ await studio(async({node,editor,button,load,page,ready})=>{
  await button('撤销上一步操作').click()
  assert.equal(await editor.inputValue(),initial)
 })
+
+await studio(async({node,editor,button,load,page})=>{
+ const source='flowchart TD\n A[提交] --已签名--> B{主管审批}\n B-.复核未通过.->C[补资料]-->A\n B ==复核通过==> D[打款]'
+ await load(source)
+ for(const [label, target] of [['复核通过','打款'], ['复核未通过','补资料']]) {
+   await node('B').click()
+   await button('去「'+label+'」分支').click()
+   await page.locator('.diagram g.is-node-selected:focus').filter({hasText:target}).waitFor()
+   assert.equal(await editor.inputValue(),source)
+ }
+})

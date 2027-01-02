@@ -95,7 +95,14 @@ it('offers only missing outcomes and follows the actual edge, even after renamin
     shortcuts: [{ label: '通过', target: { id: 'B', name: '财务打款', condition: '是' } }, { label: '驳回' }],
   })
   expect(tools(' -->|驳回| B[核对凭证]').shortcuts[1].target?.id).toBe('B')
-  for (const suffix of [' -->|通过| B\nA -->|是| C', ' -->|通过| B & C', ' -->|通过| A', ' <-->|通过| B']) {
+  for (const [yes, no] of [['复核通过', '复核未通过'], ['批准', '不批准'], ['同意', '不同意'], ['审批同意', '审核退回'], ['YES', 'No'], ['Approved', 'Rejected']]) {
+    expect(tools(' -->|' + yes + '| B\nA -->|' + no + '| C').shortcuts.map(s => s.target)).toEqual([
+      { id: 'B', name: 'B', condition: yes }, { id: 'C', name: 'C', condition: no },
+    ])
+  }
+  expect(tools(' -->|通过验证后付款| B\nA -->|是否同意| C').shortcuts).toEqual(tools('').shortcuts)
+  expect(tools(' -->|不同意| B\nA -->|驳回| C').shortcuts).toEqual([{ label: '通过' }])
+  for (const suffix of [' -->|复核通过| B\nA -->|同意| C', ' -->|通过| B\nA -->|是| C', ' -->|通过| B & C', ' -->|通过| A', ' <-->|通过| B']) {
     expect(tools(suffix).shortcuts).toEqual([{ label: '驳回' }])
   }
 })

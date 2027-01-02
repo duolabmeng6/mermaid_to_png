@@ -113,14 +113,18 @@ export interface DecisionShortcut {
   target?: { id: string; name: string; condition: string }
 }
 
+const outcomes = {
+  通过: /^(?:是|yes|approved|(?:审批|审核|复核)?(?:通过|同意|批准))$/i,
+  驳回: /^(?:否|no|rejected|(?:审批|审核|复核)?(?:驳回|拒绝|退回|[不未](?:通过|批准|同意)))$/i,
+}
+
 // Never suggest adding the same outcome twice. Do not choose between
 // parallel or grouped targets on the user's behalf.
 export function decisionTools({ labels, edges, partial }: Graph, id: string) {
   const outgoing = edges.filter(edge => edge.from === id)
   const shortcuts: DecisionShortcut[] = []
   for (const label of ['通过', '驳回'] as const) {
-    const other = label === '通过' ? '是' : '否'
-    const matches = outgoing.filter(edge => [label, other].includes(edge.label.trim()))
+    const matches = outgoing.filter(edge => outcomes[label].test(edge.label.trim()))
     if (!matches.length) {
       shortcuts.push({ label })
       continue
