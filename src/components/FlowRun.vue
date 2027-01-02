@@ -20,7 +20,7 @@ const expanded = ref(false)
 const run = createRun(flowchartStructure(props.source))
 const error = ref(run.error)
 const start = ref(run.starts.length === 1 ? run.starts[0] : '')
-const route = ref<number[]>([])
+const route = shallowRef<number[]>([])
 const steps = computed(() => traceRun(run, start.value, route.value) ?? [])
 const current = computed(() => steps.value.at(-1))
 const { owner, linked, child, finished, failure, loading, enter, leave } = useSubflowRun(props,current,steps)
@@ -48,7 +48,7 @@ function showPath(id: string, path: number[], play?: string) {
   replay.value = play ? { name: play, path } : undefined
   paused.value = false
   start.value = id
-  route.value = play ? [] : path.slice()
+  route.value = play ? [] : path
   records.value?.showHistory()
   nextTick(() => canvas.value?.focusNode(current.value))
 }
@@ -59,7 +59,7 @@ function detour(path: number[]) {
 }
 function rewind(step: number) {
   replay.value = undefined
-  route.value.splice(step)
+  route.value = route.value.slice(0, step)
 }
 watch([replay, paused, () => route.value.length], ([record, stopped, step], _, cleanup) => {
   if (!record || stopped) return
@@ -67,7 +67,7 @@ watch([replay, paused, () => route.value.length], ([record, stopped, step], _, c
     replay.value = undefined
     return
   }
-  const timer = window.setTimeout(() => route.value.push(record.path[step]), 1100)
+  const timer = window.setTimeout(() => advance(record.path[step]), 1100)
   cleanup(() => window.clearTimeout(timer))
 })
 
@@ -78,15 +78,17 @@ function visitNode(id: string) {
     if (matches.length === 1) choose(matches[0])
   }
 }
+function advance(i: number) {
+  route.value = route.value.concat(i)
+}
 function choose(i: number) {
   if (!options.value.includes(i)) return
   replay.value = undefined
-  route.value.push(i)
+  advance(i)
 }
 function back() {
-  replay.value = undefined
-  if (route.value.length) route.value.pop()
-  else if (run.starts.length > 1) start.value = ''
+  if (!route.value.length && run.starts.length > 1) start.value = ''
+  rewind(-1)
 }
 function reset() {
   original.value = undefined

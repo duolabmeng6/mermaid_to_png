@@ -179,7 +179,7 @@ watch([() => props.steps, tab], () => nextTick(() => {
     </template>
   </section>
   <ol v-else ref="history">
-    <li v-for="(id, j) in steps" :key="j">
+    <li v-for="(id, j) in steps" :key="j" v-memo="[id, route[j]]">
       <button type="button" :aria-current="j === route.length ? 'step' : undefined" @click="emit('rewind', j); emit('locate', id)">
         <i><Check v-if="j < route.length" :size="12" /></i>
         <span>{{ name(id) }}<small v-if="j < route.length && run.edges[route[j]].label">已选择「{{ run.edges[route[j]].label }}」</small></span>
