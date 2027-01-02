@@ -1,3 +1,4 @@
+import { useLatestRequest } from './useLatestRequest'
 import { computed, onBeforeUnmount, onMounted, shallowRef, type Ref } from 'vue'
 import type { DavSync } from './useDavSync'
 import { createDavRetry } from './davRetry'
@@ -301,7 +302,7 @@ export function useDavListing({ directory, titles }: DavSync, open?: Ref<boolean
     const files = directory.entries.value
     return key.value ? files.filter(item => titles.matches(item, key.value)) : files
   })
-  const refreshing = shallowRef(false)
+  const { pending: refreshing, run: list, cancel: cancelListing } = useLatestRequest(false)
   const error = shallowRef('')
   const empty = computed(() => {
     if (refreshing.value) return '正在读取目录…'
@@ -309,26 +310,15 @@ export function useDavListing({ directory, titles }: DavSync, open?: Ref<boolean
     return titles.unknown.value.length ? '已知名称中暂无匹配' : '没有匹配的远端文件'
   })
   const lookup = computed(() => directory.connection.value && key.value && !error.value && !refreshing.value)
-  let listing: AbortController | undefined
-
-  function cancelListing() {
-    listing?.abort()
-    refreshing.value = false
-  }
   async function refresh(afterWrite = false) {
     const session = directory.connection.value
     if (!session) return
-    cancelListing()
-    listing = new AbortController()
-    const { signal } = listing
     error.value = ''
-    refreshing.value = true
-    try { await directory.refresh(signal) }
-    catch (e) {
-      if (!signal.aborted && !directory.handleFailure(session, e) && !directory.retrying.value) error.value = afterWrite ? '操作已完成，但列表刷新失败，请重新刷新。' :
-        e instanceof Error ? e.message : '无法刷新，请重试。'
-    } finally { if (!signal.aborted) refreshing.value = false }
+    await list(true, signal => directory.refresh(signal), cause => {
+      if (!directory.handleFailure(session, cause) && !directory.retrying.value)
+        error.value = afterWrite ? '操作已完成，但列表刷新失败，请重新刷新。' :
+          cause instanceof Error ? cause.message : '无法刷新，请重试。'
+    })
   }
-  onBeforeUnmount(cancelListing)
   return { search, query, key, filtered, empty, lookup, refreshing, error, refresh, cancelListing }
 }

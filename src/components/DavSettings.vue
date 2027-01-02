@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useLatestRequest } from '../composables/useLatestRequest'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   ChevronRight, CircleAlert, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FolderOpen, Link2Off, LoaderCircle, RefreshCw,
   Monitor, Server, ShieldCheck, Split, UserRound,
@@ -23,13 +24,12 @@ const login = reactive<DavConnection>({ base: initial?.base ?? '', username: ini
 const remembered = computed(() => !!profile.value?.credential && sameAddress(profile.value, connection.value ?? login))
 const remember = ref(profile.value ? sameAddress(profile.value, login) : defaults.value.rememberLogin)
 const rememberPassword = ref(profile.value ? remembered.value : remember.value)
-const connecting = ref(false)
+const { pending: connecting, cancel: cancelLogin, run: loginToDirectory } = useLatestRequest(false)
 const pending = computed(() => connecting.value || restoring.value || saving.value || retrying.value)
 const visible = ref(false)
 const origin = window.location.protocol === 'file:' ? 'null' : window.location.origin
 const blocked = computed(() => props.disabled || busy.value)
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ S' : 'Ctrl S'
-let controller: AbortController | undefined
 
 function forgetPassword() {
   if (remembered.value) directory.forget()
@@ -54,28 +54,21 @@ function editAddress() {
   if (profile.value?.credential) rememberPassword.value = remembered.value
 }
 function cancel() {
-  controller?.abort()
-  connecting.value = false
+  cancelLogin()
   visible.value = false
 }
 watch(() => props.active, active => { if (!active) cancel() })
 watch(remembered, value => { rememberPassword.value = value })
-onBeforeUnmount(cancel)
-async function connect() {
+function connect() {
   if (pending.value || !online.value) return
-  connecting.value = true
   visible.value = false
-  controller = new AbortController()
-  const { signal } = controller
-  try {
-    await directory.connect(login, signal, rememberPassword.value ? 'password' : remember.value ? 'address' : 'none')
+  const mode = rememberPassword.value ? 'password' : remember.value ? 'address' : 'none'
+  return loginToDirectory(true, signal => directory.connect(login, signal, mode), cause => {
+    warning.value = cause instanceof Error ? cause.message : '连接失败，请重试。'
+  }, () => {
     login.password = ''
     if (!warning.value) emit('connected')
-  } catch (e) {
-    if (!signal.aborted) warning.value = e instanceof Error ? e.message : '连接失败，请重试。'
-  } finally {
-    if (!signal.aborted) connecting.value = false
-  }
+  })
 }
 function disconnect() {
   const session = connection.value

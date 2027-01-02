@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useLatestRequest } from '../composables/useLatestRequest'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronDown, Cloud, HardDrive, LoaderCircle, Pencil, FileText, RefreshCw, Search, SearchX } from '@lucide/vue'
 import { useFloatingPanel } from '../composables/useFloatingPanel'
 import { useDavListing } from '../composables/useDavDirectory'
@@ -24,7 +25,7 @@ const { search, query, key, filtered: remote, empty, lookup, refreshing, error, 
 const localRows = ref<InstanceType<typeof PickerRows>>()
 const remoteRows = ref<InstanceType<typeof PickerRows>>()
 const cursor = ref(0)
-const loading = ref('')
+const { pending: loading, run: read, cancel: cancelRead } = useLatestRequest('')
 const recent = computed(() => searchDocuments(props.documents, '', 'updatedAt'))
 const locals = computed(() => !open.value ? [] : !key.value ? recent.value : recent.value.filter(doc => doc.title.toLowerCase().includes(key.value)))
 const count = computed(() => locals.value.length + remote.value.length)
@@ -32,12 +33,6 @@ const remoteIndex = computed(() => cursor.value - locals.value.length)
 const focusedRows = computed(() => remoteIndex.value < 0 ? localRows.value : remoteRows.value)
 const highlighted = computed(() => !count.value ? undefined :
   remoteIndex.value < 0 ? id + '-local-' + cursor.value : id + '-dav-' + remoteIndex.value)
-let read: AbortController | undefined
-
-function cancelRead() {
-  read?.abort()
-  loading.value = ''
-}
 watch(query, () => { cursor.value = 0; cancelRead(); error.value = '' }, { flush: 'sync' })
 watch([locals, remote, key], ([docs, files, term], [oldDocs, oldFiles, oldTerm]) => {
   if (!open.value || term !== oldTerm) return
@@ -54,7 +49,6 @@ watch(connection, () => { cancelListing(); cancelRead(); error.value = '' })
 watch(online, available => {
   if (!available) { cancelRead(); cancelListing() }
 })
-onBeforeUnmount(cancelRead)
 
 watch(open, visible => {
   if (visible) return
@@ -87,30 +81,20 @@ function toggle() {
   else show()
 }
 
-async function chooseRemote(item: DavEntry) {
+function chooseRemote(item: DavEntry) {
   const session = connection.value
   if (!session || loading.value === item.name || (!canRequest.value && !props.sync.byName(item.name))) return
-  cancelRead()
-  read = new AbortController()
-  const { signal } = read
-  loading.value = item.name
   error.value = ''
-  try {
-    if (isLibraryName(item.name)) {
-      const file = await session.client.readDav(session, item, signal)
-      if (file.kind === 'library' && !signal.aborted && connection.value === session) {
-        close(true)
-        emit('archive', file.file, item.name)
-      }
-    } else {
-      await props.sync.openRemote(item.name, signal)
-      if (!signal.aborted) close(true)
-    }
-  } catch (e) {
-    if (!signal.aborted && !directory.handleFailure(session, e)) error.value = e instanceof Error ? e.message : '打开失败，请重试。'
-  } finally {
-    if (!signal.aborted) loading.value = ''
-  }
+  return read(item.name, async signal => {
+    if (isLibraryName(item.name)) return session.client.readDav(session, item, signal)
+    await props.sync.openRemote(item.name, signal)
+  }, cause => {
+    if (!directory.handleFailure(session, cause)) error.value = cause instanceof Error ? cause.message : '打开失败，请重试。'
+  }, file => {
+    if (connection.value !== session || (file && file.kind !== 'library')) return
+    close(true)
+    if (file) emit('archive', file.file, item.name)
+  })
 }
 
 function choose(index: number) {

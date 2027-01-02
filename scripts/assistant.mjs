@@ -164,9 +164,28 @@ await studio(async ({ page, editor, button, ready, load, shot }) => {
   assert.equal(await model.inputValue(), 'deepseek-v4-flash')
   assert.equal(calls[0].url.href, 'https://api.deepseek.com/models')
   assert.equal(calls[0].data, null)
+  // Hold a refresh until after switching providers. Even a late reply must
+  // not clear the current model or show an error from the old service.
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = (url, options) => {
+      if (!String(url).endsWith('/models')) return original(url, options)
+      window.fetch = original
+      return new Promise(resolve => {
+        window.replyToOldLookup = () => {
+          resolve(Response.json({ data: [{ id: 'previous-provider' }] }))
+          return options.signal.aborted
+        }
+      })
+    }
+  })
+  await click('获取模型')
+  await page.waitForFunction(() => !!window.replyToOldLookup)
   await click('小米 MiMo')
   assert.equal(await key.inputValue(), '')
   await key.fill(testKey)
+  await waitForModels(4)
+  assert.equal(await page.evaluate(() => window.replyToOldLookup()), true)
   await waitForModels(4)
   assert.equal(await model.inputValue(), 'mimo-v2.6-flash')
   await click('选择模型')

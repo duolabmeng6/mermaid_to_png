@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLatestRequest } from '../composables/useLatestRequest'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CheckCircle2, ChevronRight, Eye, EyeOff, LoaderCircle, TextQuote, Trash2 } from '@lucide/vue'
 import { DEFAULT_SYSTEM_PROMPT } from '../utils/aiPrompt'
@@ -20,8 +21,8 @@ const provider = computed(() => aiProviders.find(item => item.base === normalize
 const requiredKey = computed(() => !!normalized.value && needsApiKey(normalized.value))
 const models = ref<string[]>([])
 const modelError = ref('')
-const loading = ref(false)
-const testing = ref(false)
+const { pending: loading, run: lookup, cancel: cancelLookup } = useLatestRequest(false)
+const { pending: testing, run: test, cancel: cancelTest } = useLatestRequest(false)
 const connected = ref(false)
 const error = ref('')
 const showKey = ref(false)
@@ -43,22 +44,19 @@ function closePrompt(saved: boolean) {
 
 let manual = !!props.settings?.model
 let timer: number | undefined
-let lookup: AbortController | undefined
-let test: AbortController | undefined
 
 function resetTest() {
-  test?.abort()
-  testing.value = connected.value = removing.value = false
+  cancelTest()
+  connected.value = removing.value = false
   error.value = ''
 }
 
 function resetModels() {
   resetTest()
   window.clearTimeout(timer)
-  lookup?.abort()
+  cancelLookup()
   models.value = []
   modelError.value = ''
-  loading.value = false
 }
 
 function changeBase(value: string) {
@@ -78,36 +76,21 @@ function onKey() {
   }
 }
 
-async function loadModels() {
+function loadModels() {
   resetModels()
-  lookup = new AbortController()
-  const { signal } = lookup
-  loading.value = true
-  try {
-    const available = await fetchAiModels(draft, signal)
-    if (signal.aborted) return
+  return lookup(true, signal => fetchAiModels(draft, signal), cause => {
+    modelError.value = (cause instanceof Error ? cause.message : '无法获取模型列表。') + ' 也可手动输入模型。'
+  }, available => {
     models.value = available
     if (!manual) draft.model = preferredModel(available, draft.model)
-  } catch (e) {
-    if (!signal.aborted) modelError.value = (e as Error).message + ' 也可手动输入模型。'
-  } finally {
-    if (!signal.aborted) loading.value = false
-  }
+  })
 }
 
-async function testConnection() {
+function testConnection() {
   resetTest()
-  test = new AbortController()
-  const { signal } = test
-  testing.value = true
-  try {
-    await chatCompletion(draft, [{ role: 'user', content: 'Reply only with OK.' }], signal)
-    if (!signal.aborted) connected.value = true
-  } catch (e) {
-    if (!signal.aborted) error.value = (e as Error).message
-  } finally {
-    if (!signal.aborted) testing.value = false
-  }
+  return test(true, signal => chatCompletion(draft, [{ role: 'user', content: 'Reply only with OK.' }], signal),
+    cause => { error.value = cause instanceof Error ? cause.message : '连接失败，请重试。' },
+    () => { connected.value = true })
 }
 
 function save(remove = false) {
@@ -121,7 +104,7 @@ function save(remove = false) {
 watch(() => props.active, active => {
   if (!active) { showKey.value = false; resetModels() }
 })
-onBeforeUnmount(resetModels)
+onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 
 <template>
