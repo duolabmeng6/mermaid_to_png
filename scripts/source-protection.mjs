@@ -36,6 +36,8 @@ try {
   const cards = gallery.locator('.samples > button')
   await cards.first().waitFor()
   assert.equal(await cards.count(), 123)
+  const last = await cards.last().locator('img').getAttribute('src')
+  assert.ok(!last || last.startsWith('data:'), 'Do not request the last thumbnail on open')
   assert.ok(await gallery.locator('.samples').evaluate(grid => {
     const bottom = grid.getBoundingClientRect().bottom
     return [...grid.querySelectorAll('img')].every(img => img.getBoundingClientRect().top >= bottom || img.loading === 'eager')
@@ -53,7 +55,9 @@ try {
       return row.top >= area.top - 1 && row.bottom <= area.bottom + 1 && el.querySelector('img').naturalWidth > 0
     }))
   }
-  await cards.locator('img').evaluateAll(images => images.forEach(img => { img.loading = 'eager' }))
+  // Visit every two rows in the four-column gallery, then verify every asset.
+  for (let i = 8; i < 123; i += 8) await cards.nth(i).scrollIntoViewIfNeeded()
+  await cards.first().scrollIntoViewIfNeeded()
   await page.waitForFunction(() => {
     const images = document.querySelectorAll('.samples img')
     return images.length === 123 && Array.from(images).every(img => img.naturalWidth > 0)
@@ -82,6 +86,7 @@ try {
   await gallery.getByLabel('搜索示例').fill('在线支付')
   await gallery.getByText('1 / 123 个示例').waitFor()
   assert.equal(await paymentCard.evaluate(el => el.isConnected && el.parentElement.scrollTop === 0), true)
+  await page.waitForFunction(card => card.querySelector('img').naturalWidth > 0, paymentCard)
   assert.equal(await gallery.getByRole('status').innerText(), '1 / 123 个示例')
   await click('在线支付时序图', gallery)
   await modal.locator('img').waitFor()

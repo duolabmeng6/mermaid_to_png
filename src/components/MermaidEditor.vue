@@ -3,13 +3,14 @@ import { ExampleGallery } from './studioDialogs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Code2, History, LayoutGrid, LoaderCircle, Trash2 } from '@lucide/vue'
 import { countBreaks } from '../utils/extractMermaidBlocks'
-import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings } from '../utils/editorInteraction'
+import { historyShortcut, indentSelection, isComposingKey, preserveLineEndings, whenIdle } from '../utils/editorInteraction'
 import type { EditorHistory, EditorSnapshot } from '../utils/editorSessions'
 import type { GalleryView } from './ExampleGallery.vue'
 import type { DiagramExample } from '../types/diagram'
 
 const exampleCount = Number(import.meta.env.STUDIO_GALLERY_COUNT)
 const browsing = ref(false)
+onBeforeUnmount(whenIdle(ExampleGallery.prepare, 900))
 let lastView: GalleryView | undefined
 function openGallery(resume = false) {
   if (!resume) lastView = undefined

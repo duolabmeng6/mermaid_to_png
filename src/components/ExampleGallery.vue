@@ -59,6 +59,27 @@ const filtered = computed(() => {
 const images = import.meta.glob<string>('../assets/examples/*.webp', {
   eager: true, import: 'default', query: '?url',
 })
+// Native lazy loading looks well beyond this short scroll pane. Limit
+// requests to nearby rows without delaying the embedded offline previews.
+let nearby: IntersectionObserver | undefined
+const vThumbnail = {
+  mounted(img: HTMLImageElement, { value }: { value: string }) {
+    if (img.loading === 'eager' || value.startsWith('data:')) {
+      img.src = value
+      return
+    }
+    img.dataset.src = value
+    nearby ??= new IntersectionObserver((entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !(target instanceof HTMLImageElement)) continue
+        target.src = target.dataset.src!
+        observer.unobserve(target)
+      }
+    }, { root: img.closest('.samples'), rootMargin: '660px 0px' })
+    nearby.observe(img)
+  },
+  unmounted(img: HTMLImageElement) { nearby?.unobserve(img) },
+}
 onMounted(() => {
   if (!creating) (window.requestIdleCallback || requestAnimationFrame)(SourceDialog.prepare)
   if (!resume || !samples.value) return
@@ -93,7 +114,7 @@ function choose(item: DiagramExample) {
     <div class="samples" ref="samples">
       <button v-for="(item, index) in filtered" :key="item.id" type="button" :aria-label="item.name"
         :aria-current="item.id === resume?.id ? 'true' : undefined" :title="byId.get(item.id)?.title" @click="choose(item)">
-        <img :loading="index < initialPreviews ? 'eager' : 'lazy'" :src="images['../assets/examples/' + item.id + '.webp']" alt="">
+        <img :loading="index < initialPreviews ? 'eager' : 'lazy'" v-thumbnail="images['../assets/examples/' + item.id + '.webp']" alt="">
         <strong>{{ item.name }}<small>{{ byId.get(item.id)?.kind || item.group }}</small></strong>
       </button>
       <p v-if="!filtered.length">没有匹配的示例。<button type="button" @click="selectGroup('全部'); query = ''">查看全部</button></p>
