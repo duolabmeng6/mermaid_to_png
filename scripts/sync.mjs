@@ -1,4 +1,4 @@
-import { captureDownload } from './studio.mjs'
+import { captureDownload, checkActionContrast } from './studio.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { launch } from './launch.mjs'
@@ -191,10 +191,17 @@ try {
   await b.click('返回源码对比', b.dialog)
   assert.equal(await b.dialog.getByLabel('本机版本源码').textContent(), local)
   assert.equal(puts(), writesBeforeCompare)
-  const download = await captureDownload(b.page, () => b.click('下载本机版本', b.dialog))
-  const backup = JSON.parse(await readFile(await download.path(), 'utf8'))
-  assert.equal(backup.code, local)
-  assert.equal(backup.sync, undefined)
+  for (const [label, code] of [['本机版本', local], ['远端版本', remote]]) {
+    const button = b.dialog.getByRole('button', { name: '下载' + label, exact: true })
+    await checkActionContrast(button)
+    const download = await captureDownload(b.page, () => button.click())
+    assert.ok(download.suggestedFilename().includes('-' + label))
+    const backup = JSON.parse(await readFile(await download.path(), 'utf8'))
+    assert.equal(backup.code, code)
+    assert.equal(backup.sync, undefined)
+    assert.ok(!JSON.stringify(backup).includes('本机退款专员'))
+  }
+  assert.equal(puts(), writesBeforeCompare)
   assert.equal(serverDoc().code, remote)
   await shot(b.page, 'sync-compare')
   await b.click('只用本机版本', b.dialog)
@@ -210,7 +217,6 @@ try {
   const after = (await b.library()).documents
   assert.equal(after.length, 3)
   assert.equal(after.find(doc => doc.sync).code, newer)
-  assert.ok(!JSON.stringify(backup).includes('本机退款专员'))
   assert.ok([...files.values()].every(file => !file.source.includes('本机退款专员')))
   await b.click('分享与交付')
   await b.click('SOP 文档')

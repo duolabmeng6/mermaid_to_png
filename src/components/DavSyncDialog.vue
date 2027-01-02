@@ -125,7 +125,7 @@ async function submit() {
           </template>
           <template #heading="{ doc, other, title: label, index }">
             <h4><component :is="index && !tabs ? Cloud : Monitor" :size="15" />{{ label }}
-              <button type="button" class="button download" :aria-label="'下载' + label" :title="'下载完整' + label" @click="download(doc, label)">
+              <button type="button" class="button button--secondary download" :aria-label="'下载' + label" :title="'下载完整' + label" @click="download(doc, label)">
                 <Download :size="14" />下载
               </button>
             </h4>
@@ -187,8 +187,7 @@ header, h4, footer, .name, .check, .symbol { display: flex; gap: 9px; align-item
 h3, h4 { margin: 0; }
 h3 { font-size: 17px; flex: 1; }
 h4 { font-size: 13px; color: var(--primary-strong); margin-bottom: 9px; }
-.download { margin-left: auto; gap: 5px; font-size: 12px; padding: 3px 6px; min-height: 26px; color: var(--text-muted); background: transparent; }
-.download:hover:enabled { background: var(--surface-hover); }
+.download { margin-left: auto; gap: 5px; font-size: 12px; padding: 3px 8px; min-height: 28px; }
 .symbol { padding: 8px; background: #f0efff; color: var(--primary-strong); border-radius: 11px; }
 p { margin: 14px 0 18px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .field, .check { font-weight: 550; }
