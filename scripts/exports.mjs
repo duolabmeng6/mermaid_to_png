@@ -467,7 +467,21 @@ await studio(async ({ page, editor, button, load, ready, exportSvg, shot }) => {
   await cards.nth(4).locator('img').waitFor()
   assert.equal(await cards.count(), 24)
   assert.equal(await cards.last().locator('img').count(), 0)
+  // Advancing from one to two digits must not push adjacent export actions.
+  await zip.evaluate(el => {
+    const width = el.offsetWidth
+    const seen = new Set()
+    const observer = new MutationObserver(() => {
+      if (!el.disabled) return
+      if (el.offsetWidth !== width) seen.add('resized')
+      const step = el.textContent.match(/打包\s*(\d+)\/24/)
+      if (step) seen.add(Number(step[1]))
+    })
+    observer.observe(el, { childList: true, characterData: true, subtree: true })
+    window.zipProgress = () => { observer.disconnect(); return [...seen] }
+  })
   const complete = unzipSync(await downloadBytes(zip))
+  assert.deepEqual(await page.evaluate(() => window.zipProgress()), Array.from({ length: 24 }, (_, i) => i + 1))
   assert.deepEqual(
     Object.keys(complete),
     Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0') + '-示例' + i + '.png'),

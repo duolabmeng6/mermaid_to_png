@@ -644,6 +644,8 @@ watch([visit,previewReady,editableNodes], async ([request]) => {
 }, { flush:'post' })
 const canExport = computed(() => !props.draftNode && previewReady.value && !!props.exportImage && !props.isExporting)
 watch(canExport, enabled => { if (!enabled) delivering.value = false })
+// Let the counter update without rebuilding the preview for every ZIP entry.
+const ZipProgress = () => `${props.batchProgress.current}/${props.batchProgress.total}`
 const canExportAll = computed(() => !props.draftNode && props.diagramCount > 1 && !props.isExporting)
 
 const filename = ref(props.downloadTitle)
@@ -2047,9 +2049,10 @@ onBeforeUnmount(() => {
           @keydown.space="!$event.repeat && emit('prepareZip', 'press')"
           @click="emit('prepareZip'); emit('exportZip')"
         >
-          <LoaderCircle v-if="exportingType === 'zip'" class="spinning" :size="16" />
-          <FileArchive v-else :size="16" />
-          {{ exportingType === 'zip' ? `打包 ${batchProgress.current}/${batchProgress.total}` : '全部 ZIP' }}
+          <span :aria-hidden="exportingType === 'zip'"><FileArchive :size="16" />全部 ZIP</span>
+          <span v-if="exportingType === 'zip'" class="zip-progress">
+            <LoaderCircle class="spinning" :size="16" /><span class="visually-hidden">打包 </span><ZipProgress />
+          </span>
         </button>
       </div>
     </header>
@@ -2574,6 +2577,10 @@ onBeforeUnmount(() => {
 .preview-header .export-actions > .svg-name {
   position: relative; width: 28px; padding: 0; color: var(--text-muted);
 }
+.export-actions .batch-download:has(.zip-progress) { position: relative; opacity: 1; color: var(--primary-strong); }
+.batch-download > span { display: inline-flex; align-items: center; justify-content: center; gap: inherit; }
+.batch-download > [aria-hidden=true] { visibility: hidden; }
+.zip-progress { position: absolute; inset: 0; font-variant-numeric: tabular-nums; }
 .svg-name::before {
   position: absolute; left: -2px; height: 16px; content: ''; border-left: 1px solid var(--border);
 }
