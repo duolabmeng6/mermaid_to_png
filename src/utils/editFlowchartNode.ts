@@ -130,8 +130,8 @@ interface FlowLine extends MermaidSourceLine { statements: Statement[] }
 const identifier = /(?:[\p{L}\p{M}\p{N}_]|-(?![-.]))+/uy
 const suffix = /:::(?:[\w,]|-(?![-.]))+/y
 const edgeName = /([\p{L}\p{M}\p{N}_-]+)@/uy
-const inlineLink = /([<ox]?(?:--|==|-\.))[ \t]+(.+?)[ \t]+([-.=]+[>ox]?)/y
-const simpleLink = /([<ox]?[-.=~]{2,}[>ox]?)(?:[ \t]*\|("(?:\\.|[^"\\])*"|[^|\r\n]*)\|)?/y
+const simpleLink = /([<ox]?(?:--+[-xo>]|==+[=xo>]|-?\.+-[xo>]?|~~~+))(?:[ \t]*\|("(?:\\.|[^"\\])*"|[^|\r\n]*)\|)?/y
+const inlineLink = /([<ox]?(?:--|==|-\.))((?:[^"\r\n]|"(?:\\.|[^"\\])*")*?)(--+[-xo>]|==+[=xo>]|(?<!\.)\.+-[xo>]?)/y
 
 function skipSpace(text: string, cursor: number) {
   while (text[cursor] === ' ' || text[cursor] === '\t') cursor++
@@ -169,15 +169,15 @@ function readFlowLink(text: string, start: number): FlowLink | null {
   edgeName.lastIndex = start
   const name = edgeName.exec(text)?.[1]
   if (name) start = edgeName.lastIndex
-  inlineLink.lastIndex = start
-  const inline = inlineLink.exec(text)
-  if (inline) {
-    const arrow = inline[1] + inline[3].slice(inline[3].startsWith('.') ? 1 : 2)
-    return { name, start, end: inlineLink.lastIndex, arrow, label: decodeLabel(inline[2]) }
-  }
+  // Match complete arrows first: in A--oB-->C the "o" is a marker.
   simpleLink.lastIndex = start
   const plain = simpleLink.exec(text)
-  return plain ? { name, start, end: simpleLink.lastIndex, arrow: plain[1], label: decodeLabel(plain[2] ?? '') } : null
+  if (plain) return { name, start, end: simpleLink.lastIndex, arrow: plain[1], label: decodeLabel(plain[2] ?? '') }
+  inlineLink.lastIndex = start
+  const inline = inlineLink.exec(text)
+  if (!inline) return null
+  const arrow = inline[1] + inline[3].slice(inline[3].startsWith('.') ? 1 : 2)
+  return { name, start, end: inlineLink.lastIndex, arrow, label: decodeLabel(inline[2]) }
 }
 
 function parseStatement(text: string, offset: number): Statement {

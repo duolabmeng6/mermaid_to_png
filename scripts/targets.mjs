@@ -291,6 +291,16 @@ await studio(async ({ page, editor, node, nodes, load, ready, inline, exportSvg,
   assert.equal(await editor.inputValue(), named.replace('|其他| B', '|其他| newNode1["主管复核"] -.-> B')
     .replace('0,4 stroke', '0,4,5 stroke'))
   assert.equal(await edges.count(), 7)
+  const compact = 'flowchart TD\n A[提交] --已签名--> B{主管审批}\n B-.驳回.->C[补资料]-->A\n B ==复核通过==> D[打款]\n linkStyle 1 stroke:red'
+  await load(compact)
+  await page.locator('.diagram .is-edge-label-editable').filter({ hasText: '驳回' }).click({ button: 'right' })
+  await insert.click()
+  await input.fill('说明原因')
+  await input.press('Enter')
+  await node('newNode1').waitFor()
+  await ready()
+  assert.equal(await editor.inputValue(), compact.replace('驳回.->C', '驳回.-> newNode1["说明原因"] -.-> C')
+    .replace('1 stroke', '1,2 stroke'))
   // Another unparsed wire can make linkStyle renumbering unsafe even on a simple edge.
   const partial = 'flowchart TD\n A{审核} -->|通过| B[打款]\n A --> 财务.补充[补件] --> A\n linkStyle 0 stroke:red'
   await load(partial)

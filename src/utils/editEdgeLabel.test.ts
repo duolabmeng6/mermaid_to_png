@@ -7,6 +7,21 @@ describe('连接线文字', () => {
     expect(getFlowchartEdgeLabel(source, edge)).not.toBeNull()
     expect(updateFlowchartEdgeLabel(source, edge, '新文字')).toContain('|"新文字"| B[终点]')
   })
+  it.each([
+    ['--已签名-->', '已签名', '-->'],
+    ['-.驳回.->', '驳回', '-.->'],
+    ['==复核通过==>', '复核通过', '==>'],
+    ['--二审 --->', '二审', '--->'],
+    ['-- "A --> B"-->', 'A --> B', '-->'],
+  ])('无空格的条件 %s 也可以在图中修改', (wire, label, arrow) => {
+    const source = 'flowchart TD\nA' + wire + 'B-->C'
+    expect(getFlowchartEdgeLabel(source, edge)).toBe(label)
+    expect(updateFlowchartEdgeLabel(source, edge, '补件')).toBe('flowchart TD\nA' + arrow + '|"补件"|B-->C')
+  })
+  it.each(['--o', '--x', '---', '==>', '-.->', '-->|"A --> B"|'])('完整箭头 %s 不吞掉后续连线', wire => {
+    const source = 'flowchart TD\nA' + wire + 'B--驳回-->C'
+    expect(getFlowchartEdgeLabel(source, { fromNodeId: 'B', toNodeId: 'C' })).toBe('驳回')
+  })
   it('保持箭头类型与长度，不把链中另一段作为标签', () => {
     expect(updateFlowchartEdgeLabel('flowchart LR\n A -- text --> B', edge, '新')).toBe('flowchart LR\n A -->|"新"| B')
     expect(updateFlowchartEdgeLabel('flowchart LR\n A -. text .-> B', edge, '新')).toBe('flowchart LR\n A -.->|"新"| B')
