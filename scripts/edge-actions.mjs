@@ -1,4 +1,4 @@
-import {studio} from './studio.mjs'
+import { checkActionContrast, studio } from './studio.mjs'
 import { pick } from './picker.mjs'
 import assert from 'node:assert/strict'
 await studio(async({page,load,ready,button,editor})=>{
@@ -27,7 +27,13 @@ await load('flowchart TD\n A[审查] --> B[付款]')
 for(const [preset,color] of [['通过','#15803d'],['驳回','#dc2626'],['返回 · 虚线','#7c3aed']]){
 await page.locator('.diagram path.edge-hit-area').first().press('Shift+F10')
 await page.getByRole('menuitem').filter({hasText:'连线外观'}).click()
-await button(preset).click()
+const choice = button(preset)
+await checkActionContrast(choice)
+assert.equal(await choice.locator('path').getAttribute('stroke'), color)
+assert.equal(await choice.locator('path').getAttribute('stroke-dasharray') !== null, preset.includes('虚线'))
+await choice.click()
+assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+assert.equal(await page.getByRole('group', {name:'流程配色'}).getByRole('button', {pressed:true}).count(), 1)
 await button('应用外观').click()
 await page.getByRole('dialog',{name:'连线外观'}).waitFor({state:'hidden'})
 await ready()

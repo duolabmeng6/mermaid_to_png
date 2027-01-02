@@ -44,7 +44,12 @@ function customize(event: Event) {
   selected.value = { color: field.type === 'color' ? field.value : color.value, width: Math.min(6, Math.max(1, width)) }
 }
 
-function chooseRoute(route: typeof routeStyles[number]) {
+type Route = typeof routeStyles[number]
+function matchesRoute(route: Route) {
+  return color.value === route.color && paint.value.width === 2 &&
+    (original ? arrow.value === 1 && line.value === (route.dashed ? 1 : 0) : !route.dashed)
+}
+function chooseRoute(route: Route) {
   selected.value = { color: route.color, width: 2 }
   if (original) {
     line.value = route.dashed ? 1 : 0
@@ -75,8 +80,11 @@ function save(reset = false) {
       </svg>
       <p v-if="!original">特殊连接符、加长线、内嵌标签或链式连线请在源码中调整线型。</p>
       <div role="group" aria-label="流程配色">
-        <button v-for="route in routeStyles" :key="route.name" :style="{ color: route.color }"
+        <button v-for="route in routeStyles" :key="route.name" :aria-pressed="matchesRoute(route)"
           :disabled="route.dashed && !original" @click="chooseRoute(route)">
+          <svg width="28" height="10" aria-hidden="true">
+            <path d="M1 5H27" :stroke="route.color" stroke-width="2" :stroke-dasharray="route.dashed ? '4 3' : undefined" />
+          </svg>
           {{ route.name }}{{ route.dashed ? ' · 虚线' : '' }}
         </button>
       </div>
