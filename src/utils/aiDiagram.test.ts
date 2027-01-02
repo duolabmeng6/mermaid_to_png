@@ -11,6 +11,42 @@ const mind = 'mindmap\n  root((露营))\n    餐食\n    装备'
 const fenced = (code: string, tag = 'mermaid') => [marker + tag, code, marker].join('\n')
 
 describe('AI 对话上下文与方案', () => {
+  it.each([
+    'agentflow LR\n  A[整理单据] --> B[核对发票]',
+    'usecase-beta\n  actor Staff(员工)\n  Staff --> submit(提交发票)',
+    'c4-beta context\n  person author "提交发票"',
+    'treeView\n  差旅报销/\n    发票.pdf',
+    'ISHIKAWA\n  核对发票\n    流程',
+    'journey section 申请\n  提交发票: 5: 员工',
+    'radar-beta title 审批\n  axis a["发票"], b["单据"], c["合规"]\n  curve office{5,6,7}',
+  ])('保留 Mermaid 13 声明并在原位置改图 %s', source => {
+    const updated = source.replace('发票', '行程单')
+    expect(parseDiagramReply(updated).source).toBe(updated)
+    expect(assistantEdit(source, 0, updated)).toBe(updated)
+    expect(assistantEdit(fenced(source), 0, updated)).toBe(fenced(updated))
+  })
+
+  it.each(['graph theory', 'pie chart', 'journey map', 'info', 'info about travel', 'requirement summary',
+    'usecase 文档', 'agentflow 指南', 'architecture guide', 'radar chart', 'cynefin map', 'sankey details',
+    'flowchart 说明', 'gantt chart', 'treemap for analytics', 'gitGraph tips', 'xychart example'])('不把 %s 开头的笔记替换为图', heading => {
+    const note = heading + '\n差旅报销说明'
+    expect(parseDiagramReply(note).source).toBe('')
+    expect(assistantEdit(note, 0, flow)).toBe(note + '\n\n' + fenced(flow))
+  })
+
+  it('保留同一行的方向、标题和首条语句', () => {
+    for (const header of ['gitGraph TB:', 'pie showData title 费用', 'cynefin-beta:', 'treemap "车费": 5',
+      'xychart horizontal', 'gantt 还款 : a, 2027-01-01, 1d', 'architecture service api(server)[审核]']) {
+      expect(parseDiagramReply(header).source).toBe(header)
+    }
+  })
+
+  it('保留含注释的版本信息图声明', () => {
+    const source = '%% 预览版本\ninfo %% 版本\nshowInfo'
+    expect(parseDiagramReply(source).source).toBe(source)
+    expect(assistantEdit(source, 0, flow)).toBe(flow)
+  })
+
   it.each(['json', 'json-beta', 'yaml', 'yaml-beta'])('识别 %s 数据图并原位应用修改，保留正文', header => {
     const raw = header + '\n' + (header.startsWith('yaml') ? '附件:\n  - 发票' : '{"附件": ["发票"]}')
     const updated = raw.replace('发票', '行程单')

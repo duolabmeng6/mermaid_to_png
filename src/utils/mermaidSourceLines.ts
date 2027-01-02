@@ -37,14 +37,35 @@ export const diagramHeader = memoizeSource(source => {
   }
 })
 
-const headers = /^(?:flowchart(?:-elk)?|graph|mindmap|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|sankey(?:-beta)?|swimlane-beta|treeView-beta|eventmodeling|ishikawa(?:-beta)?|venn-beta|wardley-beta|cynefin-beta|railroad(?:-ebnf|-abnf|-peg)?-beta|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture-beta|zenuml|requirementDiagram|radar-beta|treemap(?:-beta)?|C4(?:Context|Container|Component|Dynamic|Deployment))\b/
+export const flowDeclaration = /^(\uFEFF?[ \t]*(?:flowchart(?:-elk)?|graph))(?:[ \t]+(TB|TD|BT|RL|LR))?([ \t]*)(?=;|%%|$)/
+// Reject ordinary headings such as "graph theory" and "pie chart" before
+// offering the whole note as an AI reference or wrapping it for WebDAV.
+const headers = /^(?:mindmap|sequenceDiagram|classDiagram|stateDiagram|erDiagram|timeline|quadrantChart|eventmodeling|block|packet|kanban|zenuml|requirementDiagram|C4(?:Context|Container|Component|Dynamic|Deployment))\b/
+const standalone = /^(?:(?:agentflow|swimlane)(?:-beta)?(?:\s+(?:TD|TB|BT|RL|LR))?|c4-beta(?:\s+(?:context|container|component|dynamic|deployment))?|(?:usecase|treeView|sankey)(?:-beta)?)(?=\s*(?:;|%%|$))/
 
-// Structured data headers stand alone. Do not claim prose such as "json 文件说明".
+// Some grammars also allow the first statement on the declaration line.
+const statements = [
+  /^pie(?=\s*(?:;|%%|$)|\s+(?:showData\s+)?(?:title\b|")|\s+showData\s*(?:%%|$))/,
+  /^journey(?=\s*(?:;|%%|$)|\s+(?:title\b|section\b|\S[^:]*:\s*\d))/,
+  /^gantt(?=\s*(?:;|%%|$)|\s+(?:(?:title|dateFormat|axisFormat|tickInterval|weekday|excludes|includes|todayMarker|weekend|section|accTitle|accDescr)\b|\S[^:]*:))/,
+  /^gitGraph(?=\s*(?:;|%%|:|$)|\s+(?:(?:LR|TB|BT)\s*:|(?:commit|branch|checkout|switch|merge|cherry-pick)\b))/,
+  /^xychart(?:-beta)?(?=\s*(?:;|%%|$)|\s+(?:vertical|horizontal|title|[xy]-axis|bar|line)\b)/,
+  /^treemap(?:-beta)?(?=\s*(?:;|%%|$)|\s+(?:title\b|"))/,
+  /^architecture(?:-beta)?(?=\s*(?:;|%%|$)|\s+(?:service|group|junction)\b)/,
+  /^cynefin(?:-beta)?(?=\s*(?:;|%%|:|$)|\s+(?:title|complex|complicated|clear|chaotic|confusion)\b)/,
+  /^(?:venn|wardley|radar|railroad(?:-ebnf|-abnf|-peg)?)(?:-beta)?(?=\s*(?:;|%%|$)|\s+(?:title|axis|curve|set|anchor|component)\b)/,
+  /^ishikawa\b/i,
+]
+
 export const dataHeader = /^(?:json|yaml)(?:-beta)?$/i
 
 export function isDiagramSource(source: string) {
-  const header = diagramHeader(source)?.text ?? ''
-  return dataHeader.test(header) || headers.test(header)
+  const first = diagramHeader(source)
+  if (!first) return false
+  const header = first.text
+  if (/^info\b/.test(header)) return /^info(?:\s+showInfo)?$/.test(source.slice(first.start).replace(/%%[^\r\n]*/g, '').trim())
+  return flowDeclaration.test(header) || dataHeader.test(header) || headers.test(header) || standalone.test(header) ||
+    statements.some(pattern => pattern.test(header))
 }
 
 /** Join physical lines inside flowchart labels so edits, annotations and style

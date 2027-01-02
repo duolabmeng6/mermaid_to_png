@@ -105,8 +105,8 @@ try {
   assert.equal(JSON.parse(get(meta)).settings.nodeSizing.nodeSpacing, 30)
   console.log('Markdown · two devices, independent If-Match per file, text only and theme only OK')
 
-  // A list in a YAML document must travel inside one Mermaid code fence.
-  for (const source of ['yaml\n附件:\n  - 发票\n  - 行程单', 'json\n{"金额": 350}', text]) {
+  // Native diagrams, including YAML lists, travel inside a single Mermaid fence.
+  for (const source of ['yaml\n附件:\n  - 发票\n  - 行程单', 'json\n{"金额": 350}', 'agentflow LR\n  A[整理单据] --> B[复核发票]', text]) {
     await a.edit(source)
     await a.state('待同步')
     await a.save()

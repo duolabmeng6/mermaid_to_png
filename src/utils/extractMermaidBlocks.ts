@@ -1,4 +1,4 @@
-import { dataHeader, diagramHeader } from './mermaidSourceLines'
+import { dataHeader, diagramHeader, flowDeclaration } from './mermaidSourceLines'
 
 export interface MermaidBlock {
   title: string | null
@@ -35,7 +35,8 @@ export function scanMermaid(source: string): { blocks: MermaidBlock[]; open?: Op
   const header = diagramHeader(source)
   // Markdown labels inside a raw graph are part of the graph, even if they
   // contain headings, lists or a literal code fence.
-  const raw = dataHeader.test(header?.text ?? '') || /^(?:(?:flowchart(?:-elk)?|graph)(?:[ \t]+(?:TB|TD|BT|RL|LR))?|mindmap|sequenceDiagram|classDiagram(?:-v2)?)[ \t]*(?=;|%%|$)/.test(header?.text ?? '')
+  const text = header?.text ?? ''
+  const raw = dataHeader.test(text) || flowDeclaration.test(text) || /^(?:mindmap|sequenceDiagram|classDiagram(?:-v2)?)[ \t]*(?=;|%%|$)/.test(text)
   let hasFence = false
   let line = 1
   let counted = 0

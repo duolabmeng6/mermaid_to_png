@@ -9,7 +9,8 @@ const wrap = (code: string) => serializeWorkDocument(createWorkDocument({ code, 
 const fence = '\x60\x60\x60'
 
 describe('WebDAV Markdown 与同名配置', () => {
-  it.each(['json\n{"金额": 350}', 'yaml\r\n附件:\r\n  - 行程单\r\n'])('为数据图补充围栏并无损读回 %s', code => {
+  it.each(['json\n{"金额": 350}', 'yaml\r\n附件:\r\n  - 行程单\r\n',
+    'usecase\n  actor Staff(员工)\n  Staff --> submit(提交发票)', 'agentflow LR\nA --> B'])('为原生图补充围栏并无损读回 %s', code => {
     const pair = splitDocument(wrap(code))
     expect(marked.lexer(pair.markdown)[0]).toMatchObject({ type: 'code', lang: 'mermaid' })
     expect(joinDocument(pair.markdown, pair.config).code).toBe(code)
@@ -27,7 +28,7 @@ describe('WebDAV Markdown 与同名配置', () => {
   })
   it('保留已有 Markdown 的正文、代码块、换行和末尾空格，不重复包裹', () => {
     const graph = fence + 'mermaid\nflowchart LR\n  A --> B\n' + fence
-    for (const text of ['', '纯文本笔记', 'graph theory\n\n'+graph, 'pie chart\n~~~mermaid\nflowchart TD\nA-->B\n~~~', '---\ntitle: 交通\n---\n# 正文\n\n'+graph, graph,
+    for (const text of ['', '纯文本笔记', 'graph theory\n请复习', 'usecase 文档\n请校对', 'graph theory\n\n'+graph, 'pie chart\n~~~mermaid\nflowchart TD\nA-->B\n~~~', '---\ntitle: 交通\n---\n# 正文\n\n'+graph, graph,
       '# 开头\n'+graph+'\n\n说明\n~~~mermaid\nmindmap\n  根\n~~~\n  ',
       '~~~js\nconst n = 1\n~~~\r\n'+graph, graph.replace(/\n/g, '\r\n'), '# 未完成\n'+graph.slice(0, -3)]) {
       const pair = splitDocument(wrap(text))
