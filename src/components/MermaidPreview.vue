@@ -81,7 +81,11 @@ import type { NodeStyle, NodeStyleChange } from '../utils/nodeAppearance'
 import { sharedNodeAppearance } from '../utils/nodeColors'
 import { pngPlan } from '../utils/exportDiagram'
 
-type DragMode = 'edge' | 'sort'
+const dragTools = [
+  { id: 'sort', name: '排序', icon: ArrowDownUp, hint: '拖动节点到同级节点前方调整顺序，可用撤销恢复' },
+  { id: 'edge', name: '连接', icon: Waypoints, hint: '从起点拖到终点建立连线，箭头指向松开位置。连线后会自动排版。' },
+] as const
+type DragMode = typeof dragTools[number]['id']
 type CanvasDrag = {
   pointerId: number
   startX: number
@@ -1969,31 +1973,16 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="export-actions">
-        <button
-          v-if="supportsNodes"
-          class="button button--secondary sort-mode-button"
-          type="button"
-          :disabled="!previewReady"
-          :aria-pressed="sortMode"
-          :title="sortMode ? '关闭排序模式' : '拖动节点到同级节点前方调整顺序；可用撤销恢复'"
-          @click="toggleMode('sort')"
-        >
-          <ArrowDownUp :size="16" />
-          {{ sortMode ? '退出排序模式' : '排序模式' }}
-        </button>
-        <button
-          v-if="isFlowchart"
-          class="button button--secondary connection-mode-button"
-          type="button"
-          :disabled="!previewReady"
-          :aria-pressed="connectionMode"
-          :title="connectionMode ? '关闭连接模式，避免误操作' : '从起点拖到终点建立连线，箭头指向松开位置；连线后 Mermaid 会自动排版'"
-          @click="toggleMode('edge')"
-        >
-          <Waypoints :size="16" />
-          {{ connectionMode ? '退出连接模式' : '连接模式' }}
-        </button>
-        <span v-else-if="isMindmapDiagram" class="diagram-kind-label" aria-label="脑图层级编辑模式">
+        <template v-for="{ id, name, icon, hint } in dragTools" :key="id">
+          <button v-if="id === 'sort' ? supportsNodes : isFlowchart" type="button"
+            class="button button--secondary drag-mode-button" :disabled="!previewReady" :aria-pressed="dragMode === id"
+            :aria-label="dragMode === id ? '退出' + name + '模式' : undefined"
+            :title="dragMode === id ? '再次点击退出' + name + '模式' : hint" @click="toggleMode(id)">
+            <component :is="icon" :size="16" aria-hidden="true" />
+            <span>{{ dragMode === id ? '退出' : '' }}{{ name }}<span :class="{ 'visually-hidden': dragMode === id }">模式</span></span>
+          </button>
+        </template>
+        <span v-if="isMindmapDiagram" class="diagram-kind-label" aria-label="脑图层级编辑模式">
           <Waypoints :size="16" aria-hidden="true" />
           脑图层级编辑
         </span>
@@ -2569,7 +2558,7 @@ onBeforeUnmount(() => {
   .node-search input { width: 110px; }
 }
 
-@container (width < 720px) {
+@container (width < 820px) {
   .preview-header .export-actions { gap: 3px; }
 }
 
@@ -2675,13 +2664,13 @@ onBeforeUnmount(() => {
 }
 
 @container (width < 1060px) {
-  .preview-header .export-actions > :is(.sort-mode-button, .connection-mode-button, .button--fullscreen) {
+  .preview-header .export-actions > :is(.drag-mode-button, .button--fullscreen) {
     font-size: 0; gap: 0; width: 32px; padding: 0;
   }
 }
 
 @container (770px <= width < 1060px) {
-  .preview-header .export-actions:not(:has(.batch-download)) > :is(.sort-mode-button, .connection-mode-button) {
+  .preview-header .export-actions:not(:has(.batch-download)) > .drag-mode-button {
     font-size: 12px; gap: 4px; width: auto; padding-inline: 5px;
   }
 }
@@ -2730,7 +2719,7 @@ onBeforeUnmount(() => {
 .diagram :deep(g.is-node-editable) { cursor: pointer; user-select: none; }
 .diagram :deep(g.is-node-editable text) { user-select: none; }
 .preview-stage.is-connect-mode .diagram :deep(g.is-node-editable) { cursor: crosshair; }
-.connection-mode-button[aria-pressed='true'], .sort-mode-button[aria-pressed='true'] {
+.drag-mode-button[aria-pressed='true'] {
   color: var(--primary-strong); border-color: #aaa5ef; background: #f1f0ff;
   box-shadow: inset 0 0 0 1px rgb(99 102 241 / 12%);
 }

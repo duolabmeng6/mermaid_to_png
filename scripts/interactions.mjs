@@ -40,6 +40,22 @@ await studio(async ({ page, editor, node, ready, button }) => {
   const source = 'flowchart TD\n A[Start] --> B[Left]\n A --> C[Right]'
   await editor.fill(source)
   await node('C').filter({ hasText: 'Right' }).waitFor()
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ ...viewport, width: 1424 })
+  const positions = () => page.locator('.export-actions').evaluate(el => {
+    if (el.scrollWidth > el.clientWidth + 1) throw Error('Clipped export action')
+    return Array.from(el.children, child => [child.offsetLeft, child.offsetWidth])
+  })
+  const original = await positions()
+  for (const name of ['连接模式', '排序模式']) {
+    await button(name).press('Enter')
+    const exit = button('退出' + name)
+    assert.equal(await exit.getAttribute('aria-pressed'), 'true')
+    assert.deepEqual(await positions(), original)
+    await exit.click()
+    assert.deepEqual(await positions(), original)
+  }
+  await page.setViewportSize(viewport)
   async function cancelDrag(from, target, type, unchanged) {
     await from.hover()
     await page.mouse.down()
