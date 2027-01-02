@@ -27,6 +27,7 @@ import { editorSessions } from './utils/editorSessions'
 import { historyShortcut, isComposingKey } from './utils/editorInteraction'
 import { diagramCommands, type DraftNode } from './composables/diagramCommands'
 import { plainDiagram } from './utils/plainDiagram'
+import TextDiagramPreview from './components/TextDiagramPreview.vue'
 import WelcomeCard from "./components/WelcomeCard.vue"
 import { readSettings, availableTitle, flowDocumentTitle, type DocumentContent, type EditorDocument } from './utils/workDocuments'
 import MermaidPreview from './components/MermaidPreview.vue'
@@ -445,7 +446,6 @@ function loadDocument(document: EditorDocument, external: boolean) {
   }
 }
 
-const TextDiagramPreview = lazyPanel('文字预览', () => import('./components/TextDiagramPreview.vue'))
 const conversion = computed(() => textDraft.value ?? (displayedErrorMessage.value && !isRendering.value && !openFence.value
   ? plainDiagram(code.value) : undefined))
 async function useTextDiagram(copy: boolean) {

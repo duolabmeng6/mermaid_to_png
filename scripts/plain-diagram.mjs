@@ -77,3 +77,21 @@ await studio(async ({ page, button, editor, ready, shot }) => {
   await button('管理文档').click()
   assert.equal(await page.locator('.doc-info').count(), 2)
 })
+
+// After opening a custom flowchart the drawing engine is already local.
+// Losing the network must not strand plain text behind a second panel import.
+await studio(async ({ page, editor, button, load, ready }) => {
+  await load('flowchart LR\nA[收齐发票] --> B[归档]')
+  const text = '1. 提交发票\n2. 部门复核\n3. 出纳转账'
+  await page.context().setOffline(true)
+  await editor.fill(text)
+  const image = page.locator('.text-preview img')
+  await image.evaluate(el => el.decode())
+  await button('使用这张图').click()
+  await ready()
+  assert.match(await page.locator('.diagram').innerText(), /部门复核/)
+  await editor.press('Control+z')
+  await image.evaluate(el => el.decode())
+  assert.equal(await editor.inputValue(), text)
+  console.log('Local text drawing and undo work after the editor goes offline')
+})
