@@ -63,6 +63,18 @@ try {
     return images.length === 123 && Array.from(images).every(img => img.naturalWidth > 0)
   }, null, { timeout: 90000 })
   if (process.env.SHOTS) await gallery.screenshot({ path: process.env.SHOTS + '/examples.png' })
+  const middle = cards.nth(56)
+  const originalScroll = await middle.evaluate(card => {
+    const grid = card.parentElement
+    grid.scrollTop += card.getBoundingClientRect().top - grid.getBoundingClientRect().top - 96
+    return grid.scrollTop
+  })
+  assert.ok(originalScroll > 0)
+  await middle.click()
+  await click('返回示例库', modal)
+  await gallery.waitFor()
+  assert.ok(await middle.evaluate((card, y) =>
+    card === document.activeElement && Math.abs(card.parentElement.scrollTop - y) <= 1, originalScroll))
   await click('中文案例', gallery)
   assert.equal(await cards.count(), 83)
   const diagramType = gallery.getByRole('combobox', { name: '案例图表类型' })

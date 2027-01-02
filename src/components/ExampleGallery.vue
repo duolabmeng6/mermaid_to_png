@@ -93,9 +93,10 @@ function choose(item: DiagramExample) {
   try {
     localStorage.setItem(recentKey, JSON.stringify([item.id, ...readRecent().filter(id => id !== item.id)].slice(0, 8)))
   } catch { /* Optional local preference. */ }
+  // A closed dialog has no scroll box, so read the position before close().
+  const scroll = samples.value?.scrollTop ?? 0
   dialog.value?.close()
-  emit('choose', item, { group: group.value, query: query.value, kind: kind.value,
-    id: item.id, scroll: samples.value?.scrollTop ?? 0 })
+  emit('choose', item, { group: group.value, query: query.value, kind: kind.value, id: item.id, scroll })
 }
 </script>
 
