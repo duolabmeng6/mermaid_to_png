@@ -1,5 +1,5 @@
 import { extractMermaidBlocks, type MermaidBlock } from './extractMermaidBlocks'
-import { flowchartStructure, isFlowchartSource } from './editFlowchartNode'
+import { flowchartStructure, getFlowchartNodeLabel, isFlowchartSource } from './editFlowchartNode'
 import { getMindmapNodeIndexFromDomId, getMindmapNodeStructure, isMindmapSource, type MindmapNodeSummary } from './editMindmapNode'
 import type { WorkDocument } from './workDocuments'
 
@@ -47,6 +47,17 @@ export function resolveDiagram(blocks: MermaidBlock[], ref: DiagramRef): number 
   return same.length === ref.count && blocks.length === ref.count ? ref.index : -1
 }
 
+// A page can carry many links and an SOP draft. Reuse lookups for this
+// operation only. Distinct anonymous or stale references must stay distinct.
+function byDiagram<T>(read: (ref: DiagramRef) => T) {
+  const cache = new Map<string, T>()
+  return (ref: DiagramRef) => {
+    const key = JSON.stringify([ref.index, ref.count, ref.title, ref.signature])
+    if (!cache.has(key)) cache.set(key, read(ref))
+    return cache.get(key)
+  }
+}
+
 function mindKey(nodes: MindmapNodeSummary[], index: number) {
   const labels: string[] = []
   for (let node = nodes[index]; node; node = nodes[node.parentIndex ?? -1]) labels.push(node.label)
@@ -65,8 +76,8 @@ export function linkAnchor(code: string, id: string) {
     const { label } = nodes[index], key = mindKey(nodes,index)
     if (mindIndex(nodes,key,label) === index) return { key, label }
   } else if (isFlowchartSource(code)) {
-    const name = flowchartStructure(code).labels.get(id)
-    if (name !== undefined) return { key: 'f:' + id, label: name || id }
+    const name = getFlowchartNodeLabel(code,id)
+    if (name !== null) return { key: 'f:' + id, label: name || id }
   }
 }
 
@@ -76,8 +87,9 @@ export function chartLinks(doc: WorkDocument | undefined, index: number, view: s
   const blocks = extractMermaidBlocks(doc.code)
   const tree = isMindmapSource(view) ? getMindmapNodeStructure(view) : undefined
   const names = isFlowchartSource(view) ? flowchartStructure(view).labels : undefined
+  const locate = byDiagram(ref => resolveDiagram(blocks, ref))
   for (const link of doc.links) {
-    if (resolveDiagram(blocks, link.diagram) !== index) continue
+    if (locate(link.diagram) !== index) continue
     if (link.key.startsWith('f:') && names?.has(link.key.slice(2))) map.set(link.key.slice(2), link)
     else if (tree) {
       const i = mindIndex(tree,link.key,link.label)
@@ -102,36 +114,45 @@ export function linkTarget(doc: WorkDocument | undefined, link: Pick<DocumentLin
 export function followLinkEdits(doc: WorkDocument, code: string) {
   if ((!doc.links?.length && !doc.sopDrafts?.length) || code === doc.code) return
   const before = extractMermaidBlocks(doc.code), after = extractMermaidBlocks(code)
-  function locate(diagram: DiagramRef) {
+  const locate = byDiagram(diagram => {
     const old = resolveDiagram(before, diagram)
     if (old < 0) return
     let index = resolveDiagram(after, diagram)
     if (index < 0 && before.length === after.length && before.every((b,i) => i === old || b.code === after[i].code)) index = old
-    if (index >= 0) return { old, index }
-  }
+    if (index < 0) return
+    const from = before[old].code, to = after[index].code
+    const page = diagramRef(after, index)
+    if (!doc.links?.length) return { page }
+    if (isFlowchartSource(to)) return { page, labels: flowchartStructure(to).labels }
+    if (!isMindmapSource(from) || !isMindmapSource(to)) return { page }
+    const a = getMindmapNodeStructure(from), b = getMindmapNodeStructure(to)
+    const renamed = a.length === b.length && a.every((n,i) => n.parentIndex === b[i].parentIndex) &&
+      a.filter((n,i) => n.label !== b[i].label).length === 1
+    return { page, a, b, renamed }
+  })
   if (doc.sopDrafts) doc.sopDrafts = doc.sopDrafts.map(draft => {
     const found = locate(draft.diagram)
-    return found ? { ...draft, diagram: diagramRef(after, found.index) } : draft
+    return found ? { ...draft, diagram: { ...found.page } } : draft
   })
   doc.links = doc.links?.map(link => {
     const found = locate(link.diagram)
     if (!found) return link
-    const { old, index } = found
-    const from = before[old].code, to = after[index].code
-    const next = { ...link, diagram: diagramRef(after,index) }
-    if (link.key.startsWith('f:') && isFlowchartSource(to)) {
-      next.label = flowchartStructure(to).labels.get(link.key.slice(2)) || link.label
-    } else if (isMindmapSource(from) && isMindmapSource(to)) {
-      const a = getMindmapNodeStructure(from), b = getMindmapNodeStructure(to)
+    const { page, labels, a, b, renamed } = found
+    const next = { ...link, diagram: { ...page } }
+    if (link.key.startsWith('f:') && labels) {
+      next.label = labels.get(link.key.slice(2)) || link.label
+    } else if (a && b) {
       if (mindIndex(b,link.key,link.label) >= 0) return next
       const previous = mindIndex(a,link.key,link.label)
       if (previous < 0) return next
-      const same = b.filter(n => n.label === link.label)
-      const renamed = a.length === b.length && a.every((n,i) => n.parentIndex === b[i].parentIndex) &&
-        a.filter((n,i) => n.label !== b[i].label).length === 1
-      const moved = same.length === 1 && a.filter(n => n.label === link.label).length === 1
-      const id = renamed ? previous : moved ? same[0].index : -1
-      if (id >= 0) { next.key = mindKey(b,id); next.label = b[id].label }
+      let id = previous
+      if (!renamed) {
+        const same = b.filter(n => n.label === link.label)
+        if (same.length !== 1 || a.filter(n => n.label === link.label).length !== 1) return next
+        id = same[0].index
+      }
+      next.key = mindKey(b,id)
+      next.label = b[id].label
     }
     return next
   })

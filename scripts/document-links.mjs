@@ -6,7 +6,7 @@ const first = '## 初审\n~~~mermaid\nflowchart TD\nX[检查发票] --> Y[核对
 const second = '## 复审\n~~~mermaid\nflowchart LR\nP[复核申请] --> Q[确认额度]\n~~~'
 const key = 'mermaid-image-studio:documents:v1'
 
-await studio(async ({ page, button, load, node, editor, ready, shot }) => {
+await studio(async ({ page, button, load, node, editor, ready, shot, inline }) => {
   await load(front)
   await reloadSaved(page,front)
   await ready()
@@ -80,15 +80,32 @@ await studio(async ({ page, button, load, node, editor, ready, shot }) => {
   assert.equal((await documents()).documents.length,3)
   assert.equal(await node('B').locator('[data-document-link]').count(),0)
   await load('mindmap\n root((报销))\n  初审\n  复审')
-  await page.locator('.diagram .mindmap-node[data-id="node_2"]').click()
-  await button('子流程与关联文档').click()
-  await dialog.getByTitle('主管审批明细').click()
-  await dialog.getByRole('button',{name:/初审/}).click()
-  await button('保存关联').click()
-  await dialog.waitFor({state:'hidden'})
-  await load('mindmap\n root((报销))\n  提交\n  初审\n  复审')
-  await page.locator('.diagram .mindmap-node[data-id="node_3"] [data-document-link]').waitFor()
-  await page.locator('.diagram .mindmap-node[data-id="node_3"]').click()
+  const branch = i => page.locator('.diagram .mindmap-node[data-id="node_' + i + '"]')
+  for (const [i,label] of [[1,'初审'],[2,'复审']]) {
+    await branch(i).click()
+    await subflow.click()
+    await dialog.getByTitle('主管审批明细').click()
+    await dialog.getByRole('button',{ name:new RegExp(label) }).click()
+    await button('保存关联').click()
+    await dialog.waitFor({state:'hidden'})
+    await branch(i).locator('[data-document-link]').waitFor()
+  }
+  await branch(0).dblclick()
+  await inline.fill('差旅报销')
+  await inline.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.code-input').value.includes('差旅报销'))
+  await ready()
+  const revised = 'mindmap\n root((差旅报销))\n  提交\n  复审\n  初审'
+  await load(revised)
+  await reloadSaved(page,revised)
+  await ready()
+  assert.equal(await branch(1).locator('[data-document-link]').count(),0)
+  await branch(2).locator('[data-document-link]').click()
+  await node('Q').waitFor()
+  await button('返回上级').click()
+  await branch(3).locator('[data-document-link]').waitFor()
+  await branch(3).click()
+  assert.match(await button('打开子流程').getAttribute('title'),/主管审批明细 · 初审/)
   await button('打开子流程').click()
   await node('X').waitFor()
   console.log('Links · local flow/mind anchors, exact page, rename, reorder, removal, restore and unlink OK')

@@ -70,4 +70,35 @@ describe('local document associations', () => {
       original.forEach((_,i) => expect(resolveDiagram(reversed,diagramRef(original,i))).toBe(original.length-1-i))
     }),{numRuns:100})
   })
+  it('keeps independent anchors when several links and drafts follow the same pages', () => {
+    const flow = '## 付款\n~~~mermaid\nflowchart LR\nA[经办] --> B[审批] --> C[付款]\n~~~\n'
+    const tree = '## 资料\n~~~mermaid\nmindmap\n root((凭证))\n  收据\n  发票\n~~~\n'
+    const source = document(tree + flow)
+    const before = blocks(source.code)
+    const refs = before.map((_, i) => diagramRef(before, i))
+    const link = (page: number, id: string) => ({
+      id, diagram: { ...refs[page] }, ...linkAnchor(before[page].code,id)!,
+      target: 'sub-' + id, page: { ...refs[1 - page] },
+    })
+    const missing = { ...link(1,'C'), diagram: { ...refs[1], title:'已删除', signature:'-1' } }
+    source.links = [link(0,'node_1'), link(1,'A'), missing, link(0,'node_2'), link(1,'B')]
+    source.sopDrafts = [{ id:'sop', diagram:{ ...refs[1] }, purpose:'开票', rows:[] }]
+    const next = flow.replace('审批','复核') + tree.replace('凭证','报销单')
+    followLinkEdits(source,next)
+    source.code = next
+    const [payment, evidence] = blocks(next)
+    const payments = chartLinks(source,0,payment.code), receipts = chartLinks(source,1,evidence.code)
+    expect([...payments.keys()]).toEqual(['A','B'])
+    expect(payments.get('B')).toMatchObject({ target:'sub-B', label:'复核', page:refs[0] })
+    expect([...receipts.values()].map(l => l.target)).toEqual(['sub-node_1','sub-node_2'])
+    expect(receipts.get('node_1')?.key).toContain('报销单')
+    expect(source.links[2]).toEqual(missing)
+    expect(source.sopDrafts[0].diagram).toEqual(diagramRef(blocks(next),0))
+    expect(source.sopDrafts[0].diagram).not.toBe(payments.get('B')!.diagram)
+    expect(payments.get('A')!.diagram).not.toBe(payments.get('B')!.diagram)
+    const moved = next.replace('  收据\n  发票','  发票\n  收据')
+    followLinkEdits(source,moved)
+    source.code = moved
+    expect(chartLinks(source,1,blocks(moved)[1].code).get('node_1')?.target).toBe('sub-node_2')
+  })
 })
